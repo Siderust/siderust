@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ground-station elevation; `TlePropagator` implements the trajectory trait.
   Orbital targets use a target-aware, motion-bounded crossing search that finds
   short and grazing passes with far fewer trajectory evaluations than a resolved
-  scan. `TlePropagator` exposes `mean_motion_revolutions_per_day` and
-  `eccentricity`. The `AltitudeProvider` API and its behavior are unchanged.
+  scan. `TlePropagator` exposes typed `mean_motion` (`AngularRate<Turn, Day>`) and
+  dimensionless `eccentricity`. The `AltitudeProvider` API and its behavior are unchanged.
   See the [satellite visibility guide](doc/guides/satellite-visibility.md).
 
 ### Changed
