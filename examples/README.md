@@ -110,6 +110,12 @@ cargo run --example 09_star_observability
 astrometry with a historical catalog and reports ambiguous candidates. See the
 [stellar cross-matching guide](../doc/guides/stellar-cross-matching.md).
 
+## Satellite Visibility
+
+`cargo run --example 27_satellite_visibility` turns a TLE into ground-station
+passes (AOS/LOS, maximum elevation) with the fallible altitude-event API. See the
+[satellite visibility guide](../doc/guides/satellite-visibility.md).
+
 ## Solar System And Time
 
 - `08_solar_system`: solar-system body positions and comparisons.

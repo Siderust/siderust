@@ -28,9 +28,10 @@
 //!
 //! - `types`, Core type definitions (events, queries, periods)
 //! - `search`, Search options and configuration constants
-//! - `compute`, Low-level altitude computation functions
 //! - `events`, Event finding (crossings, culminations, ranges)
 //! - `provider`, Trait-based dispatch for bodies
+//! - `try_provider`, Fallible provider trait and event functions
+//! - `orbital`, Trajectory trait and orbital (satellite) target
 //!
 //! ## Public Functions
 //!
@@ -64,6 +65,19 @@
 //! [`above_threshold`], [`below_threshold`], and [`altitude_ranges`], which are
 //! generic over `AltitudeProvider`.
 //!
+//! ## Fallible providers and orbital targets
+//!
+//! [`TryAltitudeProvider`] is the additive, fallible counterpart of
+//! [`AltitudeProvider`] for targets whose position can fail to be evaluated.
+//! [`try_above_threshold`], [`try_below_threshold`], [`try_altitude_ranges`],
+//! [`try_crossings`] and [`try_culminations`] (also available as methods through
+//! [`TryAltitudeEventsExt`]) return the first evaluation error instead of a
+//! result. [`OrbitalAltitudeTarget`] adapts any [`GeocentricTrajectory`], for
+//! example a [`TlePropagator`](crate::astro::sgp4::TlePropagator), to
+//! ground-station geometric elevation and predicts AOS/LOS windows with a
+//! target-aware search. See the
+//! [satellite visibility guide](https://github.com/Siderust/siderust/blob/main/doc/guides/satellite-visibility.md).
+//!
 //! ## Examples
 //!
 //! Astronomical night (Sun below −18°):
@@ -92,8 +106,11 @@
 // ---------------------------------------------------------------------------
 
 mod events;
+mod orbital;
 mod provider;
 pub(crate) mod search;
+mod tle;
+mod try_provider;
 mod types;
 
 // ---------------------------------------------------------------------------
@@ -127,3 +144,16 @@ pub use events::{
 // ---------------------------------------------------------------------------
 
 pub use provider::AltitudeProvider;
+
+// ---------------------------------------------------------------------------
+// Re-exports: Fallible providers and orbital targets
+// ---------------------------------------------------------------------------
+
+pub use orbital::{
+    GeocentricTrajectory, OrbitMotionBounds, OrbitMotionBoundsError, OrbitalAltitudeError,
+    OrbitalAltitudeTarget,
+};
+pub use try_provider::{
+    try_above_threshold, try_altitude_ranges, try_below_threshold, try_crossings, try_culminations,
+    TryAltitudeEventsExt, TryAltitudeProvider,
+};

@@ -16,6 +16,9 @@
 use crate::formats::tle::TLE;
 use crate::qtty::Minutes;
 use alloc::string::ToString;
+use keplerian::Eccentricity;
+use qtty::angular_rate::AngularRate;
+use qtty::unit::{Day, Turn};
 use tempoch::{JulianDate, TimeContext, UTC};
 
 use super::elements::tle_to_elements;
@@ -86,6 +89,8 @@ pub struct TlePropagator {
     epoch_calendar_utc: chrono::NaiveDateTime,
     model: GravityModel,
     epoch_jd_utc: JulianDate<UTC>,
+    mean_motion: AngularRate<Turn, Day>,
+    eccentricity: Eccentricity,
 }
 
 impl TlePropagator {
@@ -160,7 +165,24 @@ impl TlePropagator {
             epoch_calendar_utc: elements.datetime,
             model,
             epoch_jd_utc,
+            mean_motion: tle.mean_motion,
+            // Validated as elliptic in `tle_to_elements` above.
+            eccentricity: Eccentricity::new_elliptic(tle.eccentricity).map_err(|e| {
+                Sgp4Error::InvalidElements {
+                    details: e.to_string(),
+                }
+            })?,
         })
+    }
+
+    /// TLE mean motion (Kozai), as supplied.
+    pub fn mean_motion(&self) -> AngularRate<Turn, Day> {
+        self.mean_motion
+    }
+
+    /// TLE mean eccentricity, validated as elliptic at construction.
+    pub fn eccentricity(&self) -> Eccentricity {
+        self.eccentricity
     }
 
     /// Immutable time-data snapshot used for civil UTC encoding and decoding.

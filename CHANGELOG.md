@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Epoch-aware stellar catalog cross-matching with typed angular distances,
   candidate counts, and explicit missing-proper-motion policies.
+- Satellite visibility prediction (#148). `event::altitude::TryAltitudeProvider` and
+  `TryAltitudeEventsExt` add fallible `try_above_threshold`, `try_below_threshold`,
+  `try_altitude_ranges`, `try_crossings` and `try_culminations`, so propagation,
+  time-conversion and Earth-orientation failures are returned instead of hidden.
+  `OrbitalAltitudeTarget` adapts any `GeocentricTrajectory` to geometric
+  ground-station elevation; `TlePropagator` implements the trajectory trait.
+  Orbital targets use a target-aware, motion-bounded crossing search that finds
+  short and grazing passes with far fewer trajectory evaluations than a resolved
+  scan. `TlePropagator` exposes typed `mean_motion` (`AngularRate<Turn, Day>`) and
+  `eccentricity` (`keplerian::Eccentricity`). The `AltitudeProvider` API and its
+  behavior are unchanged.
+  See the [satellite visibility guide](doc/guides/satellite-visibility.md).
 
 ### Changed
 

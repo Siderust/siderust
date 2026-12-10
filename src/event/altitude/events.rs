@@ -59,7 +59,7 @@ fn scan_step_for_opts<T: AltitudeProvider + ?Sized>(
     super::search::resolve_scan_step(target.scan_step_hint(), opts, DEFAULT_SCAN_STEP)
 }
 
-fn labelled_crossings_for_altitude<F>(
+pub(super) fn labelled_crossings_for_altitude<F>(
     window: Interval<ModifiedJulianDate>,
     step: Days,
     altitude: &F,
@@ -80,7 +80,9 @@ where
     (labeled, start_above)
 }
 
-fn crossing_events_from_labelled(labeled: &[intervals::LabeledCrossing]) -> Vec<CrossingEvent> {
+pub(super) fn crossing_events_from_labelled(
+    labeled: &[intervals::LabeledCrossing],
+) -> Vec<CrossingEvent> {
     labeled
         .iter()
         .map(|lc| CrossingEvent {
@@ -221,9 +223,20 @@ fn generic_culminations_with_policy<T: AltitudeProvider + ?Sized>(
 ) -> Vec<CulminationEvent> {
     let f = make_altitude_fn(target, observer, policy);
     let step = target.scan_step_hint().unwrap_or(EXTREMA_SCAN_STEP);
-    let tol = opts.time_tolerance;
+    culminations_for_altitude(window, step, opts.time_tolerance, &f)
+}
 
-    let raw: Vec<extrema::Extremum<Radian>> = extrema::find_extrema_tol(window, step, &f, tol);
+/// Closure-based culmination search shared by the infallible and fallible APIs.
+pub(super) fn culminations_for_altitude<F>(
+    window: Interval<ModifiedJulianDate>,
+    step: Days,
+    tol: Days,
+    f: &F,
+) -> Vec<CulminationEvent>
+where
+    F: Fn(ModifiedJulianDate) -> Radians,
+{
+    let raw: Vec<extrema::Extremum<Radian>> = extrema::find_extrema_tol(window, step, f, tol);
 
     raw.iter()
         .map(|ext| {
