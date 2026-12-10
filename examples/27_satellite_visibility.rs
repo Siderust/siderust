@@ -36,11 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
 
-    // Station: Madrid, 650 m above the WGS-84 ellipsoid.
+    // Station: Barcelona, 12 m above the WGS-84 ellipsoid.
     let station = Geodetic::<ECEF>::new(
-        Degrees::new(-3.7038),
-        Degrees::new(40.4168),
-        Meters::new(650.0),
+        Degrees::new(2.17),
+        Degrees::new(41.39),
+        Meters::new(12.0),
     );
 
     // Search window: 24 h from the TLE epoch.  Windows are MJD on the TT axis.
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let opts = SearchOpts::default();
 
     println!(
-        "{} over Madrid, elevation ≥ {mask:.1}",
+        "{} over Barcelona, elevation ≥ {mask:.1}",
         tle.name.as_deref().unwrap_or("satellite")
     );
 
