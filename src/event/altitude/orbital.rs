@@ -81,6 +81,7 @@ use crate::astro::eop::{EopError, EopProvider, IersEop};
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::{Geocentric, Geodetic};
 use crate::coordinates::frames::ECEF;
+use crate::coordinates::surface::EnuBasis;
 use crate::coordinates::transform::context::{AstroContext, DefaultEphemeris};
 use crate::coordinates::transform::providers::{frame_rotation_with, FrameRotationProvider};
 use crate::event::search::orbital::{
@@ -296,26 +297,20 @@ impl<E: core::error::Error + 'static> core::error::Error for OrbitalAltitudeErro
 /// Station geometry in the Earth-fixed frame.
 #[derive(Debug, Clone, Copy)]
 struct SiteGeometry {
-    position_m: [f64; 3],
-    up: [f64; 3],
+    position: Position<Geocentric, ECEF, Meter>,
+    enu: EnuBasis,
 }
 
 impl SiteGeometry {
     fn new(site: &Geodetic<ECEF>) -> Self {
-        let cart = site.to_cartesian::<Meter>();
-        let lat = site.lat.to::<Radian>().value();
-        let lon = site.lon.to::<Radian>().value();
-        let (sp, cp) = lat.sin_cos();
-        let (sl, cl) = lon.sin_cos();
         Self {
-            position_m: [cart.x().value(), cart.y().value(), cart.z().value()],
-            up: [cp * cl, cp * sl, sp],
+            position: site.to_cartesian::<Meter>(),
+            enu: EnuBasis::geodetic(site.lon, site.lat),
         }
     }
 
-    fn radius_m(&self) -> f64 {
-        let [x, y, z] = self.position_m;
-        (x * x + y * y + z * z).sqrt()
+    fn radius(&self) -> Meters {
+        self.position.distance()
     }
 }
 
@@ -424,26 +419,28 @@ where
         let pos = self
             .trajectory
             .position_at(jd)
-            .map_err(OrbitalAltitudeError::Trajectory)?;
+            .map_err(OrbitalAltitudeError::Trajectory)?
+            .to_unit::<Meter>();
         let rot = frame_rotation_with::<T::Frame, ECEF, _>(jd, &self.ctx);
-        let [x, y, z] = rot.apply_array([
-            pos.x().value() * 1_000.0,
-            pos.y().value() * 1_000.0,
-            pos.z().value() * 1_000.0,
-        ]);
-        let rho = [
-            x - site.position_m[0],
-            y - site.position_m[1],
-            z - site.position_m[2],
-        ];
-        let range = (rho[0] * rho[0] + rho[1] * rho[1] + rho[2] * rho[2]).sqrt();
-        if !range.is_finite() || range <= 0.0 {
+        // Rotation preserves the frame tag; reinterpret as ECEF after applying it.
+        let [x, y, z] = rot * [pos.x().value(), pos.y().value(), pos.z().value()];
+        let sat = Position::<Geocentric, ECEF, Meter>::new(
+            Meters::new(x),
+            Meters::new(y),
+            Meters::new(z),
+        );
+        let rho = sat - site.position;
+        let range = rho.magnitude();
+        if !range.value().is_finite() || range.value() <= 0.0 {
             return Err(OrbitalAltitudeError::InvalidEpoch);
         }
-        let sin_el = (rho[0] * site.up[0] + rho[1] * site.up[1] + rho[2] * site.up[2]) / range;
+        let [_north, _east, up] =
+            site.enu
+                .to_horizontal([rho.x().value(), rho.y().value(), rho.z().value()]);
+        let sin_el = up / range.value();
         Ok(OrbitalSample {
             elevation: sin_el.clamp(-1.0, 1.0).asin(),
-            range,
+            range: range.value(),
         })
     }
 
@@ -451,13 +448,12 @@ where
         let b = &self.bounds;
         let max_radius = b.max_radius().to::<Meter>();
         let min_radius = b.min_radius().to::<Meter>();
-        // `KmPerSecond` → m/s via the kilometre ratio (1 km = 1000 m).
         let max_inertial = b.max_speed().to::<Per<Meter, SecondUnit>>();
         MotionBounds {
             // v_ecef = R v_inertial − ω × r  ⇒  |v_ecef| ≤ v_max + ω r_max
             max_relative_speed: max_inertial.value()
                 + OMEGA_EARTH_RAD_S.value() * max_radius.value(),
-            min_range: (min_radius.value() - site.radius_m()).max(MIN_RANGE_FLOOR.value()),
+            min_range: (min_radius.value() - site.radius().value()).max(MIN_RANGE_FLOOR.value()),
             period: b.period(),
         }
     }
