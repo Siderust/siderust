@@ -251,12 +251,12 @@ pub enum OrbitalAltitudeError<E> {
     InvalidEpoch,
     /// The declared [`OrbitMotionBounds`] are contradicted by the trajectory.
     MotionBoundsViolated {
-        /// Mid-point of the offending interval (MJD, TT).
-        mjd: f64,
-        /// Observed elevation change over the interval, radians.
-        observed: f64,
-        /// Maximum change permitted by the bounds, radians.
-        allowed: f64,
+        /// Mid-point of the offending interval (TT).
+        mjd: ModifiedJulianDate,
+        /// Observed elevation change over the interval.
+        observed: Radians,
+        /// Maximum change permitted by the bounds.
+        allowed: Radians,
     },
 }
 
@@ -272,8 +272,8 @@ impl<E: fmt::Display> fmt::Display for OrbitalAltitudeError<E> {
                 allowed,
             } => write!(
                 f,
-                "trajectory violates declared motion bounds near MJD {mjd}: \
-                 elevation changed by {observed} rad, at most {allowed} rad allowed"
+                "trajectory violates declared motion bounds near {mjd}: \
+                 elevation changed by {observed}, at most {allowed} allowed"
             ),
         }
     }
@@ -455,7 +455,8 @@ where
         let max_inertial = b.max_speed().to::<Per<Meter, SecondUnit>>();
         MotionBounds {
             // v_ecef = R v_inertial − ω × r  ⇒  |v_ecef| ≤ v_max + ω r_max
-            max_relative_speed: max_inertial.value() + OMEGA_EARTH_RAD_S.value() * max_radius.value(),
+            max_relative_speed: max_inertial.value()
+                + OMEGA_EARTH_RAD_S.value() * max_radius.value(),
             min_range: (min_radius.value() - site.radius_m()).max(MIN_RANGE_FLOOR.value()),
             period: b.period(),
         }

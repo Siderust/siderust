@@ -59,7 +59,7 @@ use core::cell::RefCell;
 use crate::event::search::intervals::LabeledCrossing;
 use crate::event::search::scan_fallback::brent_f64;
 use crate::qtty::unit::Second;
-use crate::qtty::{Days, Seconds};
+use crate::qtty::{Days, Radians, Seconds};
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 use crate::time::{Interval, ModifiedJulianDate};
@@ -119,12 +119,12 @@ pub(crate) enum OrbitalSearchError<E> {
     Evaluation(E),
     /// Two samples contradict the declared motion bounds.
     BoundsViolated {
-        /// Mid-point of the offending interval (MJD, TT).
-        mjd: f64,
-        /// Observed `|Δh|`, radians.
-        observed: f64,
-        /// Maximum change allowed by the bounds, radians.
-        allowed: f64,
+        /// Mid-point of the offending interval (TT).
+        mjd: ModifiedJulianDate,
+        /// Observed `|Δh|`.
+        observed: Radians,
+        /// Maximum change allowed by the bounds.
+        allowed: Radians,
     },
 }
 
@@ -258,9 +258,9 @@ where
         let allowed = l * dt_s;
         if observed > allowed * (1.0 + 1e-9) + 1e-9 {
             return Err(OrbitalSearchError::BoundsViolated {
-                mjd: 0.5 * (a.t + b.t),
-                observed,
-                allowed,
+                mjd: Mjd::new(0.5 * (a.t + b.t)),
+                observed: Radians::new(observed),
+                allowed: Radians::new(allowed),
             });
         }
 
