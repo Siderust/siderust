@@ -107,7 +107,7 @@ certified.
 
 `tests/satellite_visibility.rs` compares window counts, AOS/LOS and maximum
 elevation with an independent Skyfield/sgp4 reference
-(`scripts/validation/satellite_visibility_skyfield.py`) for LEO (ISS,
+([siderust-py Skyfield generator](https://github.com/Siderust/siderust-py/blob/7e15f002e461a81af08effa074676f3ae2c3401c/scripts/validation/satellite_visibility_skyfield.py)) for LEO (ISS,
 sun-synchronous polar), MEO (GPS), highly eccentric (Molniya, an elliptical
 LEO), inclined and stationary GEO, a station that never sees the satellite, a
 continuously visible satellite, a grazing 15° mask, and window-edge clipping.

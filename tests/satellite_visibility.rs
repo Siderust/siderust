@@ -5,7 +5,7 @@
 //!
 //! Window counts, AOS/LOS epochs and maximum elevations are validated against
 //! an independent Skyfield/sgp4 reference
-//! (`scripts/validation/satellite_visibility_skyfield.py`) generated with
+//! (`siderust-py` `scripts/validation/satellite_visibility_skyfield.py`) generated with
 //! matched conventions:
 //!
 //! * identical TLEs, WGS-72/AFSPC SGP4,

@@ -25,3 +25,16 @@ The [siderust-py SGP4 generator](https://github.com/Siderust/siderust-py/tree/fb
 calls Vallado's compiled C++ implementation through the pinned python-sgp4
 package. See the [SGP4 fixture notes](../../tests/fixtures/sgp4/README.md)
 for provenance and tolerances.
+
+## Satellite visibility
+
+The [siderust-py Skyfield generator](https://github.com/Siderust/siderust-py/blob/7e15f002e461a81af08effa074676f3ae2c3401c/scripts/validation/satellite_visibility_skyfield.py)
+produces geometric AOS/LOS and maximum-elevation fixtures for
+`tests/satellite_visibility.rs`. See the
+[validation guide](https://github.com/Siderust/siderust-py/tree/7e15f002e461a81af08effa074676f3ae2c3401c/scripts/validation#satellite-visibility)
+for pinned packages and the regeneration command. Run the Rust regression with:
+
+```sh
+cargo test --locked -p siderust --test satellite_visibility
+```
+
