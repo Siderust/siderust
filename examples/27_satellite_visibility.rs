@@ -55,15 +55,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let peak = culminations
             .iter()
             .filter(|c| c.kind == CulminationKind::Max && c.mjd >= pass.start && c.mjd <= pass.end)
-            .map(|c| c.altitude.value())
-            .fold(f64::NAN, f64::max);
+            .map(|c| c.altitude)
+            .max_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
         println!(
-            "pass {}: AOS MJD(TT) {:.6}  LOS MJD(TT) {:.6}  duration {:>5.0} s  max elevation {:>5.1}°",
+            "pass {}: AOS {:.6}  LOS {:.6}  duration {:>5.0}  max elevation {:>5.1}",
             i + 1,
-            pass.start.raw().value(),
-            pass.end.raw().value(),
-            pass.length().to::<Second>().value(),
-            peak
+            pass.start,
+            pass.end,
+            pass.length().to::<Second>(),
+            peak.unwrap_or(Degrees::new(f64::NAN)),
         );
     }
 
