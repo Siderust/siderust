@@ -58,7 +58,7 @@ impl GeocentricTrajectory for TlePropagator {
     }
 
     fn motion_bounds(&self) -> OrbitMotionBounds {
-        let e = self.eccentricity().clamp(0.0, 0.999_9);
+        let e = self.eccentricity().value().clamp(0.0, 0.999_9);
         let period = Days::new(1.0 / self.mean_motion().value());
         let n = core::f64::consts::TAU / period.to::<Second>().value();
         let a = (MU_KM3_S2 / (n * n)).cbrt();

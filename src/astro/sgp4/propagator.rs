@@ -16,6 +16,7 @@
 use crate::formats::tle::TLE;
 use crate::qtty::Minutes;
 use alloc::string::ToString;
+use keplerian::Eccentricity;
 use qtty::angular_rate::AngularRate;
 use qtty::unit::{Day, Turn};
 use tempoch::{JulianDate, TimeContext, UTC};
@@ -89,7 +90,7 @@ pub struct TlePropagator {
     model: GravityModel,
     epoch_jd_utc: JulianDate<UTC>,
     mean_motion: AngularRate<Turn, Day>,
-    eccentricity: f64,
+    eccentricity: Eccentricity,
 }
 
 impl TlePropagator {
@@ -165,7 +166,12 @@ impl TlePropagator {
             model,
             epoch_jd_utc,
             mean_motion: tle.mean_motion,
-            eccentricity: tle.eccentricity,
+            // Validated as elliptic in `tle_to_elements` above.
+            eccentricity: Eccentricity::new_elliptic(tle.eccentricity).map_err(|e| {
+                Sgp4Error::InvalidElements {
+                    details: e.to_string(),
+                }
+            })?,
         })
     }
 
@@ -174,11 +180,8 @@ impl TlePropagator {
         self.mean_motion
     }
 
-    /// TLE mean eccentricity (dimensionless), as supplied.
-    ///
-    /// Kept as `f64` to match [`TLE::eccentricity`]: there is no dedicated
-    /// typed wrapper for dimensionless eccentricity on the TLE surface.
-    pub fn eccentricity(&self) -> f64 {
+    /// TLE mean eccentricity, validated as elliptic at construction.
+    pub fn eccentricity(&self) -> Eccentricity {
         self.eccentricity
     }
 
