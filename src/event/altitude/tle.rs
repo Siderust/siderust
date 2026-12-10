@@ -34,6 +34,7 @@ use crate::astro::sgp4::{Sgp4Error, TlePropagator};
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::TEME;
+use crate::qtty::unit::Second;
 use crate::qtty::*;
 use crate::time::JulianDate;
 
@@ -59,13 +60,14 @@ impl GeocentricTrajectory for TlePropagator {
     fn motion_bounds(&self) -> OrbitMotionBounds {
         let rev_per_day = self.mean_motion_revolutions_per_day();
         let e = self.eccentricity().clamp(0.0, 0.999_9);
-        let n = rev_per_day * core::f64::consts::TAU / 86_400.0;
+        let period = Days::new(1.0 / rev_per_day);
+        let n = core::f64::consts::TAU / period.to::<Second>().value();
         let a = (MU_KM3_S2 / (n * n)).cbrt();
         let r_min = 0.99 * a * (1.0 - e);
         let r_max = 1.01 * a * (1.0 + e);
         let v_max = 1.02 * (MU_KM3_S2 * (1.0 + e) / (a * (1.0 - e))).sqrt();
         OrbitMotionBounds::new(
-            Days::new(1.0 / rev_per_day),
+            period,
             Kilometers::new(r_min),
             Kilometers::new(r_max),
             Quantity::<KmPerSecond>::new(v_max),

@@ -26,6 +26,7 @@ use siderust::event::altitude::{
     TryAltitudeProvider,
 };
 use siderust::formats::tle::parse_tle;
+use siderust::qtty::unit::Second;
 use siderust::qtty::*;
 use siderust::time::{Interval, ModifiedJulianDate};
 
@@ -34,12 +35,12 @@ mod reference {
 }
 use reference::{RefCase, CASES};
 
-/// AOS/LOS agreement for a threshold crossing, seconds.
-const CROSSING_TOLERANCE_S: f64 = 0.25;
+/// AOS/LOS agreement for a threshold crossing.
+const CROSSING_TOLERANCE: Seconds = Seconds::new(0.25);
 /// Maximum-elevation agreement, degrees.
 const MAX_ELEVATION_TOLERANCE_DEG: f64 = 0.005;
-/// Culmination epoch agreement, seconds (the peak is flat; this checks sanity).
-const CULMINATION_TIME_TOLERANCE_S: f64 = 10.0;
+/// Culmination epoch agreement (the peak is flat; this checks sanity).
+const CULMINATION_TIME_TOLERANCE: Seconds = Seconds::new(10.0);
 
 type NullTarget = OrbitalAltitudeTarget<TlePropagator, NullEop>;
 
@@ -63,8 +64,8 @@ fn window(case: &RefCase) -> Interval<ModifiedJulianDate> {
     )
 }
 
-fn seconds(a: f64, b: f64) -> f64 {
-    (a - b).abs() * 86_400.0
+fn seconds(a: f64, b: f64) -> Seconds {
+    Days::new((a - b).abs()).to::<Second>()
 }
 
 #[test]
@@ -94,9 +95,10 @@ fn passes_match_skyfield_reference() {
             } else {
                 let d = seconds(s, want.start_mjd_tt);
                 assert!(
-                    d < CROSSING_TOLERANCE_S,
-                    "{} AOS off by {d:.3} s",
-                    case.name
+                    d < CROSSING_TOLERANCE,
+                    "{} AOS off by {:.3} s",
+                    case.name,
+                    d.value()
                 );
             }
             if want.clipped_end {
@@ -104,25 +106,33 @@ fn passes_match_skyfield_reference() {
             } else {
                 let d = seconds(e, want.end_mjd_tt);
                 assert!(
-                    d < CROSSING_TOLERANCE_S,
-                    "{} LOS off by {d:.3} s",
-                    case.name
+                    d < CROSSING_TOLERANCE,
+                    "{} LOS off by {:.3} s",
+                    case.name,
+                    d.value()
                 );
             }
         }
-        let mut worst = 0.0_f64;
+        let mut worst = Seconds::new(0.0);
         for (got, want) in passes.iter().zip(case.passes) {
             if !want.clipped_start {
-                worst = worst.max(seconds(got.start.raw().value(), want.start_mjd_tt));
+                let d = seconds(got.start.raw().value(), want.start_mjd_tt);
+                if d > worst {
+                    worst = d;
+                }
             }
             if !want.clipped_end {
-                worst = worst.max(seconds(got.end.raw().value(), want.end_mjd_tt));
+                let d = seconds(got.end.raw().value(), want.end_mjd_tt);
+                if d > worst {
+                    worst = d;
+                }
             }
         }
         eprintln!(
-            "{}: {} passes, worst AOS/LOS deviation {worst:.3} s",
+            "{}: {} passes, worst AOS/LOS deviation {:.3} s",
             case.name,
-            passes.len()
+            passes.len(),
+            worst.value()
         );
         // Sorted and non-overlapping by construction.
         for pair in passes.windows(2) {
@@ -180,9 +190,10 @@ fn culminations_match_reference_maximum_elevation() {
                 .unwrap_or_else(|| panic!("{}: no maximum culmination", case.name));
             let dt = seconds(got.mjd.raw().value(), want.max_mjd_tt);
             assert!(
-                dt < CULMINATION_TIME_TOLERANCE_S,
-                "{}: culmination {dt:.2} s from reference",
-                case.name
+                dt < CULMINATION_TIME_TOLERANCE,
+                "{}: culmination {:.2} s from reference",
+                case.name,
+                dt.value()
             );
             let de = (got.altitude.value() - want.max_elevation_deg).abs();
             assert!(
@@ -210,8 +221,8 @@ fn range_and_complement_are_consistent_with_above_threshold() {
             .unwrap();
         assert_eq!(above.len(), ranged.len(), "{}", case.name);
         for (a, r) in above.iter().zip(&ranged) {
-            assert!(seconds(a.start.raw().value(), r.start.raw().value()) < 1e-3);
-            assert!(seconds(a.end.raw().value(), r.end.raw().value()) < 1e-3);
+            assert!(seconds(a.start.raw().value(), r.start.raw().value()) < Seconds::new(1e-3));
+            assert!(seconds(a.end.raw().value(), r.end.raw().value()) < Seconds::new(1e-3));
         }
         let total: f64 = above
             .iter()
@@ -246,8 +257,8 @@ fn window_boundaries_clip_passes() {
         .unwrap();
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].start.raw().value(), mid);
-    assert!(seconds(got[0].end.raw().value(), pass.end_mjd_tt) < CROSSING_TOLERANCE_S);
-    assert!(seconds(got[1].start.raw().value(), next.start_mjd_tt) < CROSSING_TOLERANCE_S);
+    assert!(seconds(got[0].end.raw().value(), pass.end_mjd_tt) < CROSSING_TOLERANCE);
+    assert!(seconds(got[1].start.raw().value(), next.start_mjd_tt) < CROSSING_TOLERANCE);
     assert_eq!(got[1].end.raw().value(), end);
 }
 
@@ -257,11 +268,15 @@ fn grazing_pass_is_detected() {
     let shortest = case
         .passes
         .iter()
-        .map(|p| (p.end_mjd_tt - p.start_mjd_tt) * 86_400.0)
-        .fold(f64::INFINITY, f64::min);
+        .map(|p| Days::new(p.end_mjd_tt - p.start_mjd_tt).to::<Second>())
+        .fold(
+            Seconds::new(f64::INFINITY),
+            |a, b| if a < b { a } else { b },
+        );
     assert!(
-        shortest < 40.0,
-        "fixture must contain a short pass ({shortest} s)"
+        shortest < Seconds::new(40.0),
+        "fixture must contain a short pass ({:.1} s)",
+        shortest.value()
     );
     // `passes_match_skyfield_reference` already requires the exact window count
     // and sub-second agreement for this case.
@@ -324,7 +339,9 @@ fn trajectory_evaluations_are_far_fewer_than_a_resolved_scan() {
             SearchOpts::default(),
         )
         .unwrap();
-    let dense_1s = ((case.window_end_mjd_tt - case.window_start_mjd_tt) * 86_400.0) as usize;
+    let dense_1s = Days::new(case.window_end_mjd_tt - case.window_start_mjd_tt)
+        .to::<Second>()
+        .value() as usize;
     assert!(
         n * 20 < dense_1s,
         "{n} evaluations vs {dense_1s} for a 1 s scan"
@@ -371,7 +388,7 @@ fn propagation_failure_is_an_error_not_an_empty_result() {
     )
     .unwrap();
     let t: NullTarget = OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle).unwrap());
-    let epoch_mjd = 53_902.217_886_66 + 65.184 / 86_400.0; // 2006 day 167.2179 UTC → TT
+    let epoch_mjd = (Days::new(53_902.217_886_66) + Seconds::new(65.184).to::<Day>()).value(); // 2006 day 167.2179 UTC → TT
     let w = Interval::new(
         ModifiedJulianDate::new(epoch_mjd),
         ModifiedJulianDate::new(epoch_mjd + 400.0),

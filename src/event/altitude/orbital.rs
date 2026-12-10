@@ -103,8 +103,8 @@ const EARTH_ROTATION_RATE: f64 = 7.292_115_0e-5;
 const MIN_RANGE_FLOOR_M: f64 = 10_000.0;
 /// Culmination scan resolution: samples per orbital period.
 const CULMINATION_SAMPLES_PER_PERIOD: f64 = 120.0;
-/// Culmination scan step lower limit, seconds.
-const MIN_CULMINATION_STEP_S: f64 = 5.0;
+/// Culmination scan step lower limit.
+const MIN_CULMINATION_STEP: Seconds = Seconds::new(5.0);
 
 // ---------------------------------------------------------------------------
 // Motion bounds
@@ -344,8 +344,13 @@ impl SiteGeometry {
 ///
 /// let station = Geodetic::<ECEF>::new(Degrees::new(-3.7), Degrees::new(40.4), Meters::new(650.0));
 /// // 2008-09-20 12:00 UTC ≈ MJD 54729.5 (UTC); TT is ~65 s later.
-/// let start = ModifiedJulianDate::new(54729.5 + 65.184 / 86_400.0);
-/// let window = Interval::new(start, ModifiedJulianDate::new(start.raw().value() + 0.25));
+/// let start = ModifiedJulianDate::new(
+///     (Days::new(54_729.5) + Seconds::new(65.184).to::<Day>()).value(),
+/// );
+/// let window = Interval::new(
+///     start,
+///     ModifiedJulianDate::new((start.raw() + Hours::new(6.0).to::<Day>()).value()),
+/// );
 ///
 /// let passes = iss
 ///     .try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())
@@ -457,7 +462,7 @@ where
             // v_ecef = R v_inertial − ω × r  ⇒  |v_ecef| ≤ v_max + ω r_max
             max_relative_speed: max_speed_ms + EARTH_ROTATION_RATE * max_radius_m,
             min_range: (min_radius_m - site.radius_m()).max(MIN_RANGE_FLOOR_M),
-            period_days: b.period.value(),
+            period: b.period,
         }
     }
 
@@ -476,7 +481,7 @@ where
             threshold.value(),
             &eval,
             self.search_bounds(&site),
-            OrbitalSearchConfig::new(opts.time_tolerance.value()),
+            OrbitalSearchConfig::new(opts.time_tolerance),
         )
         .map_err(|e| match e {
             OrbitalSearchError::Evaluation(e) => e,
@@ -600,9 +605,13 @@ where
         let f = |t: ModifiedJulianDate| {
             slot.value(self.sample(&site, t).map(|s| Radians::new(s.elevation)))
         };
-        let step_s = (self.bounds.period.value() * 86_400.0 / CULMINATION_SAMPLES_PER_PERIOD)
-            .max(MIN_CULMINATION_STEP_S);
-        let step = Days::new(step_s / 86_400.0);
+        let period_step = self.bounds.period() / CULMINATION_SAMPLES_PER_PERIOD;
+        let min_step = MIN_CULMINATION_STEP.to::<Day>();
+        let step = if period_step > min_step {
+            period_step
+        } else {
+            min_step
+        };
         let events = culminations_for_altitude(window, step, opts.time_tolerance, &f);
         slot.finish(events)
     }
@@ -613,6 +622,7 @@ mod tests {
     use super::*;
     use crate::astro::eop::NullEop;
     use crate::coordinates::frames::ECEF as EcefFrame;
+    use crate::qtty::unit::Second;
     use crate::time::ModifiedJulianDate as Mjd;
 
     /// Circular equatorial orbit expressed directly in ECEF (so the rotation
@@ -647,7 +657,7 @@ mod tests {
         }
 
         fn motion_bounds(&self) -> OrbitMotionBounds {
-            let speed = self.radius_km * self.rate.abs() / 86_400.0;
+            let speed = self.radius_km * self.rate.abs() / Days::new(1.0).to::<Second>().value();
             OrbitMotionBounds::new(
                 Days::new(core::f64::consts::TAU / self.rate.abs()),
                 Kilometers::new(self.radius_km),

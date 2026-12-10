@@ -58,13 +58,13 @@ use core::cell::RefCell;
 
 use crate::event::search::intervals::LabeledCrossing;
 use crate::event::search::scan_fallback::brent_f64;
+use crate::qtty::unit::Second;
+use crate::qtty::{Days, Seconds};
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 use crate::time::{Interval, ModifiedJulianDate};
 
 type Mjd = ModifiedJulianDate;
-
-const SECONDS_PER_DAY: f64 = 86_400.0;
 
 /// One evaluation of the target geometry.
 #[derive(Debug, Clone, Copy)]
@@ -82,31 +82,31 @@ pub(crate) struct MotionBounds {
     pub(crate) max_relative_speed: f64,
     /// Lower bound of the slant range over the whole window, metres.
     pub(crate) min_range: f64,
-    /// Orbital period, days. Sets the coarse seeding resolution.
-    pub(crate) period_days: f64,
+    /// Orbital period. Sets the coarse seeding resolution.
+    pub(crate) period: Days,
 }
 
 /// Tunable (crate-internal) numerical controls.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OrbitalSearchConfig {
-    /// Root/extremum time tolerance, days.
-    pub(crate) time_tolerance: f64,
+    /// Root/extremum time tolerance.
+    pub(crate) time_tolerance: Days,
     /// Number of coarse seeding intervals per orbital period.
     pub(crate) seeds_per_period: f64,
-    /// Interval width, seconds, below which an interval with endpoints on the
-    /// same side is resolved by a local extremum search instead of bisection.
-    pub(crate) resolution_floor_s: f64,
-    /// Interval width, seconds, at which a bracketed single crossing is handed
-    /// to the root finder. Expressed as a fraction of the period.
+    /// Interval width below which an interval with endpoints on the same side
+    /// is resolved by a local extremum search instead of bisection.
+    pub(crate) resolution_floor: Seconds,
+    /// Interval width, as a fraction of the period, at which a bracketed
+    /// single crossing is handed to the root finder.
     pub(crate) bracket_fraction_of_period: f64,
 }
 
 impl OrbitalSearchConfig {
-    pub(crate) fn new(time_tolerance: f64) -> Self {
+    pub(crate) fn new(time_tolerance: Days) -> Self {
         Self {
             time_tolerance,
             seeds_per_period: 16.0,
-            resolution_floor_s: 1.0,
+            resolution_floor: Seconds::new(1.0),
             bracket_fraction_of_period: 1.0 / 400.0,
         }
     }
@@ -179,8 +179,10 @@ where
         threshold: threshold_rad,
         bounds,
         cfg,
-        bracket_s: (bounds.period_days * SECONDS_PER_DAY * cfg.bracket_fraction_of_period)
-            .max(cfg.resolution_floor_s),
+        bracket_s: (bounds.period * cfg.bracket_fraction_of_period)
+            .to::<Second>()
+            .value()
+            .max(cfg.resolution_floor.value()),
         out: Vec::new(),
         stats: OrbitalSearchStats::default(),
     };
@@ -197,7 +199,7 @@ where
         });
     }
 
-    let seed_days = (bounds.period_days / cfg.seeds_per_period).max(1e-6);
+    let seed_days = (bounds.period.value() / cfg.seeds_per_period).max(1e-6);
     let n = ((t1 - t0) / seed_days).ceil().max(1.0) as usize;
     let mut prev = first;
     for i in 1..=n {
@@ -245,7 +247,7 @@ where
     }
 
     fn process(&mut self, a: Sample, b: Sample) -> Result<(), OrbitalSearchError<E>> {
-        let dt_s = (b.t - a.t) * SECONDS_PER_DAY;
+        let dt_s = Days::new(b.t - a.t).to::<Second>().value();
         if dt_s <= 0.0 {
             return Ok(());
         }
@@ -276,7 +278,7 @@ where
             if a_above && lower > 0.0 {
                 return Ok(()); // certified above
             }
-            if dt_s <= self.cfg.resolution_floor_s {
+            if dt_s <= self.cfg.resolution_floor.value() {
                 return self.resolve_unseparated(a, b, a_above);
             }
         } else if dt_s <= self.bracket_s {
@@ -315,7 +317,7 @@ where
                 }
             }
         };
-        let (t_ext, v_ext) = golden_max(&f, a.t, b.t, self.cfg.time_tolerance);
+        let (t_ext, v_ext) = golden_max(&f, a.t, b.t, self.cfg.time_tolerance.value());
         self.stats.evaluations += *count.borrow();
         if let Some(e) = err.into_inner() {
             return Err(e);
@@ -376,7 +378,7 @@ where
                 }
             }
         };
-        let tol = self.cfg.time_tolerance.max(1e-12);
+        let tol = self.cfg.time_tolerance.value().max(1e-12);
         // Residual tolerance chosen so that time tolerance governs convergence.
         let root = brent_f64(a.t, b.t, ga, gb, &f, tol, 1e-13)
             .unwrap_or_else(|| bisect(&f, a.t, b.t, ga, tol));
@@ -441,22 +443,23 @@ fn golden_max<G: Fn(f64) -> f64>(f: &G, lo: f64, hi: f64, tol: f64) -> (f64, f64
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::qtty::{Day, Minutes};
     use core::convert::Infallible;
 
     /// Synthetic pass: h(t) = h_max·sech-like bump centred at t_c (days).
     fn bump(t_c: f64, width_s: f64, peak: f64, base: f64) -> impl Fn(Mjd) -> f64 {
         move |t: Mjd| {
-            let x = (t.raw().value() - t_c) * SECONDS_PER_DAY / width_s;
+            let x = Days::new(t.raw().value() - t_c).to::<Second>().value() / width_s;
             base + (peak - base) / (1.0 + x * x)
         }
     }
 
-    fn bounds(l_rad_per_s: f64, period_days: f64) -> MotionBounds {
+    fn bounds(l_rad_per_s: f64, period: Days) -> MotionBounds {
         // Choose V and ρ such that V / ρ_min = L.
         MotionBounds {
             max_relative_speed: l_rad_per_s * 1.0e6,
             min_range: 1.0e6,
-            period_days,
+            period,
         }
     }
 
@@ -476,13 +479,13 @@ mod tests {
                 range: 1.0e6,
             })
         };
-        let b = bounds(0.05, 90.0 / 1440.0);
+        let b = bounds(0.05, Minutes::new(90.0).to::<Day>());
         let out = find_orbital_crossings(
             window(0.0, 1.0),
             0.0,
             &eval,
             b,
-            OrbitalSearchConfig::new(1e-9),
+            OrbitalSearchConfig::new(Days::new(1e-9)),
         )
         .unwrap();
         assert_eq!(out.crossings.len(), 2, "{:?}", out.crossings);
@@ -508,8 +511,8 @@ mod tests {
             window(0.0, 1.0),
             0.0,
             &eval,
-            bounds(0.02, 0.0625),
-            OrbitalSearchConfig::new(1e-9),
+            bounds(0.02, Days::new(0.0625)),
+            OrbitalSearchConfig::new(Days::new(1e-9)),
         )
         .unwrap();
         assert!(out.crossings.is_empty());
@@ -531,8 +534,8 @@ mod tests {
             window(0.0, 1.0),
             0.0,
             &eval,
-            bounds(0.02, 0.0625),
-            OrbitalSearchConfig::new(1e-9),
+            bounds(0.02, Days::new(0.0625)),
+            OrbitalSearchConfig::new(Days::new(1e-9)),
         )
         .unwrap_err();
         assert!(matches!(err, OrbitalSearchError::Evaluation("boom")));
@@ -542,7 +545,7 @@ mod tests {
     fn violated_bounds_are_reported() {
         // Elevation jumps by 1 rad within seconds while the bound says <= 1e-6 rad/s.
         let eval = |t: Mjd| -> Result<OrbitalSample, Infallible> {
-            let phase = t.raw().value() * SECONDS_PER_DAY / 5.0;
+            let phase = Days::new(t.raw().value()).to::<Second>().value() / 5.0;
             Ok(OrbitalSample {
                 elevation: phase.sin(),
                 range: 1.0e6,
@@ -552,8 +555,8 @@ mod tests {
             window(0.0, 0.1),
             2.0,
             &eval,
-            bounds(1e-6, 0.0625),
-            OrbitalSearchConfig::new(1e-9),
+            bounds(1e-6, Days::new(0.0625)),
+            OrbitalSearchConfig::new(Days::new(1e-9)),
         )
         .unwrap_err();
         assert!(matches!(err, OrbitalSearchError::BoundsViolated { .. }));
@@ -574,9 +577,9 @@ mod tests {
             MotionBounds {
                 max_relative_speed: 3.0e3,
                 min_range: 3.5e7,
-                period_days: 1.0,
+                period: Days::new(1.0),
             },
-            OrbitalSearchConfig::new(1e-9),
+            OrbitalSearchConfig::new(Days::new(1e-9)),
         )
         .unwrap();
         assert!(out.crossings.is_empty());

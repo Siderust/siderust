@@ -24,9 +24,14 @@ let tle = parse_tle(
     "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
 )?;
 let sat = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
-let station = Geodetic::<ECEF>::new(Degrees::new(-3.7), Degrees::new(40.4), Meters::new(650.0));
-let start = ModifiedJulianDate::new(54_729.5178 + 65.184 / 86_400.0); // TT
-let window = Interval::new(start, ModifiedJulianDate::new(start.raw().value() + 1.0));
+let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0));
+let start = ModifiedJulianDate::new(
+    (Days::new(54_729.517_825_28) + Seconds::new(65.184).to::<Day>()).value(),
+); // TT
+let window = Interval::new(
+    start,
+    ModifiedJulianDate::new((start.raw() + Days::new(1.0)).value()),
+);
 
 let passes = sat.try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())?;
 # let _ = passes; Ok(()) }

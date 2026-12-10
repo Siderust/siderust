@@ -20,12 +20,12 @@ use siderust::event::altitude::{
     CrossingDirection, CulminationKind, OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt,
 };
 use siderust::formats::tle::parse_3le;
+use siderust::qtty::unit::Second;
 use siderust::qtty::*;
 use siderust::time::{Interval, ModifiedJulianDate};
 
-const SECONDS_PER_DAY: f64 = 86_400.0;
 /// TT − UTC in 2008 (TAI − UTC = 33 s, TT − TAI = 32.184 s).
-const TT_MINUS_UTC_S: f64 = 65.184;
+const TT_MINUS_UTC: Seconds = Seconds::new(65.184);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Satellite: ISS, Vallado/SpaceTrack test elements.
@@ -37,16 +37,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
 
     // Station: Barcelona, 12 m above the WGS-84 ellipsoid.
-    let station = Geodetic::<ECEF>::new(
-        Degrees::new(2.17),
-        Degrees::new(41.39),
-        Meters::new(12.0),
-    );
+    let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0));
 
     // Search window: 24 h from the TLE epoch.  Windows are MJD on the TT axis.
-    let epoch_utc_mjd = 54_729.517_825_28;
-    let start = ModifiedJulianDate::new(epoch_utc_mjd + TT_MINUS_UTC_S / SECONDS_PER_DAY);
-    let window = Interval::new(start, ModifiedJulianDate::new(start.raw().value() + 1.0));
+    let start =
+        ModifiedJulianDate::new((Days::new(54_729.517_825_28) + TT_MINUS_UTC.to::<Day>()).value());
+    let window = Interval::new(
+        start,
+        ModifiedJulianDate::new((start.raw() + Days::new(1.0)).value()),
+    );
 
     // Constant geometric elevation mask (no refraction, no terrain).
     let mask = Degrees::new(10.0);
@@ -60,22 +59,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let passes = iss.try_above_threshold(&station, window, mask, opts)?;
     let culminations = iss.try_culminations(&station, window, opts)?;
     for (i, pass) in passes.iter().enumerate() {
-        let (aos, los) = (pass.start.raw().value(), pass.end.raw().value());
         let peak = culminations
             .iter()
-            .filter(|c| {
-                c.kind == CulminationKind::Max
-                    && c.mjd.raw().value() >= aos
-                    && c.mjd.raw().value() <= los
-            })
+            .filter(|c| c.kind == CulminationKind::Max && c.mjd >= pass.start && c.mjd <= pass.end)
             .map(|c| c.altitude.value())
             .fold(f64::NAN, f64::max);
         println!(
             "pass {}: AOS MJD(TT) {:.6}  LOS MJD(TT) {:.6}  duration {:>5.0} s  max elevation {:>5.1}°",
             i + 1,
-            aos,
-            los,
-            (los - aos) * SECONDS_PER_DAY,
+            pass.start.raw().value(),
+            pass.end.raw().value(),
+            pass.length().to::<Second>().value(),
             peak
         );
     }
