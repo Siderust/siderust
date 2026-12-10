@@ -333,7 +333,7 @@ impl SiteGeometry {
 /// use siderust::event::altitude::{OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt};
 /// use siderust::formats::tle::parse_3le;
 /// use siderust::qtty::*;
-/// use siderust::time::{Interval, ModifiedJulianDate};
+/// use siderust::time::{Interval, ModifiedJulianDate, MJD, TT};
 ///
 /// let tle = parse_3le(
 ///     "ISS (ZARYA)",
@@ -343,14 +343,8 @@ impl SiteGeometry {
 /// let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle).unwrap());
 ///
 /// let station = Geodetic::<ECEF>::new(Degrees::new(-3.7), Degrees::new(40.4), Meters::new(650.0));
-/// // 2008-09-20 12:00 UTC ≈ MJD 54729.5 (UTC); TT is ~65 s later.
-/// let start = ModifiedJulianDate::new(
-///     (Days::new(54_729.5) + Seconds::new(65.184).to::<Day>()).value(),
-/// );
-/// let window = Interval::new(
-///     start,
-///     ModifiedJulianDate::new((start.raw() + Hours::new(6.0).to::<Day>()).value()),
-/// );
+/// let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
+/// let window = Interval::new(start, start + Hours::new(6.0).to::<Day>());
 ///
 /// let passes = iss
 ///     .try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())

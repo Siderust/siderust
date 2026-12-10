@@ -22,10 +22,7 @@ use siderust::event::altitude::{
 use siderust::formats::tle::parse_3le;
 use siderust::qtty::unit::Second;
 use siderust::qtty::*;
-use siderust::time::{Interval, ModifiedJulianDate};
-
-/// TT − UTC in 2008 (TAI − UTC = 33 s, TT − TAI = 32.184 s).
-const TT_MINUS_UTC: Seconds = Seconds::new(65.184);
+use siderust::time::{Interval, ModifiedJulianDate, MJD, TT};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Satellite: ISS, Vallado/SpaceTrack test elements.
@@ -39,13 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Station: Barcelona, 12 m above the WGS-84 ellipsoid.
     let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0));
 
-    // Search window: 24 h from the TLE epoch.  Windows are MJD on the TT axis.
-    let start =
-        ModifiedJulianDate::new((Days::new(54_729.517_825_28) + TT_MINUS_UTC.to::<Day>()).value());
-    let window = Interval::new(
-        start,
-        ModifiedJulianDate::new((start.raw() + Days::new(1.0)).value()),
-    );
+    // Search window: 24 h from the TLE epoch (UTC → TT via tempoch leap tables).
+    let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
+    let window = Interval::new(start, start + Days::new(1.0));
 
     // Constant geometric elevation mask (no refraction, no terrain).
     let mask = Degrees::new(10.0);

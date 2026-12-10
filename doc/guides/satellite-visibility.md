@@ -16,7 +16,7 @@ use siderust::coordinates::frames::ECEF;
 use siderust::event::altitude::{OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt};
 use siderust::formats::tle::parse_tle;
 use siderust::qtty::*;
-use siderust::time::{Interval, ModifiedJulianDate};
+use siderust::time::{Interval, ModifiedJulianDate, MJD, TT};
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 let tle = parse_tle(
@@ -25,13 +25,9 @@ let tle = parse_tle(
 )?;
 let sat = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
 let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0));
-let start = ModifiedJulianDate::new(
-    (Days::new(54_729.517_825_28) + Seconds::new(65.184).to::<Day>()).value(),
-); // TT
-let window = Interval::new(
-    start,
-    ModifiedJulianDate::new((start.raw() + Days::new(1.0)).value()),
-);
+// Windows are MJD on the TT axis; convert the TLE UTC epoch with tempoch.
+let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
+let window = Interval::new(start, start + Days::new(1.0));
 
 let passes = sat.try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())?;
 # let _ = passes; Ok(()) }
