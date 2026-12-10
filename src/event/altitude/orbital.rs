@@ -90,6 +90,7 @@ use crate::event::search::orbital::{
 };
 use crate::event::search::periods as threshold_periods;
 use crate::qtty::unit::{Meter, Second as SecondUnit};
+use crate::qtty::velocity::Velocity;
 use crate::qtty::*;
 use crate::time::{Interval, JulianDate, ModifiedJulianDate};
 use affn::ReferenceFrame;
@@ -439,8 +440,8 @@ where
                 .to_horizontal([rho.x().value(), rho.y().value(), rho.z().value()]);
         let sin_el = up / range.value();
         Ok(OrbitalSample {
-            elevation: sin_el.clamp(-1.0, 1.0).asin(),
-            range: range.value(),
+            elevation: Radians::new(sin_el.clamp(-1.0, 1.0).asin()),
+            range,
         })
     }
 
@@ -448,12 +449,16 @@ where
         let b = &self.bounds;
         let max_radius = b.max_radius().to::<Meter>();
         let min_radius = b.min_radius().to::<Meter>();
-        let max_inertial = b.max_speed().to::<Per<Meter, SecondUnit>>();
+        let max_inertial: Velocity<Meter, SecondUnit> =
+            b.max_speed().to::<Per<Meter, SecondUnit>>();
+        let earth =
+            Velocity::<Meter, SecondUnit>::new(OMEGA_EARTH_RAD_S.value() * max_radius.value());
+        let min_range =
+            Meters::new((min_radius.value() - site.radius().value()).max(MIN_RANGE_FLOOR.value()));
         MotionBounds {
             // v_ecef = R v_inertial − ω × r  ⇒  |v_ecef| ≤ v_max + ω r_max
-            max_relative_speed: max_inertial.value()
-                + OMEGA_EARTH_RAD_S.value() * max_radius.value(),
-            min_range: (min_radius.value() - site.radius().value()).max(MIN_RANGE_FLOOR.value()),
+            max_relative_speed: max_inertial + earth,
+            min_range,
             period: b.period(),
         }
     }
@@ -470,7 +475,7 @@ where
         let eval = |t: ModifiedJulianDate| self.sample(&site, t);
         find_orbital_crossings(
             window,
-            threshold.value(),
+            threshold,
             &eval,
             self.search_bounds(&site),
             OrbitalSearchConfig::new(opts.time_tolerance),
@@ -533,7 +538,7 @@ where
         mjd: ModifiedJulianDate,
     ) -> Result<Radians, Self::Error> {
         let site = SiteGeometry::new(observer);
-        Ok(Radians::new(self.sample(&site, mjd)?.elevation))
+        Ok(self.sample(&site, mjd)?.elevation)
     }
 
     fn scan_step_hint(&self) -> Option<Days> {
@@ -594,9 +599,7 @@ where
         validate_window(window)?;
         let site = SiteGeometry::new(observer);
         let slot = ErrorSlot::new();
-        let f = |t: ModifiedJulianDate| {
-            slot.value(self.sample(&site, t).map(|s| Radians::new(s.elevation)))
-        };
+        let f = |t: ModifiedJulianDate| slot.value(self.sample(&site, t).map(|s| s.elevation));
         let period_step = self.bounds.period() / f64::from(CULMINATION_SAMPLES_PER_PERIOD);
         let min_step = MIN_CULMINATION_STEP.to::<Day>();
         let step = if period_step > min_step {
