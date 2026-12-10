@@ -86,6 +86,8 @@ pub struct TlePropagator {
     epoch_calendar_utc: chrono::NaiveDateTime,
     model: GravityModel,
     epoch_jd_utc: JulianDate<UTC>,
+    mean_motion_rev_per_day: f64,
+    eccentricity: f64,
 }
 
 impl TlePropagator {
@@ -160,7 +162,19 @@ impl TlePropagator {
             epoch_calendar_utc: elements.datetime,
             model,
             epoch_jd_utc,
+            mean_motion_rev_per_day: tle.mean_motion.value(),
+            eccentricity: tle.eccentricity,
         })
+    }
+
+    /// TLE mean motion (Kozai) in revolutions per day, as supplied.
+    pub fn mean_motion_revolutions_per_day(&self) -> f64 {
+        self.mean_motion_rev_per_day
+    }
+
+    /// TLE mean eccentricity, as supplied.
+    pub fn eccentricity(&self) -> f64 {
+        self.eccentricity
     }
 
     /// Immutable time-data snapshot used for civil UTC encoding and decoding.

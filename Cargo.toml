@@ -239,6 +239,11 @@ name = "sgp4"
 path = "benches/07_sgp4.rs"
 harness = false
 
+[[bench]]
+name = "satellite_visibility"
+path = "benches/13_satellite_visibility.rs"
+harness = false
+
 [[example]]
 name = "24_spice_lunar"
 required-features = ["spice"]
