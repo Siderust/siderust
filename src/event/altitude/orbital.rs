@@ -76,6 +76,7 @@ use super::events::{crossing_events_from_labelled, culminations_for_altitude};
 use super::search::SearchOpts;
 use super::try_provider::{ErrorSlot, TryAltitudeProvider};
 use super::types::{CrossingEvent, CulminationEvent};
+use crate::astro::dynamics::OMEGA_EARTH_RAD_S;
 use crate::astro::eop::{EopError, EopProvider, IersEop};
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::{Geocentric, Geodetic};
@@ -87,6 +88,7 @@ use crate::event::search::orbital::{
     OrbitalSearchError,
 };
 use crate::event::search::periods as threshold_periods;
+use crate::qtty::unit::{Meter, Second as SecondUnit};
 use crate::qtty::*;
 use crate::time::{Interval, JulianDate, ModifiedJulianDate};
 use affn::ReferenceFrame;
@@ -96,13 +98,11 @@ use core::fmt;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 
-/// Earth rotation rate (IERS Conventions 2010, nominal), rad/s.
-const EARTH_ROTATION_RATE: f64 = 7.292_115_0e-5;
-/// Lower limit of the slant-range bound used by the search, metres. Protects
-/// the rate bound `V/ρ` from degenerate (sub-surface) trajectory bounds.
-const MIN_RANGE_FLOOR_M: f64 = 10_000.0;
+/// Lower limit of the slant-range bound used by the search. Protects the rate
+/// bound `V/ρ` from degenerate (sub-surface) trajectory bounds.
+const MIN_RANGE_FLOOR: Meters = Meters::new(10_000.0);
 /// Culmination scan resolution: samples per orbital period.
-const CULMINATION_SAMPLES_PER_PERIOD: f64 = 120.0;
+const CULMINATION_SAMPLES_PER_PERIOD: u32 = 120;
 /// Culmination scan step lower limit.
 const MIN_CULMINATION_STEP: Seconds = Seconds::new(5.0);
 
@@ -449,14 +449,15 @@ where
 
     fn search_bounds(&self, site: &SiteGeometry) -> MotionBounds {
         let b = &self.bounds;
-        let max_speed_ms = b.max_speed.value() * 1_000.0;
-        let max_radius_m = b.max_radius.value() * 1_000.0;
-        let min_radius_m = b.min_radius.value() * 1_000.0;
+        let max_radius = b.max_radius().to::<Meter>();
+        let min_radius = b.min_radius().to::<Meter>();
+        // `KmPerSecond` → m/s via the kilometre ratio (1 km = 1000 m).
+        let max_inertial = b.max_speed().to::<Per<Meter, SecondUnit>>();
         MotionBounds {
             // v_ecef = R v_inertial − ω × r  ⇒  |v_ecef| ≤ v_max + ω r_max
-            max_relative_speed: max_speed_ms + EARTH_ROTATION_RATE * max_radius_m,
-            min_range: (min_radius_m - site.radius_m()).max(MIN_RANGE_FLOOR_M),
-            period: b.period,
+            max_relative_speed: max_inertial.value() + OMEGA_EARTH_RAD_S.value() * max_radius.value(),
+            min_range: (min_radius.value() - site.radius_m()).max(MIN_RANGE_FLOOR.value()),
+            period: b.period(),
         }
     }
 
@@ -599,7 +600,7 @@ where
         let f = |t: ModifiedJulianDate| {
             slot.value(self.sample(&site, t).map(|s| Radians::new(s.elevation)))
         };
-        let period_step = self.bounds.period() / CULMINATION_SAMPLES_PER_PERIOD;
+        let period_step = self.bounds.period() / f64::from(CULMINATION_SAMPLES_PER_PERIOD);
         let min_step = MIN_CULMINATION_STEP.to::<Day>();
         let step = if period_step > min_step {
             period_step
