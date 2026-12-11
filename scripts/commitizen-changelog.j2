@@ -1,0 +1,12 @@
+{% for entry in tree %}
+
+## [{{ entry.version | replace("v", "", 1) }}]{% if entry.date %} - {{ entry.date }}{% endif %}
+{% for change_key, changes in entry.changes.items() %}
+
+{% if change_key %}### {{ change_key }}{% endif %}
+
+{% for change in changes %}
+- {% if change.scope %}**{{ change.scope }}**: {% endif %}{{ change.message }}
+{% endfor %}
+{% endfor %}
+{% endfor %}
