@@ -1,0 +1,66 @@
+{
+  "fields": [
+    {
+      "path": "Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$"
+    },
+    {
+      "path": "siderust-ffi/Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$"
+    },
+    {
+      "path": "siderust-ffi/Cargo.toml",
+      "pattern": "^siderust\\s*=\\s*\\{[^\\n]*version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\""
+    },
+    {
+      "path": "CITATION.cff",
+      "pattern": "^version:\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$",
+      "legacy_values": [
+        "0.18.1"
+      ]
+    },
+    {
+      "path": "siderust-ffi/src/lib.rs",
+      "pattern": "^\\s+(?P<version>\\d+) // \\d+\\.\\d+\\.\\d+$",
+      "kind": "abi"
+    },
+    {
+      "path": "siderust-ffi/src/lib.rs",
+      "pattern": "^\\s+\\d+ // (?P<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "path": "siderust-ffi/src/lib.rs",
+      "pattern": "^\\s+// (?P<version>\\d+\\.\\d+\\.\\d+) →"
+    },
+    {
+      "path": "siderust-ffi/src/lib.rs",
+      "pattern": "^\\s+// \\d+\\.\\d+\\.\\d+ → (?P<version>\\d+\\*10000 \\+ \\d+\\*100 \\+ \\d+) =",
+      "kind": "abi_expression_compact"
+    },
+    {
+      "path": "siderust-ffi/src/lib.rs",
+      "pattern": "^\\s+// \\d+\\.\\d+\\.\\d+ → .* = (?P<version>\\d+)$",
+      "kind": "abi"
+    },
+    {
+      "path": "siderust-ffi/src/lib.rs",
+      "pattern": "assert_eq!\\(v, (?P<version>\\d+)\\);",
+      "kind": "abi"
+    }
+  ],
+  "cargo_locks": [
+    {
+      "path": "Cargo.lock",
+      "packages": [
+        "siderust",
+        "siderust-ffi"
+      ]
+    },
+    {
+      "path": "scripts/compact-esp32/Cargo.lock",
+      "packages": [
+        "siderust"
+      ]
+    }
+  ]
+}

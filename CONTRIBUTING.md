@@ -1,28 +1,14 @@
 # Contributing
 
-## Commit messages and pull requests
+Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) in English, with optional scopes and breaking-change markers. Preserve the PR title and meaningful body when squash merging.
 
-Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) in English:
+Install `uv tool install commitizen==4.20.1` and use `cz commit` locally. CI validates PR titles.
 
-```text
-<type>(<optional scope>): <description>
-feat(api): add a feature
-fix: correct an error
-refactor(core): simplify implementation
-feat(api)!: remove an obsolete interface
-```
-
-Choose a meaningful type (e.g. feat, fix, docs, refactor, perf, test, build, ci, chore, style or revert). Scopes are optional. For breaking changes, use `!` and explain the impact in the PR and commit body with a `BREAKING CHANGE:` footer where appropriate.
-
-PR titles are checked by Commitizen. When squash merging, keep the validated title as the commit subject. Intermediate commits need not pass CI individually.
-
-Optionally install the pinned tool locally:
+Commitizen is the sole supported release-version and changelog generator. Do not edit release version fields or generated changelog sections manually. From a clean release branch with all tags:
 
 ```sh
-uv tool install commitizen==4.20.1
-git add <files>
-cz commit
-cz check --message "fix: correct an error"
+cz bump --dry-run --check-consistency
+cz bump --yes --check-consistency
 ```
 
-Regular `git commit` is also supported. Commitizen is for commit messages only; do not use `cz bump` or `cz changelog` to replace the repository's existing release process.
+The hook synchronizes explicitly registered workspace manifests, internal dependency constraints, local lockfiles and release metadata to the version chosen by Commitizen. Review the release commit and run the existing release checks before publishing the local tag. If squash merging, recreate the tag on the validated merged commit using `cz version --project --tag`. Existing publication and validation workflows remain in force. Pre-1.0 breaking changes use minor increments.
