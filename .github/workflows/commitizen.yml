@@ -1,34 +1,21 @@
-name: Commitizen
+name: Siderust governance
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
-  pr-title:
-    name: Conventional PR title
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install Commitizen
-        run: python -m pip install "commitizen==4.20.1"
-      - name: Verify commit convention
-        run: |
-          cz check --message "feat(api): add a feature"
-          cz check --message "fix!: remove obsolete API"
-          if cz check --message "Merge branch main"; then
-            echo "Unexpected acceptance of a non-conventional title"
-            exit 1
-          fi
-      - name: Validate PR title
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: cz check --message "$PR_TITLE"
+  governance:
+    uses: Siderust/DevOps/.github/workflows/governance-shared.yml@9c8f9ddfae481c666bcc047d8702f021b7f18228
+    with:
+      policy-path: .github/devops
+      policy-file: .github/governance.json
+      canonical-submodule: https://github.com/Siderust/DevOps.git
+      consumer-workflow: .github/workflows/commitizen.yml

@@ -12,3 +12,5 @@ cz bump --yes --check-consistency
 ```
 
 The hook synchronizes explicitly registered workspace manifests, internal dependency constraints, local lockfiles and release metadata to the version chosen by Commitizen. Review the release commit and run the existing release checks before publishing the local tag. If squash merging, recreate the tag on the validated merged commit using `cz version --project --tag`. Existing publication and validation workflows remain in force. Pre-1.0 breaking changes use minor increments.
+
+Initialize the shared DevOps tooling with `git submodule update --init --recursive` before using Commitizen. Preserve the Conventional Commit PR title as the merge commit subject.
