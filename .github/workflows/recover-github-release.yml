@@ -1,0 +1,27 @@
+name: Recover GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag
+        type: string
+        required: true
+      release_commit:
+        description: Full SHA of the tagged release commit
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  github-release:
+    permissions:
+      contents: write
+    uses: Siderust/DevOps/.github/workflows/publish-github-release.yml@7bd4e21048b66730fe06a80095dc379fe567df2c
+    with:
+      devops-ref: 7bd4e21048b66730fe06a80095dc379fe567df2c
+      required-packages: siderust
+      release-tag: $\{\{ inputs.release_tag \}\}
+      recovery-commit: $\{\{ inputs.release_commit \}\}
