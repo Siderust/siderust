@@ -82,7 +82,7 @@ Its axes are realised through a global network of VLBI / SLR / GNSS stations.
 The full IERS EOP chain applies:
 
 ```
-ITRS → W⁻¹ → TIRS → ERA → CIRS → Q → GCRS/ICRS
+ITRS → W⁻¹ → TIRS → ERA⁻¹ → CIRS → Q⁻¹ → GCRS/ICRS
 ```
 
 **When to use `ITRF`:**
@@ -287,7 +287,7 @@ The same chain is also exposed through public `FrameRotationProvider`
 implementations for `GCRS`, `CIRS`, `TIRS`, `ITRF`, and `ECEF`.
 
 ```
-ITRS  ──W⁻¹──▶  TIRS  ──ERA──▶  CIRS  ──Q──▶  GCRS/ICRS  ──P──▶  EquatorialMeanJ2000
+ITRS  ──W⁻¹──▶  TIRS  ──ERA⁻¹──▶  CIRS  ──Q⁻¹──▶  GCRS/ICRS  ──P──▶  EquatorialMeanJ2000
 ```
 
 | Step | Matrix | Source |

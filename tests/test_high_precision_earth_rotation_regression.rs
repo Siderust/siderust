@@ -5,15 +5,19 @@
 //!
 //! Reference numbers in this file were precomputed with SOFA routines:
 //! - sidereal angle: GMST06 + Nut00B equation-of-equinoxes form
-//! - terrestrial->celestial chain: W(xp,yp,s') · R3(-ERA) · Q(X,Y,s)
-//!   with frame-bias to EquatorialMeanJ2000
+//! - terrestrial to celestial chain: transpose of ERFA `c2t06a`, followed by
+//!   the J2000 frame bias of `bp06`
 
+use siderust::astro::eop::{EopProvider, EopValues, NullEop};
 use siderust::coordinates::cartesian::position;
 use siderust::coordinates::centers::{Geocentric, Geodetic, Topocentric};
 use siderust::coordinates::frames::{self, ECEF};
 use siderust::coordinates::spherical;
-use siderust::coordinates::transform::context::AstroContext;
-use siderust::coordinates::transform::TransformCenter;
+use siderust::coordinates::transform::context::{
+    AstroContext, DefaultEphemeris, DefaultNutationModel,
+};
+use siderust::coordinates::transform::providers::FrameRotationProvider;
+use siderust::coordinates::transform::to_topocentric_with_ctx;
 use siderust::event::horizontal::equatorial_to_horizontal_true_of_date_with_ctx;
 use siderust::qtty::*;
 use siderust::time::JulianDate;
@@ -85,41 +89,107 @@ fn horizontal_true_of_date_matches_sofa_greenwich_2024() {
     assert!(az_err < 0.5, "azimuth error {}\" exceeds tolerance", az_err);
 }
 
-#[test]
-fn topocentric_site_vector_matches_sofa_chain_roque_2020() {
-    let jd_tt = JulianDate::try_new(Days::new(2_459_015.5)).unwrap();
-    let site = Geodetic::<ECEF>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M);
+/// Compare a site vector in the mean equator of J2000 with ERFA 2.0.1 (km).
+///
+/// Reference, with PyERFA, TT as `(jd, 0)`, UT1 as `(jd, (DUT1 - 69.184) / 86400)`
+/// and the pole coordinates in radians:
+/// `bp06(2451545, 0)[0] @ c2t06a(jd, 0, *ut1, xp, yp).T @ gd2gc(1, lon, lat, h) / 1000`.
+/// TT - UTC is 69.184 s at both epochs. Celestial pole offsets are zero.
+fn assert_site_vector<Eop: EopProvider + Default>(
+    jd: f64,
+    site: Geodetic<ECEF>,
+    expected_km: [f64; 3],
+) {
+    let jd_tt = JulianDate::try_new(Days::new(jd)).unwrap();
     let origin = position::EquatorialMeanJ2000::<Kilometer, Geocentric>::new(0.0, 0.0, 0.0);
+    let ctx = AstroContext::<DefaultEphemeris, Eop>::default();
+    let topo: position::EquatorialMeanJ2000<Kilometer, Topocentric> =
+        to_topocentric_with_ctx::<_, _, _, _, DefaultNutationModel>(&origin, site, jd_tt, &ctx);
 
-    let topo_default: position::EquatorialMeanJ2000<Kilometer, Topocentric> =
-        origin.to_center((site, jd_tt));
-
-    // If target is at geocenter, topocentric vector is -r_site.
-    let site_eq_x = -topo_default.x();
-    let site_eq_y = -topo_default.y();
-    let site_eq_z = -topo_default.z();
-
-    // SOFA reference (km) for this epoch/site using full IAU chain.
-    let ex = 1_081.752_851_23;
-    let ey = 5_493.726_969_09;
-    let ez = 3_049.140_205_07;
-
+    // The geocentre seen from the site is minus the site vector.
+    let actual_km = [-topo.x().value(), -topo.y().value(), -topo.z().value()];
+    let error_m = actual_km
+        .into_iter()
+        .zip(expected_km)
+        .map(|(actual, expected)| ((actual - expected) * 1000.0).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    // 0.5 m at the Earth's surface is 16 mas of rotation. It covers the pole
+    // error of the IAU 2000B nutation and the shortened CIO locator series.
     assert!(
-        (site_eq_x.value() - ex).abs() < 0.05,
-        "x mismatch: {} vs {}",
-        site_eq_x,
-        ex
+        error_m < 0.5,
+        "site vector error {error_m:.3} m at JD(TT) {jd}: {actual_km:?} km, ERFA {expected_km:?} km"
     );
-    assert!(
-        (site_eq_y.value() - ey).abs() < 0.05,
-        "y mismatch: {} vs {}",
-        site_eq_y,
-        ey
+}
+
+#[test]
+fn topocentric_site_vector_matches_erfa_roque() {
+    assert_site_vector::<NullEop>(
+        2_459_015.5,
+        Geodetic::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M),
+        [-2_333.676_983_87, -5_085.751_188_61, 3_055.743_414_41],
     );
-    assert!(
-        (site_eq_z.value() - ez).abs() < 0.05,
-        "z mismatch: {} vs {}",
-        site_eq_z,
-        ez
+}
+
+/// Large made-up values, so that UT1 and both pole coordinates matter.
+#[derive(Default)]
+struct SyntheticEop;
+
+impl EopProvider for SyntheticEop {
+    fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
+        EopValues {
+            dut1: Seconds::new(0.4),
+            xp: Arcseconds::new(0.8),
+            yp: Arcseconds::new(-0.6),
+            ..Default::default()
+        }
+    }
+}
+
+#[test]
+fn topocentric_site_vector_matches_erfa_paranal_with_eop() {
+    assert_site_vector::<SyntheticEop>(
+        2_460_310.25,
+        Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M),
+        [2_799.501_427_33, -5_080.725_942_18, -2_648.816_162_52],
     );
+}
+
+/// Earth orientation of the worked example in Vallado et al. (2006).
+#[derive(Default)]
+struct ValladoEop;
+
+impl EopProvider for ValladoEop {
+    fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
+        EopValues {
+            dut1: Seconds::new(-0.439_961_9),
+            xp: Arcseconds::new(-0.140_682),
+            yp: Arcseconds::new(0.333_309),
+            ..Default::default()
+        }
+    }
+}
+
+#[test]
+fn teme_to_ecef_matches_vallado_2006() {
+    // Vallado, Crawford, Hujsak and Kelso, "Revisiting Spacetrack Report #3",
+    // AIAA 2006-6753, appendix C: 2004-04-06 07:51:28.386009 UTC, TT - UTC = 64.184 s.
+    let seconds = 7.0 * 3600.0 + 51.0 * 60.0 + 28.386_009 + 64.184;
+    let jd_tt = JulianDate::new(2_453_101.5 + seconds / 86_400.0);
+    let ctx = AstroContext::<DefaultEphemeris, ValladoEop>::default();
+    let teme_km = [5_094.180_162_10, 6_127.644_659_50, 6_380.344_532_70];
+    let expected_km = [-1_033.479_383_00, 7_901.295_275_40, 6_380.356_595_80];
+
+    let rotation =
+        <() as FrameRotationProvider<frames::TEME, ECEF>>::rotation::<_, _, DefaultNutationModel>(
+            jd_tt, &ctx,
+        );
+    let error_m = rotation
+        .apply_array(teme_km)
+        .into_iter()
+        .zip(expected_km)
+        .map(|(actual, expected)| ((actual - expected) * 1000.0).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    assert!(error_m < 0.5, "satellite position error {error_m:.3} m");
 }

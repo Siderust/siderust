@@ -980,7 +980,9 @@ mod tests {
         assert!((g - tg).abs() > Radians::new(1e-8));
         assert!((g - tp).abs() > Radians::new(1e-8));
         assert!((tg - tp).abs() > Radians::new(1e-8));
-        // Saturn openings: observer opening must react to site; solar opening must not.
+        // Saturn openings: the observer opening reacts to the site. The solar opening
+        // only follows Saturn between the two light times, which differ by at most
+        // 0.04 s: about 3e-10 rad of its orbit.
         let sat_g =
             Saturn::ring_orientation_at::<Topocentric, EquatorialTrueOfDate>((jd, greenwich));
         let sat_p = Saturn::ring_orientation_at::<Topocentric, EquatorialTrueOfDate>((jd, paranal));
@@ -990,7 +992,7 @@ mod tests {
         );
         assert!(
             (sat_g.ring_opening_sun.unwrap() - sat_p.ring_opening_sun.unwrap()).abs()
-                < Radians::new(1e-12)
+                < Radians::new(1e-9)
         );
     }
 
