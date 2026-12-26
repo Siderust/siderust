@@ -80,7 +80,7 @@ pub fn solar_below_threshold_scan_baseline(
     )
 }
 
-/// Solar below-threshold using the generic Chebyshev-first engine (daily predictor disabled).
+/// Solar below-threshold using the generic Chebyshev engine, without the solar culminations.
 pub fn solar_below_threshold_chebyshev_baseline(
     site: Geodetic<ECEF>,
     window: Interval<ModifiedJulianDate>,
@@ -111,7 +111,7 @@ pub fn solar_altitude_ranges_scan_baseline(
     )
 }
 
-/// Solar altitude-range search using the generic Chebyshev-first engine (daily predictor disabled).
+/// Solar altitude-range search using the generic Chebyshev engine, without the solar culminations.
 pub fn solar_altitude_ranges_chebyshev_baseline(
     site: Geodetic<ECEF>,
     window: Interval<ModifiedJulianDate>,
@@ -127,10 +127,7 @@ pub fn solar_altitude_ranges_chebyshev_baseline(
     )
 }
 
-/// Returns diagnostics from the solar daily predictor for one threshold/window.
-///
-/// Useful in benchmarks and tests to measure `precise_evaluations`,
-/// `bracket_failures`, `newton_accepted`, etc.
+/// Returns the evaluation counts of the solar search for one threshold/window.
 pub fn solar_daily_diagnostics(
     site: Geodetic<ECEF>,
     window: Interval<ModifiedJulianDate>,

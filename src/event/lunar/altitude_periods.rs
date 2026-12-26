@@ -17,10 +17,10 @@
 //!
 //! Crate-internal API: `moon_altitude_rad`, `lunar_above_threshold_impl`,
 //! `lunar_below_threshold_impl`, `lunar_altitude_ranges_impl`.
-//! period‑finding uses Chebyshev-first labelled crossing discovery with
-//! precise validation and local scan+Brent fallback via
-//! [`crate::event::search::crossings`]. `find_and_label_crossings` remains
-//! available as a scan+Brent validation baseline.
+//! period‑finding samples the precise altitude at the turning points that a
+//! Chebyshev fit locates, via [`crate::event::search::crossings`].
+//! `find_and_label_crossings` remains available as a scan+Brent validation
+//! baseline.
 //!
 //! ## References
 //! None.
@@ -70,7 +70,7 @@ pub(crate) fn moon_altitude_rad(
 
 /// Finds periods when the Moon is above the given altitude threshold.
 ///
-/// Uses Chebyshev-first crossing discovery with scan+Brent fallback.
+/// Every crossing between two turning points of the altitude is bracketed.
 ///
 /// # Arguments
 /// * `site` - Observer's geographic location

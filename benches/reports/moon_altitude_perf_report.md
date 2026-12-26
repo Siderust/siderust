@@ -28,12 +28,15 @@ Plain `cargo bench --no-run` skips these benches because they require `bench-int
 
 ## Engine architecture
 
-### Default: `MoonAltitudeContext` + Chebyshev-first crossings
+### Default: `MoonAltitudeContext` + turning points of Chebyshev segments
 
 1. Build a cached lunar context for the search window (ELP2000 + nutation caches).
 2. Fit Chebyshev segments on `sin(altitude) − sin(threshold)`.
-3. Validate roots against the precise lunar altitude signal.
-4. Fall back per unsafe segment to local scan+Brent.
+3. Evaluate the precise lunar altitude at the turning points of each fit and at the
+   segment ends. Values on different sides of the threshold bracket one crossing.
+4. Refine each crossing from the root of the fit, with the precise altitude.
+5. Split a segment that the fit does not describe well, and finally sample it at a fixed
+   step.
 
 Topocentric parallax and Earth rotation stay in the precise evaluator. The Chebyshev layer
 reduces the number of expensive evaluations needed across long windows.

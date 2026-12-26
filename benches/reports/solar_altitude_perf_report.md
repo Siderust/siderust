@@ -8,15 +8,15 @@
 public_api/solar/{30d,184d,365d}
   below_threshold/astro_night          — below_threshold(&Sun, …, −18°)
   above_threshold/horizon              — above_threshold(&Sun, …, 0°)
-  altitude_ranges/astro_to_nautical    — altitude_ranges(&Sun, …, −18°, −12°)  [batch daily path]
+  altitude_ranges/astro_to_nautical    — altitude_ranges(&Sun, …, −18°, −12°)
   crossings/horizon                    — crossings(&Sun, …, 0°)
 
 engines/solar/{30d,184d,365d}
   below_threshold/daily_predictor      — default engine (same as public_api)
-  below_threshold/chebyshev_baseline   — Chebyshev-first, daily predictor disabled
+  below_threshold/chebyshev_baseline   — generic Chebyshev engine
   below_threshold/scan_brent_baseline  — uniform scan + Brent (internal baseline)
-  altitude_ranges/daily_batch          — batch daily path (same as public_api)
-  altitude_ranges/chebyshev_baseline   — Chebyshev-first, no daily predictor
+  altitude_ranges/daily_batch          — default engine (same as public_api)
+  altitude_ranges/chebyshev_baseline   — generic Chebyshev engine
   altitude_ranges/scan_brent_baseline  — uniform scan + Brent (internal baseline)
 ```
 
@@ -31,27 +31,27 @@ Plain `cargo bench --no-run` skips these benches because they require `bench-int
 
 ## Engine architecture
 
-### Default: solar daily predictor
+### Default: culminations
 
-1. Iterate full MJD days overlapping the requested window.
-2. Build an **analytic daily state** (approximate RA/Dec/transit) from a compact solar model.
-3. Predict morning/evening crossing candidates from hour-angle geometry.
-4. **Fast-model bracket** (Meeus-style `sin(altitude)` — ~8 arcmin accuracy, ~10× cheaper than
-   the precise model) to narrow the root location.
-5. **Newton/secant polish** (up to 6 iterations) using precise `sun_altitude_rad` residuals,
-   starting from the fast root. Accepts when `|residual| ≤ 1e-9` (time accuracy ~16–30 µs,
-   well within the declared 86 µs `time_tolerance`).
-6. Fallback to full-model Brent if Newton/secant does not converge (polar/grazing cases).
+1. A compact solar model gives each upper culmination in the window, one from the
+   previous one. A lower culmination is half-way between two upper ones.
+2. The precise `sun_altitude_rad` is evaluated at every culmination and at both ends of
+   the window. The altitude changes in one direction in between, so two consecutive
+   values on different sides of a threshold bracket exactly one crossing.
+3. Where a culmination is within 1e-3 of a threshold, in units of sin(altitude), the
+   turning point is located with the precise altitude (golden section).
+4. A cosine through both culminations gives the first estimate of the crossing. Secant
+   steps inside the bracket refine it, and bisection takes over if they do not settle.
 
-For `altitude_ranges`, a **batch daily path** computes both threshold crossings (h_min and h_max)
-in a single day loop, sharing the daily state computation.
+`altitude_ranges` and other calls with several thresholds share the culminations.
 
 Performance scales with **precise `sun_altitude_rad` evaluation count**, not window size.
 
-### Chebyshev-first baseline (internal)
+### Chebyshev baseline (internal)
 
-Generic Chebyshev polynomial fit on `sin(altitude) − sin(threshold)` per segment,
-with per-segment scan+Brent fallback. Daily predictor disabled.
+Chebyshev fit of `sin(altitude) − sin(threshold)` per 12-hour segment. The precise altitude
+is evaluated at the turning points of the fit and at the segment ends. A segment that the
+fit does not describe well is split and finally sampled at a fixed step.
 
 ### Scan+Brent baseline (internal)
 
@@ -60,31 +60,25 @@ Not exposed in the public API.
 
 ## Expected diagnostics (normal mid-latitude cases)
 
-For ordinary sites and twilight thresholds (measured: Roque de los Muchachos, 30 days, −18°):
+Roque de los Muchachos, 30 days, −18°:
 
 | Metric | Value |
 |--------|-------|
 | `crossings` | 60 |
-| `precise_evaluations` | ~261 |
-| `newton_accepted` | ~51 / 60 |
-| `evals/crossing` | ~4.3 |
-| `bracket_failures` | 0 |
-| `scan_fallback_days` | 0 |
+| `precise_evaluations` | 241 (2 per day and 3 per crossing) |
+| `grazing_culminations` | 0 |
 
-Polar and grazing cases will show non-zero `chebyshev_fallback_days` and still match
-scan baselines in tests.
+A culmination close to the threshold costs about 30 more evaluations.
 
 ## Measured performance (Roque de los Muchachos, 2026, release build)
 
-Measured on Linux 6.17, AMD Ryzen, `cargo bench --features bench-internals`.
+`cargo bench --features bench-internals`, Intel Core Ultra 5 325, rustc 1.101.0. Before is
+v0.15.1, which missed crossings (see the changelog).
 
-| Benchmark | Time | Notes |
-|-----------|------|-------|
-| `public_api/solar/365d/below_threshold/astro_night` | **471 ms** | −45% vs pre-optimization 0.85 s |
-| `public_api/solar/365d/above_threshold/horizon` | **467 ms** | |
-| `public_api/solar/365d/altitude_ranges/astro_to_nautical` | **955 ms** | −40% vs pre-optimization 1.58 s |
-| `public_api/solar/365d/crossings/horizon` | **552 ms** | |
-
-The speedup comes from reducing precise `sun_altitude_rad` evaluations per root from ~9 (old
-Brent-only path) to ~4.3 (Newton/secant polish accepts 85% of mid-latitude crossings in 3
-iterations). No public API changes; no reduction in crossing accuracy.
+| Benchmark | Before | After |
+|-----------|-------:|------:|
+| `public_api/solar/30d/below_threshold/astro_night` | 32.2 ms | 33.8 ms |
+| `public_api/solar/365d/below_threshold/astro_night` | 437 ms | 391 ms |
+| `public_api/solar/365d/above_threshold/horizon` | 434 ms | 394 ms |
+| `public_api/solar/365d/altitude_ranges/astro_to_nautical` | 870 ms | 672 ms |
+| `public_api/solar/365d/crossings/horizon` | 433 ms | 394 ms |

@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Find every crossing in the altitude searches. `above_threshold`, `below_threshold`,
+  `altitude_ranges` and `crossings` lost one when a target culminated close to the
+  threshold. For the Sun they also lost one near the ends of a window or near the 180°
+  meridian. A period was then missing, or lasted until the end of the window: this
+  happened in 31 of 7,200 one-year star searches at twelve observatories. The searches
+  now compare the precise altitude with the threshold at every turning point. Crossing
+  times that were already found move by less than 2 ms.
+
+### Changed
+
+- Searches of a year are faster: 10 % for the Sun, 21 % for the Moon, and 23 to 31 % for
+  `altitude_ranges`.
+
 ## [0.15.1] - 2026-10-24
 
 ### Fixed

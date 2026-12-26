@@ -14,7 +14,7 @@ Benchmarks are organized around two concepts:
   (`below_threshold`, `above_threshold`, `altitude_ranges`, `crossings`).
   These reflect what users measure.
 - **`engines/{solar,moon}/{30d,184d,365d}`** — internal engine comparisons
-  (daily predictor vs Chebyshev baseline vs scan+Brent). Require `bench-internals`.
+  (default vs Chebyshev baseline vs scan+Brent). Require `bench-internals`.
 - **`altitude/single_eval`** and **`public_api/comparison/*`** — cross-body
   comparisons in `altitude_comparison`.
 
@@ -43,13 +43,12 @@ profiling loop, then pick the subsystem report that matches the benchmark.
   reduction, and common pitfalls).
 
 - `benches/reports/solar_altitude_perf_report.md`
-  Groups `public_api/solar` and `engines/solar`: solar daily predictor vs
-  Chebyshev-first and scan+Brent baselines; batch altitude-range path.
-  Requires `bench-internals`.
+  Groups `public_api/solar` and `engines/solar`: search between culminations vs
+  Chebyshev and scan+Brent baselines. Requires `bench-internals`.
 
 - `benches/reports/moon_altitude_perf_report.md`
   Groups `public_api/moon` and `engines/moon`: `MoonAltitudeContext` +
-  Chebyshev-first vs scan+Brent baseline. Requires `bench-internals`.
+  Chebyshev segments vs scan+Brent baseline. Requires `bench-internals`.
 
 - `benches/reports/moon_altitude_chebyshev_cache.md`
   Design and rationale for the Moon Chebyshev ephemeris cache and nutation

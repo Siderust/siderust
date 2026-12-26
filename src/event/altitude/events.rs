@@ -20,9 +20,9 @@
 //! TT axis. Convert UTC timestamps with
 //! `tempoch::Time::<tempoch::UTC>::from_chrono(...).to::<tempoch::TT>().into()`
 //! into `ModifiedJulianDate` first. Public functions: [`crossings`], [`culminations`],
-//! [`altitude_ranges`], [`above_threshold`], [`below_threshold`]. The
-//! refinement uses Chebyshev-first crossing discovery with precise validation
-//! and local scan+Brent fallback; precision is governed by [`SearchOpts`].
+//! [`altitude_ranges`], [`above_threshold`], [`below_threshold`]. A Chebyshev fit
+//! locates the turning points of the altitude, and the precise altitude there
+//! brackets each crossing; precision is governed by [`SearchOpts`].
 //!
 //! ## References
 //! None.

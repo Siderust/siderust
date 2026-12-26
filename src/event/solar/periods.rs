@@ -3,8 +3,7 @@
 
 //! # Solar Altitude Window Periods
 //!
-//! Crate-internal API built on the solar daily predictor with local Chebyshev
-//! and scan+Brent fallback.
+//! Crate-internal API built on the crossings between consecutive culminations.
 
 use crate::coordinates::centers::Geodetic;
 use crate::coordinates::frames::ECEF;
@@ -49,7 +48,7 @@ pub(crate) fn solar_altitude_ranges_impl(
         return Vec::new();
     }
 
-    let crossings =
+    let (crossings, _) =
         solar_daily_crossings_for_thresholds_impl(site, period, &[range.0, range.1], opts);
     let min_crossings = &crossings[0];
     let max_crossings = &crossings[1];
@@ -224,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn daily_predictor_periods_match_scan_baseline() {
+    fn periods_match_scan_baseline() {
         let site = greenwich_site();
         let period = Interval::new(
             utc_midnight_as_tt_mjd(2026, 1, 1),

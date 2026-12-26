@@ -14,9 +14,9 @@
 //! here; thresholds such as `−0.833°` must be supplied by the caller.
 //!
 //! Event detection (rise/set crossings, culminations, time inside an
-//! altitude band) uses Chebyshev-first crossing discovery with precise
-//! scan+Brent fallback; temporal accuracy is limited by the chosen
-//! `time_tolerance`.
+//! altitude band) compares the precise altitude at consecutive turning points
+//! with the threshold, so every crossing in between is found; temporal accuracy
+//! is limited by the chosen `time_tolerance`.
 //!
 //! ## Technical scope
 //!
