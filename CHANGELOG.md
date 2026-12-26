@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Find every crossing in the altitude searches. `above_threshold`, `below_threshold`,
+  `altitude_ranges`, `crossings` and their `try_` counterparts lost one when a target
+  culminated close to the threshold. For the Sun they also lost one near the ends of a
+  window or near the 180° meridian. A period was then missing, or lasted until the end of
+  the window. The searches now compare the precise altitude with the threshold at every
+  turning point.
+
+### Changed
+
+- Searches of a year are faster for the Sun and the Moon, and for `altitude_ranges`.
+
 ## [0.19.0]
 
 ### Added

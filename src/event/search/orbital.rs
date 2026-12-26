@@ -5,8 +5,8 @@
 //!
 //! ## Scientific scope
 //!
-//! The Chebyshev-first engine used for the Sun, Moon, stars and planets
-//! assumes a signal that is smooth over several hours.  The elevation of a
+//! The Chebyshev engine used for the Moon, stars and planets assumes a
+//! signal that is smooth over several hours.  The elevation of a
 //! low-Earth-orbit satellite over a ground station is not: it can sweep the
 //! whole sky in a few minutes and has a kink-like peak for near-zenith passes.
 //! A hint on the scan step alone cannot give any guarantee of finding a short

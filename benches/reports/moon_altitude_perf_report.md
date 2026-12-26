@@ -14,8 +14,9 @@ of 30, 184 and 365 days starting 2026-01-01 UTC for long searches. Searches use 
 
 `chebyshev_context` measures the public default. Both engines build a
 `MoonAltitudeContext` within each timed call and use its cached topocentric
-signal. The default searches the residual with Chebyshev candidate discovery,
-validation and local scan fallback. The internal baseline forces a uniform
+signal. The default samples the signal at the turning points of Chebyshev segments
+and refines each crossing in between. A segment that the fit does not describe well
+is split and finally sampled at a fixed step. The internal baseline forces a uniform
 10-minute scan and Brent refinement. Both include interval assembly, allocation
 and destruction. The shared altitude evaluator interpolates the ephemeris and
 evaluates Earth orientation per query.

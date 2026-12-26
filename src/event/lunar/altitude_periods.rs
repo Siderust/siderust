@@ -8,9 +8,9 @@
 //! and applies the default Earth orientation and WGS84 observer parallax
 //! at each TT query. Atmospheric refraction is omitted.
 //!
-//! Chebyshev candidate discovery is followed by root refinement and local
-//! scan fallback. Refinement solves the cached altitude signal. Its time
-//! tolerance describes that solve. Ephemeris and interpolation error
+//! The search samples the altitude at the turning points that a Chebyshev fit
+//! locates, and refines each crossing in between. Refinement solves the cached
+//! altitude signal. Its time tolerance describes that solve. Ephemeris and interpolation error
 //! can have a larger effect at shallow crossings.
 
 use crate::bodies::solar_system::Moon;
@@ -58,7 +58,7 @@ pub(crate) fn moon_altitude_rad(
 
 /// Finds periods when the Moon is above the given altitude threshold.
 ///
-/// Uses Chebyshev-first crossing discovery with scan+Brent fallback.
+/// Every crossing between two turning points of the altitude is bracketed.
 ///
 /// # Arguments
 /// * `site` - Observer's geographic location

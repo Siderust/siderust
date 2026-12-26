@@ -12,16 +12,17 @@ starting 2026-01-01 UTC with `SearchOpts::default()`. In the group names below
 | `engines/solar/{N}/altitude_ranges` | −18° to −12° intervals with `daily_batch`, `chebyshev_baseline` or `scan_brent_baseline` |
 | `engines/solar/{N}/twilight_profile` | Labeled crossings grouped by threshold (0°, −0.833°, −6°, −12°, −18°) with `daily_batch_all_thresholds` or `independent_crossings_x5` |
 
-The [daily predictor](../../src/event/solar/daily_events.rs) forms a solar state
-per day, proposes crossing times from hour-angle geometry and uses a cheaper
-altitude model to guide refinement. It checks roots against the precise
-altitude residual using Newton/secant and bracketed refinement as applicable.
-Difficult segments can fall back to the generic crossing search. The range
-implementation shares the daily work across both thresholds.
+The [default search](../../src/event/solar/daily_events.rs) evaluates the precise
+altitude at every culmination and at both ends of the window. Consecutive values on
+different sides of a threshold bracket one crossing, which secant steps refine from a
+cosine estimate. Where a culmination is close to a threshold, a golden-section search
+locates the turning point with about 30 more evaluations. Several thresholds share the
+culminations. Its benchmark labels keep their names, `daily_predictor` and
+`daily_batch`, so that measurements remain comparable.
 [Period assembly](../../src/event/solar/periods.rs), context creation and result
 allocation/destruction are included in the interval cases.
 
-The internal Chebyshev baseline disables the daily predictor. The scan baseline
+The internal Chebyshev baseline treats the Sun like any other target. The scan baseline
 uses a forced 10-minute step. The twilight batch case uses one pass over the
 days. Its independent baseline performs five separate single-threshold crossing
 searches with the same output structure. Before timing, the harness checks
@@ -42,6 +43,6 @@ The daily engine has additional direction, partial-window and polar cases.
 The [Roque astronomical night test](../../tests/test_astro_nights_roque_2026.rs)
 compares interval boundaries against a checked-in fixture with a three-second
 tolerance.
-The mid-latitude benchmark primarily samples the normal predictor path.
-Fallback frequency and precise evaluation cost vary by site, threshold and
+The mid-latitude benchmark has no culmination close to its thresholds.
+Their frequency and the cost of a precise evaluation vary by site, threshold and
 geometry. Current timing claims require a new experiment.

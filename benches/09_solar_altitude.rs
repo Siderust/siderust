@@ -7,15 +7,15 @@
 //!
 //! - **`public_api/solar/{30d,184d,365d}`**: what callers invoke via the stable
 //!   Option A API. All four public altitude functions are covered. The default
-//!   engine (solar daily predictor + precise Brent validation + batch range path)
-//!   is what runs here.
+//!   engine (precise altitude at each culmination + refinement of the crossings in
+//!   between) is what runs here.
 //!
 //! - **`engines/solar/{30d,184d,365d}`**: apples-to-apples internal engine
 //!   comparison for the same operations, using `bench_internals` baselines:
 //!   - `daily_predictor` — default engine (same as `public_api`, labelled for
 //!     direct comparison)
-//!   - `chebyshev_baseline` — generic Chebyshev-first engine, daily predictor
-//!     disabled (not exposed publicly)
+//!   - `chebyshev_baseline` — generic Chebyshev engine, without the solar
+//!     culminations (not exposed publicly)
 //!   - `scan_brent_baseline` — uniform scan + Brent refinement (not exposed
 //!     publicly)
 //!
@@ -129,7 +129,7 @@ fn bench_engines_solar(c: &mut Criterion) {
     for (label, days) in [("30d", 30u32), ("184d", 184), ("365d", 365)] {
         let period = build_period(days);
 
-        // --- below_threshold: daily predictor vs Chebyshev vs scan+Brent --------
+        // --- below_threshold: default vs Chebyshev vs scan+Brent ----------------
         let mut g = c.benchmark_group(format!("engines/solar/{label}/below_threshold"));
 
         // Default engine (matches public_api group above)
@@ -169,10 +169,10 @@ fn bench_engines_solar(c: &mut Criterion) {
 
         g.finish();
 
-        // --- altitude_ranges: batch daily path vs Chebyshev vs scan+Brent -------
+        // --- altitude_ranges: default vs Chebyshev vs scan+Brent ----------------
         let mut g = c.benchmark_group(format!("engines/solar/{label}/altitude_ranges"));
 
-        // Default engine — uses the batch solar daily path (two thresholds, one pass)
+        // Default engine: two thresholds share the culminations
         g.bench_function("daily_batch", |b| {
             b.iter(|| {
                 black_box(altitude_ranges(
