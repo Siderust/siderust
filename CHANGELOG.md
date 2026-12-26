@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-26
+
+### Fixed
+
+- Place Earth-fixed observers on the right side of the Earth. The rotation from
+  ITRS to the celestial frame turned by the Earth Rotation Angle in the wrong
+  direction. Topocentric positions therefore used a wrong observer, and the Moon
+  was misplaced by up to 1.8°. Moon altitudes, azimuths, rise and set times,
+  topocentric phases and observer velocities change. Against JPL Horizons, at six
+  sites between 1990 and 2033, the Moon is now within 0.008°.
+- Make `astro::cio::gcrs_to_cirs_matrix` rotate from GCRS to CIRS, as it documents
+  and as SOFA `iauC2ixys` does. It returned nearly the inverse rotation. Frame
+  rotations between celestial and Earth-fixed frames, including TEME to ECEF,
+  were wrong by up to twice the precession since J2000, 0.27° in 2024.
+
+### Changed
+
+- Synchronize `siderust` and unpublished `siderust-ffi` metadata at 0.15.2,
+  including the internal dependency and C ABI version 1502.
+
 ## [0.15.1] - 2026-10-24
 
 ### Fixed
