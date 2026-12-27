@@ -1,339 +1,142 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
-//! Solar daily threshold-crossing predictor with precise Brent validation.
+//! Threshold crossings of the solar altitude.
 //!
-//! Uses a per-day analytic hour-angle model to bracket rise/set candidates,
-//! refines each root against `sun_altitude_rad`, and falls back locally to the
-//! generic Chebyshev-first engine or scan+Brent when the analytic model is
-//! unreliable.
+//! The Sun is highest near noon and lowest near midnight, and its altitude
+//! changes in one direction in between. The search evaluates the precise
+//! altitude at these culminations and at the ends of the window. Two consecutive
+//! values on different sides of a threshold bracket exactly one crossing.
+//!
+//! A compact solar model gives the time of each culmination to a few seconds.
+//! Where the altitude there is close to a threshold, that is not enough to decide
+//! the side, so the turning point is located with the precise altitude.
 
 use crate::astro::earth_rotation::gmst_from_tt;
 use crate::coordinates::centers::Geodetic;
 use crate::coordinates::frames::ECEF;
-use crate::event::altitude::search::{
-    InternalSearchConfig, CROSSING_DEDUPE_EPS, DIURNAL_CHEBY_SCAN_STEP, ONE_DAY, ROOT_INTERVAL_EPS,
-};
+use crate::event::altitude::search::{InternalSearchConfig, DIURNAL_CHEBY_SCAN_STEP};
 use crate::event::altitude::{CrossingDirection, CrossingEvent};
-use crate::event::search::crossings;
+use crate::event::search::crossings::{
+    clamp_crossings, crossing_between, find_labelled_crossings, CrossingEstimate, Sample,
+};
+use crate::event::search::extrema;
 use crate::event::search::intervals::LabeledCrossing;
-use crate::event::search::scan_fallback;
 use crate::qtty::*;
-use crate::time::{Interval, JulianDate, ModifiedJulianDate};
+use crate::time::{Interval, ModifiedJulianDate};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::Cell;
+use core::f64::consts::{PI, TAU};
 
 use super::altitude::sun_altitude_rad;
 
+/// Distance to a threshold, in units of sin(altitude), below which a culmination
+/// is located with the precise altitude.
+///
+/// The declination drifts by up to 0.4° a day, so the altitude turns some time
+/// before or after the transit. The two values differ by less than 7e-4 at every
+/// latitude where the altitude still turns, which is up to about 89.9°. Closer to
+/// the poles the altitude only rises or only sets for days, and the sample at the
+/// transit is one more point of that slope.
 const GRAZE_EPS: f64 = 1e-3;
-/// Hour-angle rate used for candidate spacing (rad per mean solar day).
-const HA_RATE_RAD_PER_DAY: f64 = core::f64::consts::TAU;
 
-const BRACKET_RADII: [Days; 5] = [
-    Minutes::new(15.0).to_const::<Day>(),
-    Minutes::new(30.0).to_const::<Day>(),
-    Hours::new(1.0).to_const::<Day>(),
-    Hours::new(2.0).to_const::<Day>(),
-    Hours::new(4.0).to_const::<Day>(),
-];
+/// Time tolerance of a turning point located with the precise altitude.
+const TURNING_POINT_TOLERANCE: Days = Seconds::new(0.1).to_const::<Day>();
 
-/// Runtime counters for the solar daily predictor (tests/benches only).
+/// Runtime counters for the solar search (tests/benches only).
 #[doc(hidden)]
 #[cfg_attr(not(feature = "bench-internals"), allow(unreachable_pub))]
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct SolarDailyDiagnostics {
-    pub predicted_days: usize,
-    pub candidate_crossings: usize,
-    pub refined_crossings: usize,
-    pub grazing_days: usize,
-    pub bracket_failures: usize,
-    pub expanded_brackets: usize,
-    pub max_bracket_radius_days: f64,
-    pub chebyshev_fallback_days: usize,
-    pub scan_fallback_days: usize,
+    /// Culminations located with the precise altitude.
+    pub grazing_culminations: usize,
+    /// Precise altitude evaluations.
     pub precise_evaluations: usize,
-    /// Crossings accepted directly after one fast-model Newton step (no full Brent).
-    pub newton_accepted: usize,
 }
 
-enum DayThresholdCase {
-    AlwaysBelow,
-    AlwaysAbove,
-    Crossings(f64),
-}
-
-/// Analytic daily solar state for one full MJD day (predictor only).
-#[derive(Clone, Copy)]
-struct SolarDailyState {
-    sin_dec: f64,
-    cos_dec: f64,
-    approx_transit: ModifiedJulianDate,
-}
-
-struct DayCrossingInput {
-    state: SolarDailyState,
-    transit_day: Interval<ModifiedJulianDate>,
-    query_window: Interval<ModifiedJulianDate>,
-    thr_sin: f64,
-    sin_lat: f64,
-    cos_lat: f64,
-}
-
-#[derive(Clone, Copy)]
-struct SolarThresholdCandidate {
-    predicted: ModifiedJulianDate,
-    direction: i32,
-    analytic_slope_per_day: f64,
-}
-
-// ---------------------------------------------------------------------------
-// Fast altitude context (Meeus-style, avoids VSOP87/precession/nutation)
-// ---------------------------------------------------------------------------
-
-/// Site-specific constants for the cheap solar altitude model.
-struct SolarAltitudeSiteContext {
-    sin_lat: f64,
-    cos_lat: f64,
-    lon_rad: f64,
-    /// Cached `J2000.to::<MJD>().raw().value()` to avoid recomputing on every eval.
-    j2000_mjd_val: f64,
-}
-
-impl SolarAltitudeSiteContext {
-    fn from_site(site: Geodetic<ECEF>) -> Self {
-        let j2000_mjd_val = crate::J2000.to::<crate::MJD>().raw().value();
-        let lat = site.lat.to::<Radian>().value();
-        let (sin_lat, cos_lat) = lat.sin_cos();
-        Self {
-            sin_lat,
-            cos_lat,
-            lon_rad: site.lon.to::<Radian>().value(),
-            j2000_mjd_val,
-        }
-    }
-}
-
-/// Cheap Meeus-style `sin(altitude)` approximation.
+/// Find labelled threshold crossings for several thresholds in one pass.
 ///
-/// Uses a compact solar ephemeris (same series as `solar_daily_state`) evaluated
-/// per time step, avoiding VSOP87, IAU 2006 precession, and IAU 2000B nutation.
-/// Accurate to ~1 arcminute in altitude; suitable for fast Brent evaluation during
-/// root refinement. Not a substitute for `sun_altitude_rad` in public API paths.
-#[inline]
-fn solar_sin_altitude_fast(t: ModifiedJulianDate, ctx: &SolarAltitudeSiteContext) -> f64 {
-    let n = t.raw().value() - ctx.j2000_mjd_val;
-
-    let l_deg = 280.466_46 + 0.985_647_36 * n;
-    let g_deg = 357.529_11 + 0.985_600_28 * n;
-    let g = deg_to_rad(g_deg);
-    let lambda = deg_to_rad(l_deg)
-        + deg_to_rad(1.914_602) * g.sin()
-        + deg_to_rad(0.019_993) * (2.0 * g).sin()
-        + deg_to_rad(0.000_289) * (3.0 * g).sin();
-    let epsilon = deg_to_rad(23.439_291 - 0.000_000_36 * n);
-
-    let (sin_lambda, cos_lambda) = lambda.sin_cos();
-    let sin_eps = epsilon.sin();
-    let cos_eps = epsilon.cos();
-    let ra = (cos_eps * sin_lambda).atan2(cos_lambda);
-    let sin_dec = sin_eps * sin_lambda;
-    let cos_dec = (1.0 - sin_dec * sin_dec).sqrt();
-
-    // Simplified GMST (Aoki et al. 1982): 4.894961 rad at J2000 + 6.300388 rad/day
-    let gmst = (4.894_961_f64 + 6.300_388_f64 * n).rem_euclid(core::f64::consts::TAU);
-    let ha = (gmst + ctx.lon_rad - ra).rem_euclid(core::f64::consts::TAU);
-
-    ctx.sin_lat * sin_dec + ctx.cos_lat * cos_dec * ha.cos()
-}
-
-#[inline]
-fn solar_residual_fast(t: ModifiedJulianDate, thr_sin: f64, ctx: &SolarAltitudeSiteContext) -> f64 {
-    solar_sin_altitude_fast(t, ctx) - thr_sin
-}
-
-// ---------------------------------------------------------------------------
-
-/// Precomputed full MJD transit-day windows for a solar event query.
-///
-/// The predictor intentionally expands one day before and after the query
-/// window. A local solar day's evening crossing can land on the next UTC/MJD
-/// day at western longitudes, so candidate filtering happens later against the
-/// original global query window.
-pub(crate) struct SolarEventContext {
-    days: Vec<SolarDayWindow>,
-}
-
-#[derive(Clone, Copy)]
-struct SolarDayWindow {
-    transit_day: Interval<ModifiedJulianDate>,
-    state: Option<SolarDailyState>,
-}
-
-impl SolarEventContext {
-    pub(crate) fn new(site: Geodetic<ECEF>, window: Interval<ModifiedJulianDate>) -> Self {
-        let mut days = Vec::new();
-        if window.end > window.start {
-            let mut full_day_start = add_days(floor_day(window.start), Days::new(-1.0));
-            let last_day_start = add_days(floor_day(window.end), ONE_DAY);
-            while full_day_start <= last_day_start {
-                let full_day_end = add_days(full_day_start, ONE_DAY);
-                let full_day = Interval::new(full_day_start, full_day_end);
-                days.push(SolarDayWindow {
-                    transit_day: full_day,
-                    state: solar_daily_state(site, full_day),
-                });
-                full_day_start = full_day_end;
-            }
-        }
-        Self { days }
-    }
-}
-
-/// Find labelled threshold crossings for multiple thresholds in one daily pass.
+/// The directions of each list alternate.
 pub(crate) fn solar_daily_crossings_for_thresholds_impl(
     site: Geodetic<ECEF>,
     window: Interval<ModifiedJulianDate>,
     thresholds: &[Degrees],
     opts: InternalSearchConfig,
-) -> Vec<Vec<LabeledCrossing>> {
-    if thresholds.is_empty() {
-        return Vec::new();
-    }
+) -> (Vec<Vec<LabeledCrossing>>, SolarDailyDiagnostics) {
     if window.end <= window.start {
-        return vec![Vec::new(); thresholds.len()];
+        return (
+            vec![Vec::new(); thresholds.len()],
+            SolarDailyDiagnostics::default(),
+        );
     }
+    let evaluations = Cell::new(0);
+    let altitude = |t: ModifiedJulianDate| {
+        evaluations.set(evaluations.get() + 1);
+        sun_altitude_rad(t, &site)
+    };
+    let signal = |t: ModifiedJulianDate| altitude(t).sin();
+    let threshold_sins: Vec<f64> = thresholds
+        .iter()
+        .map(|threshold| threshold.to::<Radian>().sin())
+        .collect();
 
-    if opts.uses_scan_baseline() || opts.disable_solar_daily_predictor {
-        return thresholds
-            .iter()
-            .map(|&threshold| solar_daily_crossings_impl(site, window, threshold, opts).0)
-            .collect();
-    }
-
-    let ctx = SolarEventContext::new(site, window);
-    let lat = site.lat.to::<Radian>().value();
-    let (sin_lat, cos_lat) = lat.sin_cos();
-    let fast_ctx = SolarAltitudeSiteContext::from_site(site);
-    let threshold_sins: Vec<f64> = thresholds.iter().map(|h| h.to::<Radian>().sin()).collect();
-
-    let mut results = vec![Vec::new(); thresholds.len()];
-    let mut diagnostics = SolarDailyDiagnostics::default();
-
-    for day in ctx.days {
-        for (idx, thr_sin) in threshold_sins.iter().copied().enumerate() {
-            let Some(state) = day.state else {
-                diagnostics.grazing_days += 1;
-                results[idx].extend(fallback_solar_crossings_for_window(
-                    site,
-                    transit_day_influence_window(day.transit_day, window),
-                    thr_sin,
-                    opts,
-                    &mut diagnostics,
-                ));
-                continue;
-            };
-
-            results[idx].extend(predict_day_crossings(
-                site,
-                DayCrossingInput {
-                    state,
-                    transit_day: day.transit_day,
-                    query_window: window,
-                    thr_sin,
-                    sin_lat,
-                    cos_lat,
-                },
-                &fast_ctx,
-                opts,
-                &mut diagnostics,
-            ));
-        }
-    }
-
-    for crossings in &mut results {
-        sort_dedup_labelled(crossings);
-    }
-
-    results
+    let mut grazing_culminations = 0;
+    let crossings = if opts.uses_scan_baseline() || opts.generic_solar_engine {
+        let generic = |&sin: &f64| {
+            find_labelled_crossings(window, DIURNAL_CHEBY_SCAN_STEP, &signal, sin, opts).0
+        };
+        threshold_sins.iter().map(generic).collect()
+    } else {
+        let culminations = culminations(site, window);
+        let turning = turning_points(window, &culminations, &threshold_sins, &altitude);
+        grazing_culminations = turning.grazing;
+        let between_culminations = |&sin: &f64| {
+            let samples: Vec<Sample> = turning
+                .values
+                .iter()
+                .map(|&(days, value)| Sample {
+                    days,
+                    residual: value - sin,
+                })
+                .collect();
+            let mut crossings: Vec<LabeledCrossing> = samples
+                .windows(2)
+                .filter_map(|pair| {
+                    crossing_between(
+                        pair[0],
+                        pair[1],
+                        || cosine_estimate(&culminations, pair[0], pair[1]),
+                        |days| signal(ModifiedJulianDate::new(days)) - sin,
+                        opts.time_tolerance,
+                    )
+                })
+                .collect();
+            clamp_crossings(&mut crossings, window);
+            crossings
+        };
+        threshold_sins.iter().map(between_culminations).collect()
+    };
+    let diagnostics = SolarDailyDiagnostics {
+        grazing_culminations,
+        precise_evaluations: evaluations.get(),
+    };
+    (crossings, diagnostics)
 }
 
-/// Find labelled threshold crossings using the solar daily predictor.
+/// Find labelled threshold crossings of the solar altitude.
 pub(crate) fn solar_daily_crossings_impl(
     site: Geodetic<ECEF>,
     window: Interval<ModifiedJulianDate>,
     threshold: Degrees,
     opts: InternalSearchConfig,
 ) -> (Vec<LabeledCrossing>, SolarDailyDiagnostics) {
-    let mut diagnostics = SolarDailyDiagnostics::default();
-    if window.end <= window.start {
-        return (Vec::new(), diagnostics);
-    }
-
-    if opts.uses_scan_baseline() {
-        diagnostics.scan_fallback_days = 1;
-        let signal = |t: ModifiedJulianDate| sun_altitude_rad(t, &site).sin();
-        let mut search_diag = crossings::SearchDiagnostics::default();
-        let labelled = scan_fallback::scan_labelled_crossings(
-            window,
-            opts.fallback_scan_step(DIURNAL_CHEBY_SCAN_STEP),
-            &signal,
-            threshold.to::<Radian>().sin(),
-            opts.time_tolerance,
-            opts.chebyshev.max_residual,
-            &mut search_diag,
-        );
-        diagnostics.precise_evaluations += search_diag.precise_evaluations;
-        diagnostics.refined_crossings = labelled.len();
-        return (labelled, diagnostics);
-    }
-
-    if opts.disable_solar_daily_predictor {
-        return chebyshev_labelled_crossings(site, window, threshold, opts, &mut diagnostics);
-    }
-
-    let thr_sin = threshold.to::<Radian>().sin();
-    let lat = site.lat.to::<Radian>().value();
-    let (sin_lat, cos_lat) = lat.sin_cos();
-    let fast_ctx = SolarAltitudeSiteContext::from_site(site);
-
-    let ctx = SolarEventContext::new(site, window);
-    let mut labelled = Vec::new();
-
-    for day in ctx.days {
-        diagnostics.predicted_days += 1;
-        let Some(state) = day.state else {
-            diagnostics.grazing_days += 1;
-            labelled.extend(fallback_solar_crossings_for_window(
-                site,
-                transit_day_influence_window(day.transit_day, window),
-                thr_sin,
-                opts,
-                &mut diagnostics,
-            ));
-            continue;
-        };
-        labelled.extend(predict_day_crossings(
-            site,
-            DayCrossingInput {
-                state,
-                transit_day: day.transit_day,
-                query_window: window,
-                thr_sin,
-                sin_lat,
-                cos_lat,
-            },
-            &fast_ctx,
-            opts,
-            &mut diagnostics,
-        ));
-    }
-
-    sort_dedup_labelled(&mut labelled);
-    diagnostics.refined_crossings = labelled.len();
-    (labelled, diagnostics)
+    let (mut crossings, diagnostics) =
+        solar_daily_crossings_for_thresholds_impl(site, window, &[threshold], opts);
+    (crossings.swap_remove(0), diagnostics)
 }
 
-/// Public crossing events wrapper around the daily predictor.
+/// Public crossing events wrapper around the solar search.
 pub(crate) fn solar_daily_crossing_events_impl(
     site: Geodetic<ECEF>,
     window: Interval<ModifiedJulianDate>,
@@ -354,592 +157,117 @@ pub(crate) fn solar_daily_crossing_events_impl(
         .collect()
 }
 
-fn predict_day_crossings(
-    site: Geodetic<ECEF>,
-    input: DayCrossingInput,
-    fast_ctx: &SolarAltitudeSiteContext,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> Vec<LabeledCrossing> {
-    let DayCrossingInput {
-        state,
-        transit_day,
-        query_window,
-        thr_sin,
-        sin_lat,
-        cos_lat,
-    } = input;
-    let fallback_window = transit_day_influence_window(transit_day, query_window);
-    let denom = cos_lat * state.cos_dec;
-    if denom.abs() < 1e-12 {
-        diagnostics.grazing_days += 1;
-        return fallback_solar_crossings_for_window(
-            site,
-            fallback_window,
-            thr_sin,
-            opts,
-            diagnostics,
-        );
-    }
-
-    let cos_h0 = (thr_sin - sin_lat * state.sin_dec) / denom;
-    let case = if cos_h0 > 1.0 + GRAZE_EPS {
-        DayThresholdCase::AlwaysBelow
-    } else if cos_h0 < -1.0 - GRAZE_EPS {
-        DayThresholdCase::AlwaysAbove
-    } else if !(-1.0..=1.0).contains(&cos_h0)
-        || (cos_h0 + 1.0).abs() < GRAZE_EPS
-        || (cos_h0 - 1.0).abs() < GRAZE_EPS
-    {
-        diagnostics.grazing_days += 1;
-        return fallback_solar_crossings_for_window(
-            site,
-            fallback_window,
-            thr_sin,
-            opts,
-            diagnostics,
-        );
-    } else {
-        DayThresholdCase::Crossings(cos_h0.clamp(-1.0, 1.0).acos())
-    };
-
-    match case {
-        DayThresholdCase::AlwaysBelow => {
-            if accept_no_crossing_day(site, fallback_window, thr_sin, false, opts, diagnostics) {
-                Vec::new()
-            } else {
-                fallback_solar_crossings_for_window(
-                    site,
-                    fallback_window,
-                    thr_sin,
-                    opts,
-                    diagnostics,
-                )
-            }
-        }
-        DayThresholdCase::AlwaysAbove => {
-            if accept_no_crossing_day(site, fallback_window, thr_sin, true, opts, diagnostics) {
-                Vec::new()
-            } else {
-                fallback_solar_crossings_for_window(
-                    site,
-                    fallback_window,
-                    thr_sin,
-                    opts,
-                    diagnostics,
-                )
-            }
-        }
-        DayThresholdCase::Crossings(h0) => {
-            let mut refined = Vec::new();
-            let mut failed = false;
-
-            for candidate in predict_solar_threshold_candidates(state, h0, cos_lat) {
-                if !candidate_near_query_window(candidate, query_window) {
-                    continue;
-                }
-
-                diagnostics.candidate_crossings += 1;
-
-                match refine_candidate_root(
-                    site,
-                    fallback_window,
-                    candidate.predicted,
-                    thr_sin,
-                    candidate.analytic_slope_per_day,
-                    fast_ctx,
-                    opts,
-                    diagnostics,
-                ) {
-                    Some(root) => {
-                        if root >= query_window.start && root <= query_window.end {
-                            refined.push(LabeledCrossing {
-                                t: root,
-                                direction: candidate.direction,
-                            });
-                        }
-                    }
-                    None => {
-                        failed = true;
-                        diagnostics.bracket_failures += 1;
-                    }
-                }
-            }
-
-            if failed {
-                return fallback_solar_crossings_for_window(
-                    site,
-                    fallback_window,
-                    thr_sin,
-                    opts,
-                    diagnostics,
-                );
-            }
-
-            refined
-        }
-    }
+/// Precise sin(altitude) at the ends of a window and at its turning points.
+struct TurningPoints {
+    /// Time in days and sin(altitude), in order.
+    values: Vec<(f64, f64)>,
+    /// Culminations located with the precise altitude.
+    grazing: usize,
 }
 
-fn predict_solar_threshold_candidates(
-    state: SolarDailyState,
-    hour_angle_at_threshold: f64,
-    cos_lat: f64,
-) -> [SolarThresholdCandidate; 2] {
-    let dt = hour_angle_at_threshold / HA_RATE_RAD_PER_DAY;
-    // Analytic d(sin_alt)/dt at the two candidate crossings:
-    //   rising  (transit - dt, HA = -h0): positive slope
-    //   setting (transit + dt, HA = +h0): negative slope
-    let base_slope = cos_lat * state.cos_dec * hour_angle_at_threshold.sin() * HA_RATE_RAD_PER_DAY;
-    [
-        SolarThresholdCandidate {
-            predicted: add_days(state.approx_transit, Days::new(-dt)),
-            direction: 1,
-            analytic_slope_per_day: base_slope,
-        },
-        SolarThresholdCandidate {
-            predicted: add_days(state.approx_transit, Days::new(dt)),
-            direction: -1,
-            analytic_slope_per_day: -base_slope,
-        },
-    ]
-}
-
-fn candidate_near_query_window(
-    candidate: SolarThresholdCandidate,
-    query_window: Interval<ModifiedJulianDate>,
-) -> bool {
-    let guard = *BRACKET_RADII
-        .last()
-        .unwrap_or(&Hours::new(4.0).to_const::<Day>());
-    candidate.predicted >= add_days(query_window.start, -guard)
-        && candidate.predicted <= add_days(query_window.end, guard)
-}
-
-fn fallback_solar_crossings_for_window(
-    site: Geodetic<ECEF>,
+fn turning_points(
     window: Interval<ModifiedJulianDate>,
-    thr_sin: f64,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> Vec<LabeledCrossing> {
-    if window.end > window.start {
-        fallback_day(site, window, thr_sin, opts, diagnostics)
-    } else {
-        Vec::new()
-    }
-}
-
-fn transit_day_influence_window(
-    transit_day: Interval<ModifiedJulianDate>,
-    query_window: Interval<ModifiedJulianDate>,
-) -> Interval<ModifiedJulianDate> {
-    let start = max_mjd(
-        query_window.start,
-        add_days(transit_day.start, Days::new(-0.5)),
-    );
-    let end = min_mjd(query_window.end, add_days(transit_day.end, Days::new(0.5)));
-    Interval::new(start, end)
-}
-
-fn solar_daily_state(
-    site: Geodetic<ECEF>,
-    full_day: Interval<ModifiedJulianDate>,
-) -> Option<SolarDailyState> {
-    let t_mid = midpoint(full_day);
-    let jd: JulianDate = t_mid.to::<crate::JD>();
-    let j2000_mjd = crate::J2000.to::<crate::MJD>();
-    let n = (t_mid.raw() - j2000_mjd.raw()).value();
-
-    let l_deg = 280.46646 + 0.98564736 * n;
-    let g_deg = 357.52911 + 0.98560028 * n;
-    let g = deg_to_rad(g_deg);
-    let lambda = deg_to_rad(l_deg)
-        + deg_to_rad(1.914602) * g.sin()
-        + deg_to_rad(0.019993) * (2.0 * g).sin()
-        + deg_to_rad(0.000289) * (3.0 * g).sin();
-    let epsilon = deg_to_rad(23.439291 - 0.00000036 * n);
-
-    let (sin_lambda, cos_lambda) = lambda.sin_cos();
-    let (sin_eps, cos_eps) = epsilon.sin_cos();
-    let ra = (cos_eps * sin_lambda).atan2(cos_lambda);
-    let dec = (sin_eps * sin_lambda).asin();
-
-    if !ra.is_finite() || !dec.is_finite() {
-        return None;
-    }
-
-    let gmst = gmst_from_tt(jd).value();
-    let lst = normalize_angle(gmst + site.lon.to::<Radian>().value());
-    let hour_angle = normalize_angle(lst - ra);
-    let transit_offset_days = -hour_angle / HA_RATE_RAD_PER_DAY;
-    let mut approx_transit = add_days(t_mid, Days::new(transit_offset_days));
-
-    if approx_transit < full_day.start {
-        approx_transit = add_days(approx_transit, ONE_DAY);
-    } else if approx_transit > full_day.end {
-        approx_transit = add_days(approx_transit, Days::new(-ONE_DAY.value()));
-    }
-
-    Some(SolarDailyState {
-        sin_dec: dec.sin(),
-        cos_dec: dec.cos(),
-        approx_transit,
-    })
-}
-
-fn accept_no_crossing_day(
-    site: Geodetic<ECEF>,
-    clipped_day: Interval<ModifiedJulianDate>,
-    thr_sin: f64,
-    expected_above: bool,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> bool {
-    if clipped_day.end <= clipped_day.start {
-        return true;
-    }
-
-    let tol = residual_tol(opts);
-    for t in [clipped_day.start, midpoint(clipped_day), clipped_day.end] {
-        let r = solar_residual(site, t, thr_sin, diagnostics);
-        if !r.is_finite() || r.abs() <= tol * 10.0 {
-            return false;
-        }
-        if expected_above && r < 0.0 {
-            return false;
-        }
-        if !expected_above && r > 0.0 {
-            return false;
-        }
-    }
-    true
-}
-
-/// Find a sign-change bracket using the cheap fast model (no `precise_evaluations` cost).
-fn find_candidate_bracket_fast(
-    fast_ctx: &SolarAltitudeSiteContext,
-    bounds: Interval<ModifiedJulianDate>,
-    center: ModifiedJulianDate,
-    thr_sin: f64,
-) -> Option<(ModifiedJulianDate, ModifiedJulianDate, f64, f64)> {
-    /// Tolerance for "endpoint is at the root" in the fast model (~1 arcmin).
-    const FAST_AT_ROOT_TOL: f64 = 1e-4;
-    for radius in BRACKET_RADII.iter() {
-        let lo = max_mjd(
-            bounds.start,
-            ModifiedJulianDate::new((center.raw() - *radius).value()),
-        );
-        let hi = min_mjd(
-            bounds.end,
-            ModifiedJulianDate::new((center.raw() + *radius).value()),
-        );
-        if hi <= lo {
+    culminations: &[f64],
+    threshold_sins: &[f64],
+    altitude: &impl Fn(ModifiedJulianDate) -> Radians,
+) -> TurningPoints {
+    let sample = |days: f64| (days, altitude(ModifiedJulianDate::new(days)).sin());
+    let (start, end) = (window.start.raw().value(), window.end.raw().value());
+    let mut values = vec![sample(start)];
+    let mut grazing = 0;
+    for (index, near) in culminations.windows(3).enumerate() {
+        // The altitude turns once between the middles of two half days.
+        let lo = midpoint(near[0], near[1]).max(start);
+        let hi = midpoint(near[1], near[2]).min(end);
+        if lo >= hi {
             continue;
         }
-        let f_lo = solar_residual_fast(lo, thr_sin, fast_ctx);
-        let f_hi = solar_residual_fast(hi, thr_sin, fast_ctx);
-        if !f_lo.is_finite() || !f_hi.is_finite() {
-            continue;
+        let (mut days, mut value) = sample(near[1].clamp(lo, hi));
+        if threshold_sins
+            .iter()
+            .any(|sin| (value - sin).abs() < GRAZE_EPS)
+        {
+            grazing += 1;
+            let bracket = Interval::new(ModifiedJulianDate::new(lo), ModifiedJulianDate::new(hi));
+            // The list starts at an upper culmination.
+            let (turn, extreme) = if index % 2 == 0 {
+                extrema::minimize_tol(bracket, altitude, TURNING_POINT_TOLERANCE)
+            } else {
+                extrema::maximize_tol(bracket, altitude, TURNING_POINT_TOLERANCE)
+            };
+            (days, value) = (turn.raw().value(), extreme.sin());
         }
-        if f_lo.abs() <= FAST_AT_ROOT_TOL {
-            return Some((lo, lo, f_lo, f_lo));
-        }
-        if f_hi.abs() <= FAST_AT_ROOT_TOL {
-            return Some((hi, hi, f_hi, f_hi));
-        }
-        if f_lo.signum() * f_hi.signum() < 0.0 {
-            return Some((lo, hi, f_lo, f_hi));
-        }
+        values.push((days, value));
     }
-    None
+    values.push(sample(end));
+    TurningPoints { values, grazing }
 }
 
-/// Refine a predicted crossing time; direction is supplied by the caller.
+/// Culminations around a window, in days: upper and lower ones in turn.
 ///
-/// Strategy:
-/// 1. Newton step with the fast model to find a better bracket center.
-/// 2. Sign-change bracket search with fast model (cheap).
-/// 3. Brent with fast model evaluations (23 cheap iterations).
-/// 4. One precise eval at the fast root.
-/// 5. If residual > tol: one Newton polish with the precise derivative.
-/// 6. Fallback: full-model Brent from the Newton-improved center (rarely reached).
-#[allow(clippy::too_many_arguments)]
-fn refine_candidate_root(
-    site: Geodetic<ECEF>,
-    bounds: Interval<ModifiedJulianDate>,
-    predicted: ModifiedJulianDate,
-    thr_sin: f64,
-    analytic_slope: f64,
-    fast_ctx: &SolarAltitudeSiteContext,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> Option<ModifiedJulianDate> {
-    let tol = residual_tol(opts);
-
-    // Step 1: Newton step with the fast model → better bracket center.
-    let bracket_center = {
-        let r0 = solar_residual_fast(predicted, thr_sin, fast_ctx);
-        if analytic_slope.abs() > 1e-8 {
-            let days = predicted.raw().value() - r0 / analytic_slope;
-            let t = ModifiedJulianDate::new(days);
-            if t >= bounds.start && t <= bounds.end {
-                t
-            } else {
-                predicted
-            }
-        } else {
-            predicted
-        }
-    };
-
-    // Step 2: Bracket with fast model.
-    let (lo, hi, f_lo, f_hi) =
-        find_candidate_bracket_fast(fast_ctx, bounds, bracket_center, thr_sin)?;
-    diagnostics.expanded_brackets += 1;
-    diagnostics.max_bracket_radius_days = (hi.raw() - lo.raw())
-        .value()
-        .abs()
-        .max(diagnostics.max_bracket_radius_days);
-
-    // Step 3: Brent with fast model (cheap iterations).
-    let t_fast_root = if (hi.raw() - lo.raw()) < ROOT_INTERVAL_EPS {
-        lo
-    } else {
-        let root_days = scan_fallback::brent_f64(
-            lo.raw().value(),
-            hi.raw().value(),
-            f_lo,
-            f_hi,
-            |days| solar_residual_fast(ModifiedJulianDate::new(days), thr_sin, fast_ctx),
-            opts.time_tolerance.value(),
-            tol, // fast model can't reach 1e-10; converges via time criterion
-        )?;
-        ModifiedJulianDate::new(root_days)
-    };
-
-    if t_fast_root < bounds.start || t_fast_root > bounds.end {
-        return None;
+/// The first and the last one are upper, more than a quarter of a day outside the
+/// window. Each upper one is found from the one before it, so none is missed or
+/// repeated. A lower one is half-way between its neighbours.
+fn culminations(site: Geodetic<ECEF>, window: Interval<ModifiedJulianDate>) -> Vec<f64> {
+    let (start, end) = (window.start.raw().value(), window.end.raw().value());
+    let mut upper = nearest_transit(site, start - 0.8);
+    let mut culminations = vec![upper];
+    while upper < end + 0.3 {
+        let next = nearest_transit(site, upper + 1.0);
+        culminations.extend([midpoint(upper, next), next]);
+        upper = next;
     }
-
-    // Step 4: One precise eval at the fast root.
-    let r0 = solar_residual(site, t_fast_root, thr_sin, diagnostics);
-    if r0.abs() <= tol {
-        diagnostics.newton_accepted += 1;
-        return Some(t_fast_root);
-    }
-
-    // Step 5: Newton/secant iteration.
-    //
-    // Starts from (t_fast_root, r0) using the analytic slope as the first secant guess,
-    // then switches to the chord between successive residuals (secant update).  Converges
-    // in 3–4 precise evals for typical mid-latitude crossings (the fast-model error of
-    // ~1 arcmin is reduced quadratically by the secant method).  Falls through to step 6
-    // if it diverges (polar/grazing cases).
-    //
-    // Acceptance uses a tolerance 10× wider than the Chebyshev `max_residual`.  At
-    // `1e-9` in sin(altitude) the time accuracy is ~16–30 µs, comfortably within the
-    // declared `time_tolerance = 1e-9 days = 86 µs`.
-    let newton_tol = tol * 10.0;
-    const MAX_NEWTON_ITERS: usize = 6;
-    let mut t_cur = t_fast_root;
-    let mut r_cur = r0;
-    let mut slope = analytic_slope;
-
-    for _ in 0..MAX_NEWTON_ITERS {
-        if slope.abs() < 1e-8 {
-            break;
-        }
-        let t_next = ModifiedJulianDate::new(t_cur.raw().value() - r_cur / slope);
-        if t_next < bounds.start || t_next > bounds.end {
-            break;
-        }
-        let r_next = solar_residual(site, t_next, thr_sin, diagnostics);
-        if r_next.abs() <= newton_tol {
-            diagnostics.newton_accepted += 1;
-            return Some(t_next);
-        }
-        // Secant slope update: chord from (t_cur, r_cur) to (t_next, r_next).
-        let dt = (t_next.raw() - t_cur.raw()).value();
-        if dt.abs() > 1e-15 {
-            let slope_secant = (r_next - r_cur) / dt;
-            if slope_secant.signum() == analytic_slope.signum() && slope_secant.abs() > 1e-8 {
-                slope = slope_secant;
-            }
-        }
-        if r_next.abs() >= r_cur.abs() {
-            break; // not converging; fall through to full Brent
-        }
-        t_cur = t_next;
-        r_cur = r_next;
-    }
-
-    // Step 6: Full-model Brent from best Newton/secant estimate (safety net).
-    let (lo2, hi2, f_lo2, f_hi2) =
-        find_candidate_bracket(site, bounds, t_cur, thr_sin, opts, diagnostics)?;
-    if (hi2.raw() - lo2.raw()) < ROOT_INTERVAL_EPS {
-        return Some(lo2);
-    }
-    let root_days = scan_fallback::brent_f64(
-        lo2.raw().value(),
-        hi2.raw().value(),
-        f_lo2,
-        f_hi2,
-        |days| solar_residual(site, ModifiedJulianDate::new(days), thr_sin, diagnostics),
-        opts.time_tolerance.value(),
-        tol,
-    )?;
-    let root = ModifiedJulianDate::new(root_days);
-    if root >= bounds.start && root <= bounds.end {
-        Some(root)
-    } else {
-        None
-    }
+    culminations
 }
 
-/// Full-model bracket finder (fallback only; called when fast-model Brent fails).
-fn find_candidate_bracket(
-    site: Geodetic<ECEF>,
-    bounds: Interval<ModifiedJulianDate>,
-    center: ModifiedJulianDate,
-    thr_sin: f64,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> Option<(ModifiedJulianDate, ModifiedJulianDate, f64, f64)> {
-    let tol = residual_tol(opts);
-    for radius in BRACKET_RADII.iter() {
-        let lo = max_mjd(
-            bounds.start,
-            ModifiedJulianDate::new((center.raw() - *radius).value()),
-        );
-        let hi = min_mjd(
-            bounds.end,
-            ModifiedJulianDate::new((center.raw() + *radius).value()),
-        );
-        if hi <= lo {
-            continue;
-        }
-        let f_lo = solar_residual(site, lo, thr_sin, diagnostics);
-        let f_hi = solar_residual(site, hi, thr_sin, diagnostics);
-        if !f_lo.is_finite() || !f_hi.is_finite() {
-            continue;
-        }
-        if f_lo.abs() <= tol {
-            return Some((lo, lo, f_lo, f_lo));
-        }
-        if f_hi.abs() <= tol {
-            return Some((hi, hi, f_hi, f_hi));
-        }
-        if f_lo.signum() * f_hi.signum() < 0.0 {
-            return Some((lo, hi, f_lo, f_hi));
-        }
-    }
-    None
+/// Transit of the Sun nearest to an instant, from a compact solar model.
+///
+/// The model has the largest terms of the equation of the centre (Meeus,
+/// *Astronomical Algorithms*, ch. 25) and a mean obliquity.
+fn nearest_transit(site: Geodetic<ECEF>, days: f64) -> f64 {
+    let t = ModifiedJulianDate::new(days);
+    let n = days - crate::J2000.to::<crate::MJD>().raw().value();
+    let anomaly = (357.529_11 + 0.985_600_28 * n).to_radians();
+    let longitude = (280.466_46
+        + 0.985_647_36 * n
+        + 1.914_602 * anomaly.sin()
+        + 0.019_993 * (2.0 * anomaly).sin()
+        + 0.000_289 * (3.0 * anomaly).sin())
+    .to_radians();
+    let obliquity = (23.439_291 - 0.000_000_36 * n).to_radians();
+    let right_ascension = (obliquity.cos() * longitude.sin()).atan2(longitude.cos());
+
+    let sidereal_time = gmst_from_tt(t.to::<crate::JD>()).value() + site.lon.to::<Radian>().value();
+    let turns = (sidereal_time - right_ascension) / TAU;
+    days - (turns - turns.round())
 }
 
-fn solar_residual(
-    site: Geodetic<ECEF>,
-    t: ModifiedJulianDate,
-    thr_sin: f64,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> f64 {
-    diagnostics.precise_evaluations += 1;
-    sun_altitude_rad(t, &site).sin() - thr_sin
-}
-
-fn residual_tol(opts: InternalSearchConfig) -> f64 {
-    opts.chebyshev.max_residual.max(crossings::POLY_ZERO_TOL)
-}
-
-fn fallback_day(
-    site: Geodetic<ECEF>,
-    day: Interval<ModifiedJulianDate>,
-    thr_sin: f64,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> Vec<LabeledCrossing> {
-    diagnostics.chebyshev_fallback_days += 1;
-    let (labelled, cheb_diag) = chebyshev_labelled_crossings_raw(site, day, thr_sin, opts);
-    diagnostics.precise_evaluations += cheb_diag.precise_evaluations;
-    if cheb_diag.fallback_segments > 0 {
-        diagnostics.scan_fallback_days += 1;
-    }
-    labelled
-}
-
-fn chebyshev_labelled_crossings(
-    site: Geodetic<ECEF>,
-    window: Interval<ModifiedJulianDate>,
-    threshold: Degrees,
-    opts: InternalSearchConfig,
-    diagnostics: &mut SolarDailyDiagnostics,
-) -> (Vec<LabeledCrossing>, SolarDailyDiagnostics) {
-    let thr_sin = threshold.to::<Radian>().sin();
-    let (labelled, search_diag) = chebyshev_labelled_crossings_raw(site, window, thr_sin, opts);
-    diagnostics.precise_evaluations += search_diag.precise_evaluations;
-    diagnostics.refined_crossings = labelled.len();
-    (labelled, *diagnostics)
-}
-
-pub(crate) fn chebyshev_labelled_crossings_raw(
-    site: Geodetic<ECEF>,
-    window: Interval<ModifiedJulianDate>,
-    thr_sin: f64,
-    opts: InternalSearchConfig,
-) -> (Vec<LabeledCrossing>, crossings::SearchDiagnostics) {
-    let signal = |t: ModifiedJulianDate| sun_altitude_rad(t, &site).sin();
-    let (labelled, _, diag) =
-        crossings::find_labelled_crossings(window, DIURNAL_CHEBY_SCAN_STEP, &signal, thr_sin, opts);
-    (labelled, diag)
-}
-
-#[inline]
-fn deg_to_rad(deg: f64) -> f64 {
-    deg.to_radians()
-}
-
-#[inline]
-fn normalize_angle(rad: f64) -> f64 {
-    rad.rem_euclid(core::f64::consts::TAU)
-}
-
-#[inline]
-fn floor_day(t: ModifiedJulianDate) -> ModifiedJulianDate {
-    ModifiedJulianDate::new(t.raw().value().floor())
-}
-
-#[inline]
-fn add_days(t: ModifiedJulianDate, delta: Days) -> ModifiedJulianDate {
-    ModifiedJulianDate::new((t.raw() + delta).value())
-}
-
-#[inline]
-fn max_mjd(a: ModifiedJulianDate, b: ModifiedJulianDate) -> ModifiedJulianDate {
-    if a >= b {
-        a
-    } else {
-        b
+/// Time and slope of a crossing if the altitude followed a cosine between the
+/// culminations before and after it.
+fn cosine_estimate(culminations: &[f64], left: Sample, right: Sample) -> CrossingEstimate {
+    let next = culminations
+        .partition_point(|&t| t <= midpoint(left.days, right.days))
+        .clamp(1, culminations.len() - 1);
+    let from = culminations[next - 1];
+    let half_day = culminations[next] - from;
+    let cosine = |days: f64| (PI * ((days - from) / half_day).clamp(0.0, 1.0)).cos();
+    let (first, last) = (cosine(left.days), cosine(right.days));
+    let amplitude = (right.residual - left.residual) / (last - first);
+    let phase = (first - left.residual / amplitude).clamp(-1.0, 1.0).acos();
+    CrossingEstimate {
+        days: from + half_day * phase / PI,
+        slope: -amplitude * phase.sin() * PI / half_day,
     }
 }
 
 #[inline]
-fn min_mjd(a: ModifiedJulianDate, b: ModifiedJulianDate) -> ModifiedJulianDate {
-    if a <= b {
-        a
-    } else {
-        b
-    }
-}
-
-#[inline]
-fn midpoint(interval: Interval<ModifiedJulianDate>) -> ModifiedJulianDate {
-    ModifiedJulianDate::new((interval.start.raw() + interval.end.raw()) / Days::new(2.0))
+fn midpoint(a: f64, b: f64) -> f64 {
+    a + 0.5 * (b - a)
 }
 
 /// Batch crossing helper for the standard set of twilight thresholds.
 ///
-/// Returns one sorted `Vec<LabeledCrossing>` per threshold, computed in a single
-/// daily pass (same efficiency as `solar_daily_crossings_for_thresholds_impl`).
+/// Returns one sorted `Vec<LabeledCrossing>` per threshold, computed in one pass.
 /// Intended for benchmarks and diagnostic callers only; not part of the public API.
 #[cfg(feature = "bench-internals")]
 pub(crate) fn solar_twilight_profile_impl(
@@ -948,12 +276,7 @@ pub(crate) fn solar_twilight_profile_impl(
     thresholds: &[Degrees],
     opts: InternalSearchConfig,
 ) -> Vec<Vec<LabeledCrossing>> {
-    solar_daily_crossings_for_thresholds_impl(site, window, thresholds, opts)
-}
-
-fn sort_dedup_labelled(crossings: &mut Vec<LabeledCrossing>) {
-    crossings.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap_or(core::cmp::Ordering::Equal));
-    crossings.dedup_by(|a, b| (a.t.raw() - b.t.raw()).abs() < CROSSING_DEDUPE_EPS);
+    solar_daily_crossings_for_thresholds_impl(site, window, thresholds, opts).0
 }
 
 #[cfg(test)]
@@ -1045,40 +368,6 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Fast model accuracy tests
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn solar_sin_altitude_fast_matches_precise_model() {
-        use super::sun_altitude_rad;
-        let sites = [
-            greenwich(),
-            roque(),
-            Geodetic::<ECEF>::new(Degrees::new(139.7), Degrees::new(35.7), Meters::new(40.0)),
-            Geodetic::<ECEF>::new(Degrees::new(-43.2), Degrees::new(-22.9), Meters::new(0.0)),
-        ];
-        let start =
-            ModifiedJulianDate::from(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).single().unwrap());
-        let step = Hours::new(6.0).to::<Day>();
-        for site in sites {
-            let fast_ctx = SolarAltitudeSiteContext::from_site(site);
-            let mut t = start;
-            for _ in 0..60 {
-                let fast_val = solar_sin_altitude_fast(t, &fast_ctx);
-                let precise_val = sun_altitude_rad(t, &site).sin();
-                let diff = (fast_val - precise_val).abs();
-                // Meeus simplified ephemeris vs VSOP87+nutation; up to ~8 arcmin error.
-                assert!(
-                    diff < 5e-3,
-                    "fast model sin_alt differs by {diff:.2e} at {t:?} site lat={}",
-                    site.lat.value()
-                );
-                t = add_days(t, step);
-            }
-        }
-    }
-
-    // -----------------------------------------------------------------------
     // Direction correctness tests
     // -----------------------------------------------------------------------
 
@@ -1117,8 +406,8 @@ mod tests {
 
         // Partial window spanning sunrise only
         let window_rise = Interval::new(
-            add_days(sunrise, -Minutes::new(20.0).to::<Day>()),
-            add_days(sunrise, Minutes::new(20.0).to::<Day>()),
+            sunrise - Minutes::new(20.0).to::<Day>(),
+            sunrise + Minutes::new(20.0).to::<Day>(),
         );
         let (rise_only, _) = solar_daily_crossings_impl(
             site,
@@ -1131,8 +420,8 @@ mod tests {
 
         // Partial window spanning sunset only
         let window_set = Interval::new(
-            add_days(sunset, -Minutes::new(20.0).to::<Day>()),
-            add_days(sunset, Minutes::new(20.0).to::<Day>()),
+            sunset - Minutes::new(20.0).to::<Day>(),
+            sunset + Minutes::new(20.0).to::<Day>(),
         );
         let (set_only, _) = solar_daily_crossings_impl(
             site,
@@ -1144,49 +433,18 @@ mod tests {
         assert!(set_only[0].direction < 0, "expected setting direction");
     }
 
-    // -----------------------------------------------------------------------
-    // Diagnostics / eval-count tests
-    // -----------------------------------------------------------------------
-
     #[test]
-    fn diagnostics_show_reduced_precise_evaluations_vs_old_bound() {
-        // Verify precise_evaluations per refined crossing is bounded.
-        // Old path: ~10 evals/crossing (bracket + Brent + 2 classify).
-        // New path: 1 precise (Newton check) + optional Newton polish ≤ 2.
-        // We allow up to 8 (giving comfortable headroom) but expect << that.
-        let site = roque();
-        let window = utc_window(30);
-        let (crossings, diag) = solar_daily_crossings_impl(
-            site,
-            window,
+    fn a_month_of_nights_needs_few_precise_evaluations() {
+        let (crossings, diagnostics) = solar_daily_crossings_impl(
+            roque(),
+            utc_window(30),
             Degrees::new(-18.0),
             InternalSearchConfig::default(),
         );
-        assert_eq!(diag.bracket_failures, 0, "unexpected bracket failures");
-        assert_eq!(diag.scan_fallback_days, 0, "unexpected scan fallbacks");
-        if !crossings.is_empty() {
-            let evals_per_crossing = diag.precise_evaluations as f64 / crossings.len() as f64;
-            assert!(
-                evals_per_crossing < 20.0,
-                "too many precise evals per crossing: {evals_per_crossing:.1} (diag={diag:?})"
-            );
-        }
-    }
-
-    #[test]
-    fn newton_accepted_nonzero_for_normal_case() {
-        let site = roque();
-        let window = utc_window(30);
-        let (_crossings, diag) = solar_daily_crossings_impl(
-            site,
-            window,
-            Degrees::new(-18.0),
-            InternalSearchConfig::default(),
-        );
-        assert!(
-            diag.newton_accepted <= diag.refined_crossings,
-            "newton_accepted > refined_crossings: {diag:?}"
-        );
+        assert_eq!(crossings.len(), 60);
+        assert_eq!(diagnostics.grazing_culminations, 0);
+        // Two culminations a day and about three evaluations per crossing.
+        assert!(diagnostics.precise_evaluations < 260, "{diagnostics:?}");
     }
 
     fn assert_narrow_window_keeps_crossing(
@@ -1214,7 +472,7 @@ mod tests {
             Seconds::new(30.0).to::<Day>(),
             Minutes::new(2.0).to::<Day>(),
         ] {
-            let narrow = Interval::new(add_days(root, -half_width), add_days(root, half_width));
+            let narrow = Interval::new(root - half_width, root + half_width);
             let events = crate::event::solar::solar_crossings_impl(
                 site,
                 narrow,
@@ -1271,7 +529,7 @@ mod tests {
             Degrees::new(-12.0),
             Degrees::new(-18.0),
         ];
-        let batch = solar_daily_crossings_for_thresholds_impl(
+        let (batch, _) = solar_daily_crossings_for_thresholds_impl(
             site,
             window,
             &thresholds,
@@ -1292,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn daily_predictor_finds_horizon_crossings() {
+    fn horizon_crossings_are_found() {
         let site = greenwich();
         let window = utc_window(1);
         let (labelled, diag) = solar_daily_crossings_impl(
@@ -1302,12 +560,11 @@ mod tests {
             InternalSearchConfig::default(),
         );
         assert!(labelled.len() >= 2, "expected rise and set: {labelled:?}");
-        assert_eq!(diag.scan_fallback_days, 0);
-        assert!(diag.precise_evaluations < 200, "too many evals: {diag:?}");
+        assert!(diag.precise_evaluations < 20, "too many evals: {diag:?}");
     }
 
     #[test]
-    fn daily_predictor_matches_scan_baseline_week() {
+    fn a_week_matches_the_scan_baseline() {
         let site = greenwich();
         let window = utc_window(7);
         for threshold in [0.0, -6.0, -12.0, -18.0] {
@@ -1338,28 +595,57 @@ mod tests {
     }
 
     #[test]
-    fn analytic_transit_within_hours_of_precise_max() {
-        let site = greenwich();
-        let full_day = utc_window(1);
-        let state = solar_daily_state(site, full_day).expect("daily state");
-        let mut best_t = full_day.start;
-        let mut best_alt = f64::NEG_INFINITY;
-        let step = Minutes::new(10.0).to::<Day>();
-        let mut t = full_day.start;
-        while t <= full_day.end {
-            let alt = sun_altitude_rad(t, &site).value();
-            if alt > best_alt {
-                best_alt = alt;
-                best_t = t;
+    fn transits_are_within_seconds_of_the_highest_sun() {
+        for longitude in [-179.9, -70.4, 0.0, 120.0, 180.0] {
+            let site = Geodetic::<ECEF>::new(
+                Degrees::new(longitude),
+                Degrees::new(10.0),
+                Meters::new(0.0),
+            );
+            for days in [38_000.2, 46_066.6, 52_000.0, 61_041.4, 63_000.9] {
+                let transit = nearest_transit(site, nearest_transit(site, days));
+                let around = Interval::new(
+                    ModifiedJulianDate::new(transit - 0.1),
+                    ModifiedJulianDate::new(transit + 0.1),
+                );
+                let altitude = |t: ModifiedJulianDate| sun_altitude_rad(t, &site);
+                let (highest, _) = extrema::maximize_tol(around, &altitude, Days::new(1e-6));
+                let offset = Days::new(highest.raw().value() - transit);
+                assert!(
+                    offset.abs() < Seconds::new(15.0).to::<Day>(),
+                    "{offset} at longitude {longitude}, day {days}"
+                );
             }
-            t = add_days(t, step);
         }
-        let delta = (state.approx_transit.raw() - best_t.raw()).abs();
-        assert!(
-            delta < Hours::new(3.0).to::<Day>(),
-            "transit error {delta:?} approx={:?} best={best_t:?}",
-            state.approx_transit
-        );
+    }
+
+    #[test]
+    fn a_night_as_short_as_one_minute_is_found() {
+        for latitude in [-89.5, -66.0, 10.0, 47.0, 80.0] {
+            let site = Geodetic::<ECEF>::new(
+                Degrees::new(100.0),
+                Degrees::new(latitude),
+                Meters::new(0.0),
+            );
+            let noon = nearest_transit(site, 58_000.0);
+            let day = Interval::new(
+                ModifiedJulianDate::new(noon),
+                ModifiedJulianDate::new(noon + 1.0),
+            );
+            let altitude = |t: ModifiedJulianDate| sun_altitude_rad(t, &site);
+            let (_, lowest) = extrema::minimize_tol(day, &altitude, TURNING_POINT_TOLERANCE);
+
+            for (margin, expected) in [(1e-6, 2), (-1e-6, 0)] {
+                let (crossings, diagnostics) = solar_daily_crossings_impl(
+                    site,
+                    day,
+                    (lowest + Radians::new(margin)).to::<Degree>(),
+                    InternalSearchConfig::default(),
+                );
+                assert_eq!(crossings.len(), expected, "latitude {latitude}, {margin}");
+                assert_eq!(diagnostics.grazing_culminations, 1);
+            }
+        }
     }
 
     #[test]
@@ -1369,8 +655,8 @@ mod tests {
         let scan = scan_labelled(site, day, Degrees::new(0.0));
         let sunrise = scan.iter().find(|c| c.direction > 0).expect("sunrise").t;
         let window = Interval::new(
-            add_days(sunrise, -Minutes::new(10.0).to::<Day>()),
-            add_days(sunrise, Minutes::new(30.0).to::<Day>()),
+            sunrise - Minutes::new(10.0).to::<Day>(),
+            sunrise + Minutes::new(30.0).to::<Day>(),
         );
         let (daily, _) = solar_daily_crossings_impl(
             site,
@@ -1389,8 +675,8 @@ mod tests {
         let scan = scan_labelled(site, day, Degrees::new(0.0));
         let sunset = scan.iter().find(|c| c.direction < 0).expect("sunset").t;
         let window = Interval::new(
-            add_days(sunset, -Minutes::new(30.0).to::<Day>()),
-            add_days(sunset, Minutes::new(10.0).to::<Day>()),
+            sunset - Minutes::new(30.0).to::<Day>(),
+            sunset + Minutes::new(10.0).to::<Day>(),
         );
         let (daily, _) = solar_daily_crossings_impl(
             site,
@@ -1409,43 +695,12 @@ mod tests {
             ModifiedJulianDate::from(Utc.with_ymd_and_hms(2026, 6, 20, 0, 0, 0).single().unwrap()),
             ModifiedJulianDate::from(Utc.with_ymd_and_hms(2026, 6, 27, 0, 0, 0).single().unwrap()),
         );
-        let (daily, diag) = solar_daily_crossings_impl(
+        let (daily, _) = solar_daily_crossings_impl(
             site,
             window,
             Degrees::new(-18.0),
             InternalSearchConfig::default(),
         );
         assert!(daily.is_empty());
-        assert_eq!(diag.scan_fallback_days, 0);
-    }
-
-    #[test]
-    fn mid_latitude_diagnostics_low_fallback() {
-        let site = roque();
-        let window = utc_window(30);
-        let (_crossings, diag) = solar_daily_crossings_impl(
-            site,
-            window,
-            Degrees::new(-18.0),
-            InternalSearchConfig::default(),
-        );
-        assert_eq!(diag.scan_fallback_days, 0);
-        assert_eq!(diag.bracket_failures, 0);
-    }
-
-    #[test]
-    fn expanded_bracket_used_for_normal_crossings() {
-        let site = greenwich();
-        let window = utc_window(1);
-        let (_, diag) = solar_daily_crossings_impl(
-            site,
-            window,
-            Degrees::new(0.0),
-            InternalSearchConfig::default(),
-        );
-        assert!(
-            diag.expanded_brackets >= 2,
-            "expected bracket expansion: {diag:?}"
-        );
     }
 }

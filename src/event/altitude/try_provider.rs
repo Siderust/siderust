@@ -15,10 +15,10 @@
 //! ## Technical scope
 //!
 //! [`TryAltitudeProvider`] is the fallible, additive counterpart of
-//! `AltitudeProvider`.  Its default event methods reuse the shared
-//! Chebyshev-first crossing discovery and extremum search: the first
-//! evaluation error is captured, the search is allowed to unwind quickly, and
-//! the error is returned instead of a (possibly meaningless) result.
+//! `AltitudeProvider`.  Its default event methods reuse the shared crossing
+//! and extremum searches: the first evaluation error is captured, the search
+//! is allowed to unwind quickly, and the error is returned instead of a
+//! (possibly meaningless) result.
 //! Providers with specialised engines override the hidden `try_event_*`
 //! methods, exactly as the infallible providers do.
 //!

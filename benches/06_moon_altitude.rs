@@ -6,8 +6,8 @@
 //! Covers cached evaluations, short event windows and long search-engine comparisons.
 //!
 //! - **`public_api/moon/{30d,184d,365d}`**: what callers invoke via the stable
-//!   Option A API. The default engine (`MoonAltitudeContext` + Chebyshev-first
-//!   crossing discovery + local scan+Brent fallback per unsafe segment) runs here.
+//!   Option A API. The default engine (`MoonAltitudeContext` + turning points of
+//!   Chebyshev segments + refinement of the crossings in between) runs here.
 //!
 //! - **`engines/moon/{30d,184d,365d}`**: apples-to-apples internal engine
 //!   comparison using `bench_internals` baselines:
