@@ -257,3 +257,8 @@ required-features = ["embedded-compact"]
 [[example]]
 name = "28_gnss_geometry"
 required-features = ["gnss"]
+
+[[bench]]
+name = "horizon_batch"
+path = "benches/14_horizon_batch.rs"
+harness = false

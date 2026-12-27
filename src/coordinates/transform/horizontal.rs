@@ -13,6 +13,8 @@
 //! transformation with a supplied UT1 and TT, using zero polar motion
 //! and zero observed celestial pole offsets.
 
+pub mod batch;
+
 use super::TransformContext;
 use super::{providers::frame_rotation_with, surface_horizontal::angles_from_horizontal_cartesian};
 use crate::astro::nutation::NutationModel;
@@ -189,7 +191,16 @@ pub(crate) fn project(
     site: &Geodetic<ECEF>,
     rotation: Rotation3,
 ) -> spherical::Direction<Horizontal> {
-    let [north, east, up] = project_cartesian(direction.to_cartesian().as_array(), site, rotation);
+    project_with_basis(direction, EnuBasis::geodetic(site.lon, site.lat), rotation)
+}
+
+fn project_with_basis(
+    direction: &spherical::Direction<EquatorialTrueOfDate>,
+    basis: EnuBasis,
+    rotation: Rotation3,
+) -> spherical::Direction<Horizontal> {
+    let fixed = rotation.apply_array(direction.to_cartesian().as_array());
+    let [north, east, up] = basis.to_horizontal(fixed);
     let (alt, az) = angles_from_horizontal_cartesian(north, east, up);
     spherical::Direction::new_unchecked(alt, az)
 }

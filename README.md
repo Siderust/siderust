@@ -275,6 +275,13 @@ observations use the analytical NAIF `IAU_MOON` Mean-Earth model
 `MOON_PA` / binary-PCK `MOON_ME`. Finite `Position<C,F,U>` targets include
 parallax; a distance-free `Direction<F>` does not invent a range.
 
+**Batch horizon observations** use
+[`coordinates::transform::horizontal::batch`](src/coordinates/transform/horizontal/batch.rs).
+Use `at_epoch` for a catalog of fixed mean J2000 directions or `over_epochs`
+for one direction on a TT time grid. Both return altitude and azimuth in
+input order, with an explicit result per sightline. The geometric projection
+requires Earth orientation coverage from the selected provider.
+
 **Parameterized centers** (`Topocentric`, `Bodycentric`, `SurfaceObserver`) carry runtime data
 (e.g., `ObserverSite`). The *center type* is still checked at compile time, but
 *parameter equality* (e.g., "are these two positions at the same site?") is
