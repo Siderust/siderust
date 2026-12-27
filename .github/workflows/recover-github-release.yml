@@ -19,9 +19,9 @@ jobs:
   github-release:
     permissions:
       contents: write
-    uses: Siderust/DevOps/.github/workflows/publish-github-release.yml@7bd4e21048b66730fe06a80095dc379fe567df2c
+    uses: Siderust/DevOps/.github/workflows/publish-github-release.yml@6ddee29aa41cb47074868feb06c815bde622e97c
     with:
-      devops-ref: 7bd4e21048b66730fe06a80095dc379fe567df2c
+      devops-ref: 6ddee29aa41cb47074868feb06c815bde622e97c
       required-packages: siderust
-      release-tag: $\{\{ inputs.release_tag \}\}
-      recovery-commit: $\{\{ inputs.release_commit \}\}
+      release-tag: ${{ inputs.release_tag }}
+      recovery-commit: ${{ inputs.release_commit }}
