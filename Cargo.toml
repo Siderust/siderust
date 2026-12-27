@@ -251,3 +251,8 @@ required-features = ["spice"]
 [[example]]
 name = "25_embedded_compact"
 required-features = ["embedded-compact"]
+
+[[bench]]
+name = "horizon_batch"
+path = "benches/14_horizon_batch.rs"
+harness = false
