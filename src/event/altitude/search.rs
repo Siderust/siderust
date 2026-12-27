@@ -48,19 +48,13 @@ pub(crate) struct ChebyshevSearchConfig {
     /// Polynomial degree used for the fitted signal.
     pub degree: usize,
     /// Maximum allowed absolute tail coefficient sum before a segment is
-    /// split or sent to scan+Brent fallback.
+    /// split or sampled at a fixed step.
     pub max_tail_norm: f64,
-    /// Maximum allowed residual `|sin_altitude(t) - sin(threshold)|` after
-    /// validation/refinement.
+    /// Residual `|sin_altitude(t) - sin(threshold)|` at which Brent's method
+    /// accepts a root.
     pub max_residual: f64,
-    /// Whether candidate roots should be refined against the precise signal.
-    pub refine: bool,
-    /// Initial precise-refinement and classification margin, in days.
-    pub refine_margin: Days,
-    /// Minimum acceptable absolute polynomial slope at a root.
-    pub min_slope: f64,
-    /// Whether unsafe polynomial-tail segments should be split before falling
-    /// back to scan+Brent.
+    /// Whether unsafe polynomial-tail segments should be split before they are
+    /// sampled at a fixed step.
     pub adaptive_split: bool,
     /// Maximum adaptive split depth per original segment.
     pub max_split_depth: usize,
@@ -73,19 +67,16 @@ impl Default for ChebyshevSearchConfig {
             degree: 10,
             max_tail_norm: 1e-6,
             max_residual: 1e-10,
-            refine: true,
-            refine_margin: Minutes::new(20.0).to::<Day>(),
-            min_slope: 1e-8,
             adaptive_split: true,
             max_split_depth: 2,
         }
     }
 }
 
-/// Internal scan+Brent fallback controls.
+/// Internal controls for sampling at a fixed step.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct FallbackSearchConfig {
-    /// Scan step for scan+Brent fallback. `None` uses the target default hint.
+    /// Step between samples. `None` uses the target default hint.
     pub scan_step: Option<Days>,
     /// When true, the entire search window uses scan+Brent instead of the
     /// primary engine (tests/benches only).
@@ -99,11 +90,10 @@ pub(crate) struct InternalSearchConfig {
     pub time_tolerance: Days,
     /// Chebyshev crossing-search controls.
     pub chebyshev: ChebyshevSearchConfig,
-    /// Scan+Brent fallback controls.
+    /// Controls for sampling at a fixed step.
     pub fallback: FallbackSearchConfig,
-    /// Skip the solar daily predictor and use the generic Chebyshev engine
-    /// (tests/benches only).
-    pub disable_solar_daily_predictor: bool,
+    /// Search the Sun with the generic Chebyshev engine (tests/benches only).
+    pub generic_solar_engine: bool,
 }
 
 impl InternalSearchConfig {
@@ -114,7 +104,7 @@ impl InternalSearchConfig {
             time_tolerance: opts.time_tolerance,
             chebyshev: ChebyshevSearchConfig::default(),
             fallback: FallbackSearchConfig::default(),
-            disable_solar_daily_predictor: false,
+            generic_solar_engine: false,
         }
     }
 
@@ -140,18 +130,18 @@ impl InternalSearchConfig {
                 scan_step: Some(DEFAULT_SCAN_STEP),
                 force_scan_baseline: true,
             },
-            disable_solar_daily_predictor: true,
+            generic_solar_engine: true,
         }
     }
 
-    /// Test/bench helper: generic Chebyshev-first baseline (no solar daily predictor).
+    /// Test/bench helper: the generic Chebyshev engine for the Sun too.
     #[cfg(feature = "bench-internals")]
     pub(crate) fn chebyshev_baseline_config(opts: SearchOpts) -> Self {
         Self {
             time_tolerance: opts.time_tolerance,
             chebyshev: ChebyshevSearchConfig::default(),
             fallback: FallbackSearchConfig::default(),
-            disable_solar_daily_predictor: true,
+            generic_solar_engine: true,
         }
     }
 }
@@ -175,14 +165,8 @@ pub(crate) fn resolve_scan_step(
 // Constants
 // ---------------------------------------------------------------------------
 
-/// One mean solar day.
-pub(crate) const ONE_DAY: Days = Days::new(1.0);
-
 /// Default root/extremum refinement tolerance (~86 µs).
 pub(crate) const DEFAULT_TIME_TOLERANCE: Days = Days::new(1e-9);
-
-/// Minimum bracket width before treating endpoints as the root.
-pub(crate) const ROOT_INTERVAL_EPS: Days = Days::new(1e-12);
 
 /// Deduplicate crossing times closer than this interval.
 pub(crate) const CROSSING_DEDUPE_EPS: Days = Days::new(1e-8);

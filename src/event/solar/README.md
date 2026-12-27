@@ -52,10 +52,12 @@ Night, day, and twilight windows use the unified altitude period functions in
 
 ## Implementation
 
-Solar period searches use an internal **daily predictor** that brackets rise/set
-candidates per day and refines each crossing against `sun_altitude_rad`. When the
-analytic model is unreliable, the engine falls back to Chebyshev polynomial fitting
-or scan + Brent refinement.
+The Sun's altitude changes in one direction between noon and midnight. The search
+evaluates `sun_altitude_rad` at each of these culminations and at the ends of the
+window. Two consecutive values on different sides of the threshold bracket exactly one
+crossing, which is then refined to `time_tolerance`. A compact solar model gives the
+times of the culminations. Where the altitude there is close to the threshold, the
+turning point itself is located with `sun_altitude_rad`.
 
 For `altitude_ranges`, the band is computed as `above(min) ∩ complement(above(max))`.
 
@@ -77,14 +79,15 @@ approximation, not a site-specific refraction model.
 
 ## Accuracy & edge cases
 
-- **Numerical precision**: Brent refinement with `time_tolerance` typically yields
-  sub-millisecond event times.
+- **Numerical precision**: with the default `time_tolerance`, crossings are within 0.1 ms
+  of a root of `sun_altitude_rad`.
 - **Physical limits**: VSOP87 ephemeris, threshold choice (center vs limb), and
   ignored atmospheric refraction dominate real-world error.
 - **Polar day/night**: empty results are normal when the Sun never crosses the
   requested threshold.
-- **Grazing events**: tangent crossings near polar boundaries may be missed by
-  sign-change bracketing.
+- **Grazing events**: a day or a night is found at any latitude and longitude if the
+  altitude passes the threshold by more than about 1e-7 rad, even when it lasts for
+  seconds.
 
 Benchmarks (require `bench-internals`):
 

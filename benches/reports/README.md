@@ -15,8 +15,8 @@ case selection.
 - [Coverage and validation](coverage.md) maps coordinates, time, ephemerides,
   observation events, SPK and propagation workloads to their reference tests
   and measurement gaps.
-- [Solar altitude](solar_altitude_perf_report.md) describes the daily predictor,
-  search baselines and the five-threshold crossing comparison.
+- [Solar altitude](solar_altitude_perf_report.md) describes the search between
+  culminations, its baselines and the five-threshold crossing comparison.
 - [Lunar altitude](moon_altitude_perf_report.md) explains what the public and
   internal cases measure, including cache construction in both paths.
 - [Lunar interpolation](moon_altitude_chebyshev_cache.md) describes the position
