@@ -94,7 +94,7 @@ fn coord_value(series_by_power: &[&[Vsop87]], t: f64) -> f64 {
             let t3 = &terms[base + 3];
 
             // Compute arguments using mul_add: arg = c * t + b
-            let args = f64x4::new([
+            let args = f64x4::from_array([
                 t0.c.mul_add(t, t0.b.value()),
                 t1.c.mul_add(t, t1.b.value()),
                 t2.c.mul_add(t, t2.b.value()),
@@ -148,7 +148,7 @@ fn coord_deriv(series_by_power: &[&[Vsop87]], t: f64) -> f64 {
             let t2 = &terms[base + 2];
             let t3 = &terms[base + 3];
 
-            let args = f64x4::new([
+            let args = f64x4::from_array([
                 t0.c.mul_add(t, t0.b.value()),
                 t1.c.mul_add(t, t1.b.value()),
                 t2.c.mul_add(t, t2.b.value()),
@@ -215,7 +215,7 @@ fn coord_both(series_by_power: &[&[Vsop87]], t: f64) -> (f64, f64) {
             let t2 = &terms[base + 2];
             let t3 = &terms[base + 3];
 
-            let args = f64x4::new([
+            let args = f64x4::from_array([
                 t0.c.mul_add(t, t0.b.value()),
                 t1.c.mul_add(t, t1.b.value()),
                 t2.c.mul_add(t, t2.b.value()),

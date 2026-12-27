@@ -211,7 +211,7 @@ fn sum_main_problem_series(series: &[MainProblem], pc: &ElpPrecomputed, y_offset
             + mp * (e3.ilu[2] as f64)
             + f * (e3.ilu[3] as f64);
 
-        let args = f64x4::new([y0, y1, y2, y3]);
+        let args = f64x4::from_array([y0, y1, y2, y3]);
         let sins = args.sin().to_array();
 
         sum += c0 * sins[0] + c1 * sins[1] + c2 * sins[2] + c3 * sins[3];
@@ -316,7 +316,7 @@ fn sum_earth_pert_series(
             + mp * (e3.ilu[2] as f64)
             + f * (e3.ilu[3] as f64);
 
-        let args = f64x4::new([y0, y1, y2, y3]);
+        let args = f64x4::from_array([y0, y1, y2, y3]);
         let sins = args.sin().to_array();
 
         sum += a0 * sins[0] + a1 * sins[1] + a2 * sins[2] + a3 * sins[3];
@@ -455,7 +455,7 @@ fn sum_planet_pert_series(
         let y2 = compute_planet_arg(e2, pc, use_alt_del);
         let y3 = compute_planet_arg(e3, pc, use_alt_del);
 
-        let args = f64x4::new([y0, y1, y2, y3]);
+        let args = f64x4::from_array([y0, y1, y2, y3]);
         let sins = args.sin().to_array();
 
         sum += o0 * sins[0] + o1 * sins[1] + o2 * sins[2] + o3 * sins[3];
