@@ -151,16 +151,8 @@ fn lambert_ffi_matches_apside_and_rejects_zero_time() {
     let r2 = [0.0, 8000.0, 0.0];
     let mu = 398600.4418;
     let tof = 1800.0;
-    let position = |[x, y, z]| Position::<(), ICRS, Kilometer>::new(x, y, z);
-    let expected = lambert(
-        position(r1),
-        position(r2),
-        Second::new(tof),
-        GravitationalParameter::new(mu),
-        LambertBranch::Prograde,
-    )
-    .unwrap();
-    let solve = |seconds| {
+    let position = |[x, y, z]: [f64; 3]| Position::<(), ICRS, Kilometer>::new(x, y, z);
+    let solve = |seconds, branch| {
         let mut v1 = [0.0; 3];
         let mut v2 = [0.0; 3];
         let status = siderust_lambert_solve(
@@ -168,17 +160,27 @@ fn lambert_ffi_matches_apside_and_rejects_zero_time() {
             r2.as_ptr(),
             seconds,
             mu,
-            0,
+            branch,
             v1.as_mut_ptr(),
             v2.as_mut_ptr(),
             core::ptr::null_mut(),
         );
         (status, v1, v2)
     };
-    let (status, v1, v2) = solve(tof);
-    assert_eq!(status, SiderustStatus::Ok);
-    for (actual, v) in [(v1, expected.v1), (v2, expected.v2)] {
-        assert_eq!(actual, [v.x().value(), v.y().value(), v.z().value()]);
+    for (branch, direction) in [(0, LambertBranch::Prograde), (1, LambertBranch::Retrograde)] {
+        let expected = lambert(
+            position(r1),
+            position(r2),
+            Second::new(tof),
+            GravitationalParameter::new(mu),
+            direction,
+        )
+        .unwrap();
+        let (status, v1, v2) = solve(tof, branch);
+        assert_eq!(status, SiderustStatus::Ok);
+        for (actual, v) in [(v1, expected.v1), (v2, expected.v2)] {
+            assert_eq!(actual, [v.x().value(), v.y().value(), v.z().value()]);
+        }
     }
-    assert_eq!(solve(0.0).0, SiderustStatus::InvalidArgument);
+    assert_eq!(solve(0.0, 0).0, SiderustStatus::InvalidArgument);
 }
