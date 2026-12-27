@@ -63,14 +63,8 @@ jobs:
         with:
           targets: thumbv7em-none-eabihf
       - run: cargo check --locked -p siderust --lib --target thumbv7em-none-eabihf --no-default-features --features embedded-compact
-      - name: Verify compact Archive feature isolation
-        run: |
-          cargo tree --locked -p siderust --no-default-features --features embedded-compact -e features -i siderust-archive > archive-features.txt
-          cat archive-features.txt
-          # Archive 0.2.0 provides the required IAU 2000B tables via `nutation`.
-          if grep -E 'siderust-archive feature "(vsop|elp|fetch|std)"' archive-features.txt; then
-            exit 1
-          fi
+      - name: Verify compact target feature isolation
+        run: bash scripts/check-compact-features.sh thumbv7em-none-eabihf
       - run: cargo test --locked -p siderust --test compact_ephemeris --no-default-features --features embedded-compact
       - run: cargo check -p siderust --lib --no-default-features --features full-ephemeris,full-nutation
       - run: cargo check -p siderust --lib --no-default-features --features full-ephemeris,full-nutation,serde

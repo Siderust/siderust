@@ -49,7 +49,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 - **Catch coordinate mistakes early.** Positions carry their reference center, frame, and units in Rust types; incompatible coordinate operations cannot be mixed silently.
 - **Start without downloading large datasets.** Analytical VSOP87 planetary and ELP2000 lunar ephemerides are available by default; JPL DE4xx BSP kernels can be loaded separately at runtime.
 - **Go beyond ephemerides.** Work with coordinate transformations, observatory sites, altitude windows, TLE/SGP4 workflows, and optional precise orbit determination.
-- **Choose your environment.** Default builds use `std`; `default-features = false` supports `no_std` with `alloc` for suitable integrations.
+- **Choose your environment.** Use the [portability matrix](doc/reference/portability.md) to choose between the default host build and offline `no_std` builds with `alloc`.
 
 **Scientific use:** Accuracy and coverage depend on the chosen model, epoch, time data, and reference frame. See the [tests](tests/), [dataset guidance](doc/reference/features-and-data.md), and [benchmark methodology](benches/README.md) before selecting a backend for a precision-sensitive workflow.
 
@@ -68,7 +68,9 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 |----------------|---------|-----------------|
 | `std`          | ✔       | Standard library (filesystem, OS I/O, `Utc::now`); implies heap via always-on `alloc` |
 | `serde`        | ✔       | Serialization support and runtime TOML observatory catalogs (default) |
-| *(base)*       |         | VSOP87 + ELP2000-82B analytical ephemerides, full coordinate/altitude API |
+| `full-ephemeris` | ✔ | Full VSOP87 and ELP2000-82B series |
+| `full-nutation` | ✔ | IAU 2000A and 2006A nutation models |
+| `embedded-compact` | | Truncated series with [bounded coverage](doc/guides/embedded.md) |
 | `atmosphere`   |         | Atmospheric tables and radiative transfer helpers |
 | `photometry`   |         | Photometric passbands and throughput unit (Johnson–Cousins UBVRI) |
 | `spice`        |         | High-level SPICE kernel context (`SpiceContext`, `KernelSet`); implies `std` |
@@ -78,7 +80,8 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | `pod-doris`    |         | DORIS RINEX observation parser (implies `pod`) |
 | `runtime-data` |         | Runtime dataset-loading helpers via `siderust-archive`; implies `std` |
 
-> **`no_std`:** use `default-features = false` for `no_std` + `alloc`. Byte-oriented
+> **`no_std`:** disable defaults and select `embedded-compact` or `full-ephemeris`.
+> The library requires `alloc`. Byte-oriented
 > parsers (TLE, SCK, SPICE SPK from `&[u8]`) and analytical ephemerides remain
 > available; filesystem/I/O format helpers and POD require `std`.
 > C ABI bindings live in the separate `siderust-ffi` crate.
@@ -95,7 +98,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | **Physical Units**      | Strongly typed `Mass`, `Length`, `Angle`, `Velocity`, `Duration` & more via the [`qtty`](https://crates.io/crates/qtty) crate, dimensional correctness at compile time.       |
 | **Celestial Mechanics** | VSOP87 & ELP2000 theories, Pluto (Meeus/Williams), light‑time & aberration, nutation & precession, apparent Sun & Moon, culmination searches, full Vallado/AFSPC SGP4/SDP4 from TLE. |
 | **Planetary / lunar orientation** | Generic `body_orientation` over IAU body, ephemeris, geocentric/topocentric center, and equatorial sky frame; Mars/Saturn conveniences; lunar bright-limb position angle. |
-| **Ephemeris Backends**  | Pluggable `Ephemeris` / `DynEphemeris` traits: `Vsop87Ephemeris` (always available) and [`RuntimeEphemeris`](https://docs.rs/siderust/latest/siderust/ephemeris/struct.RuntimeEphemeris.html) for JPL DE4xx BSP files at runtime. |
+| **Ephemeris Backends**  | Pluggable `Ephemeris` / `DynEphemeris` traits: `Vsop87Ephemeris` (default), `CompactEphemeris` (opt-in) and [`RuntimeEphemeris`](https://docs.rs/siderust/latest/siderust/ephemeris/struct.RuntimeEphemeris.html) for JPL DE4xx BSP files at runtime. |
 | **Altitude API**        | Unified `AltitudeProvider` trait for Sun, Moon, stars, and arbitrary ICRS directions; find crossings, culminations, `altitude_ranges`, `above_threshold`, and `below_threshold` periods.|
 | **Catalogs & Bodies**   | Built‑in Sun→Neptune, asteroids (Ceres, Bennu, Apophis), comets (Halley, Encke, Hale-Bopp), a starter star catalog, typed Gaia DR3 raw/domain ingestion, + helpers for custom datasets. |
 | **Starlight & Photometry** | HEALPix stellar surface-brightness maps, S10 diagnostics, passband-aware Gaia XP sampled-spectrum photon-flux integration, and typed passband-integrated stellar source records. |
@@ -155,7 +158,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-siderust = "0.18"
+siderust = "0.19"
 ```
 
 VSOP87/ELP2000 coefficients, nutation tables, and EOP data are provided by
@@ -167,7 +170,7 @@ corresponding feature is enabled; see [dataset guidance](doc/reference/features-
 
 ### Ephemeris Backends
 
-Siderust always includes [`Vsop87Ephemeris`](https://docs.rs/siderust/latest/siderust/ephemeris/struct.Vsop87Ephemeris.html) (VSOP87 + ELP2000-82B). Compile-time [`DefaultEphemeris`](https://docs.rs/siderust/latest/siderust/coordinates/transform/context/type.DefaultEphemeris.html) is an alias to VSOP87.
+With `full-ephemeris`, the default backend is `Vsop87Ephemeris` (VSOP87 and ELP2000-82B). With only `embedded-compact`, it is `CompactEphemeris`. See [features and data](doc/reference/features-and-data.md) for model selection and coverage.
 
 JPL DE440/DE441 (and other NAIF BSP kernels) are provided at **runtime** via [`RuntimeEphemeris`](https://docs.rs/siderust/latest/siderust/ephemeris/struct.RuntimeEphemeris.html):
 
@@ -186,11 +189,11 @@ let earth = eph.earth_heliocentric(JulianDate::J2000);
 
 With `runtime-data`, [`siderust_archive::jpl::DatasetManager`](https://docs.rs/siderust-archive/latest/siderust_archive/jpl/struct.DatasetManager.html) can download kernels on first use (see example `12_runtime_ephemeris`).
 
-VSOP87-only (explicit):
+Full analytical series with `no_std` and `alloc`:
 
 ```toml
 [dependencies]
-siderust = { version = "0.19", default-features = false }
+siderust = { version = "0.19", default-features = false, features = ["full-ephemeris", "full-nutation"] }
 ```
 
 Combine with other features (for example `serde`):

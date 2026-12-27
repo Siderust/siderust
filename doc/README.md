@@ -17,7 +17,7 @@ interpret the result.
 - **Understand the result.** Read about [coordinates and reference frames](concepts/coordinates-and-frames.md),
   [time and Earth orientation](concepts/time-and-earth-orientation.md), and
   [model accuracy and reproducibility](concepts/accuracy-and-models.md).
-- **Look up a contract.** See [features and data](reference/features-and-data.md),
+- **Look up a contract.** See the [portability matrix](reference/portability.md), [features and data](reference/features-and-data.md),
   [coordinate and evaluation guarantees](reference/guarantees.md), and
   [Rust API documentation](https://docs.rs/siderust).
 - **Contribute.** Start with the [crate boundaries and transform invariants](contributing/architecture.md)

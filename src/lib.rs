@@ -108,11 +108,12 @@
 //!
 //! ## `std` / `no_std`
 //!
-//! By default the crate enables the `std` and `serde` features. For
-//! `no_std` + `alloc` builds:
+//! Defaults enable `std`, `serde`, `full-ephemeris` and `full-nutation`.
+//! With defaults disabled, select `full-ephemeris` or `embedded-compact`.
+//! For example, a compact `no_std` + `alloc` dependency is
 //!
 //! ```toml
-//! siderust = { version = "0.18", default-features = false }
+//! siderust = { version = "0.19", default-features = false, features = ["embedded-compact"] }
 //! ```
 //!
 //! Filesystem, OS I/O, and `Utc::now` require `std`. Features such as
