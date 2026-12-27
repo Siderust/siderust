@@ -1,0 +1,21 @@
+name: Siderust governance
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  governance:
+    uses: Siderust/DevOps/.github/workflows/governance-shared.yml@6ddee29aa41cb47074868feb06c815bde622e97c
+    with:
+      policy-path: .github/devops
+      policy-file: .github/governance.json
+      canonical-submodule: https://github.com/Siderust/DevOps.git
+      consumer-workflow: .github/workflows/commitizen.yml
