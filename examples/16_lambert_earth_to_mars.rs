@@ -3,7 +3,7 @@
 //! Approximates a single-revolution prograde transfer from a notional
 //! Earth position to a notional Mars position 60° ahead, using a
 //! Hohmann-like time of flight. The example exercises the typed
-//! [`keplerian::lambert::lambert`] entry-point end-to-end and prints
+//! [`apside::lambert::lambert`] entry-point end-to-end and prints
 //! departure / arrival velocities together with the implied Δv at each
 //! end (assuming the planets travel on circular heliocentric orbits at
 //! the chosen radii).
@@ -15,12 +15,22 @@
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use keplerian::lambert::{lambert, LambertBranch};
-use qtty::dynamics::{GravitationalParameter, KmPerSecond};
-use siderust::affn::cartesian::{Position, Velocity};
-use siderust::coordinates::{centers::Heliocentric, frames::ICRS};
-use siderust::qtty::unit::Second;
-use siderust::qtty::{Days, Kilometer};
+use apside::affn::cartesian::{Position, Velocity};
+use apside::affn::{centers::ReferenceCenter, frames::ICRS};
+use apside::lambert::{lambert, LambertBranch};
+use apside::qtty::dynamics::{GravitationalParameter, KmPerSecond};
+use apside::qtty::unit::{Kilometer, Second};
+use apside::qtty::Day;
+
+#[derive(Debug, Copy, Clone)]
+struct Heliocentric;
+
+impl ReferenceCenter for Heliocentric {
+    type Params = ();
+    fn center_name() -> &'static str {
+        "Heliocentric"
+    }
+}
 
 const AU_KM: f64 = 1.495_978_707e8;
 const MU_SUN: f64 = 1.327_124_400_18e11; // km³/s²
@@ -39,7 +49,7 @@ fn main() {
         0.0,
     );
 
-    let tof_days = Days::new(258.0);
+    let tof_days = Day::new(258.0);
     let tof = tof_days.to::<Second>();
 
     let mu = GravitationalParameter::new(MU_SUN);

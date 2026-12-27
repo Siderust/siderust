@@ -3,7 +3,7 @@
 
 //! C FFI for Lambert's two-point boundary-value problem.
 //!
-//! Wraps [`keplerian::lambert::lambert`] (Izzo's algorithm) with a flat C ABI.
+//! Wraps [`apside::lambert::lambert`] (Izzo's algorithm) with a flat C ABI.
 //! All inputs/outputs use raw `f64` arrays; no Rust generics cross the boundary.
 //!
 //! ## Lifecycle
@@ -23,17 +23,17 @@
 //! | 1 | A required pointer was null |
 //! | 9 | Solver did not converge or geometry is degenerate |
 
-use affn::cartesian::Position;
-use affn::frames::ICRS;
-use keplerian::lambert::{lambert, LambertBranch};
-use qtty::length::Kilometer;
-use qtty::Second;
+use apside::affn::cartesian::Position;
+use apside::affn::frames::ICRS;
+use apside::lambert::{lambert, LambertBranch};
+use apside::qtty::unit::Kilometer;
+use apside::qtty::Second;
 
 use crate::error::SiderustStatus;
 
 // ─── Gravitational parameter ──────────────────────────────────────────────────
 
-use qtty::dynamics::GravitationalParameter;
+use apside::qtty::dynamics::GravitationalParameter;
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
@@ -143,4 +143,42 @@ pub extern "C" fn siderust_lambert_solve(
             Err(_) => SiderustStatus::InvalidArgument,
         }
     })
+}
+
+#[test]
+fn lambert_ffi_matches_apside_and_rejects_zero_time() {
+    let r1 = [7000.0, 0.0, 0.0];
+    let r2 = [0.0, 8000.0, 0.0];
+    let mu = 398600.4418;
+    let tof = 1800.0;
+    let position = |[x, y, z]| Position::<(), ICRS, Kilometer>::new(x, y, z);
+    let expected = lambert(
+        position(r1),
+        position(r2),
+        Second::new(tof),
+        GravitationalParameter::new(mu),
+        LambertBranch::Prograde,
+    )
+    .unwrap();
+    let solve = |seconds| {
+        let mut v1 = [0.0; 3];
+        let mut v2 = [0.0; 3];
+        let status = siderust_lambert_solve(
+            r1.as_ptr(),
+            r2.as_ptr(),
+            seconds,
+            mu,
+            0,
+            v1.as_mut_ptr(),
+            v2.as_mut_ptr(),
+            core::ptr::null_mut(),
+        );
+        (status, v1, v2)
+    };
+    let (status, v1, v2) = solve(tof);
+    assert_eq!(status, SiderustStatus::Ok);
+    for (actual, v) in [(v1, expected.v1), (v2, expected.v2)] {
+        assert_eq!(actual, [v.x().value(), v.y().value(), v.z().value()]);
+    }
+    assert_eq!(solve(0.0).0, SiderustStatus::InvalidArgument);
 }

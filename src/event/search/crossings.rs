@@ -14,7 +14,7 @@
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 use alloc::vec::Vec;
-use cheby::{fit_dyn_from_fn, ChebySeriesDyn};
+use sinum::{fit_dyn_from_fn, ChebySeriesDyn};
 
 use crate::event::altitude::search::InternalSearchConfig;
 use crate::event::search::intervals::LabeledCrossing;

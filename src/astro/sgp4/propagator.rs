@@ -16,7 +16,7 @@
 use crate::formats::tle::TLE;
 use crate::qtty::Minutes;
 use alloc::string::ToString;
-use keplerian::Eccentricity;
+use apside::Eccentricity;
 use qtty::angular_rate::AngularRate;
 use qtty::unit::{Day, Turn};
 use tempoch::{JulianDate, TimeContext, UTC};

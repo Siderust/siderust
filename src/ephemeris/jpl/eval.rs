@@ -185,9 +185,9 @@ fn record_tau(record: &[f64], et: f64) -> (f64, Seconds) {
 fn eval_position(record: &[f64], ncoeff: usize, tau: f64) -> Displacement<ICRF, Kilometer> {
     let (cx, cy, cz) = xyz_coeffs(record, ncoeff);
     Displacement::new(
-        Kilometers::new(cheby::evaluate(cx, tau)),
-        Kilometers::new(cheby::evaluate(cy, tau)),
-        Kilometers::new(cheby::evaluate(cz, tau)),
+        Kilometers::new(sinum::evaluate(cx, tau)),
+        Kilometers::new(sinum::evaluate(cy, tau)),
+        Kilometers::new(sinum::evaluate(cz, tau)),
     )
 }
 
@@ -202,9 +202,9 @@ fn eval_velocity(
     let (cx, cy, cz) = xyz_coeffs(record, ncoeff);
     let scale = SECONDS_PER_DAY / radius.value();
     Velocity::new(
-        KmPerDayQ::new(cheby::evaluate_derivative(cx, tau) * scale),
-        KmPerDayQ::new(cheby::evaluate_derivative(cy, tau) * scale),
-        KmPerDayQ::new(cheby::evaluate_derivative(cz, tau) * scale),
+        KmPerDayQ::new(sinum::evaluate_derivative(cx, tau) * scale),
+        KmPerDayQ::new(sinum::evaluate_derivative(cy, tau) * scale),
+        KmPerDayQ::new(sinum::evaluate_derivative(cz, tau) * scale),
     )
 }
 
@@ -213,9 +213,9 @@ fn eval_velocity(
 fn eval_type3_velocity(record: &[f64], ncoeff: usize, tau: f64) -> Velocity<ICRF, KmPerDay> {
     let (cvx, cvy, cvz) = type3_velocity_coeffs(record, ncoeff);
     Velocity::new(
-        KmPerDayQ::new(cheby::evaluate(cvx, tau) * SECONDS_PER_DAY),
-        KmPerDayQ::new(cheby::evaluate(cvy, tau) * SECONDS_PER_DAY),
-        KmPerDayQ::new(cheby::evaluate(cvz, tau) * SECONDS_PER_DAY),
+        KmPerDayQ::new(sinum::evaluate(cvx, tau) * SECONDS_PER_DAY),
+        KmPerDayQ::new(sinum::evaluate(cvy, tau) * SECONDS_PER_DAY),
+        KmPerDayQ::new(sinum::evaluate(cvz, tau) * SECONDS_PER_DAY),
     )
 }
 
@@ -230,9 +230,9 @@ fn eval_both(
     let (cx, cy, cz) = xyz_coeffs(record, ncoeff);
     let scale = SECONDS_PER_DAY / radius.value();
 
-    let (px, vx) = cheby::evaluate_both(cx, tau);
-    let (py, vy) = cheby::evaluate_both(cy, tau);
-    let (pz, vz) = cheby::evaluate_both(cz, tau);
+    let (px, vx) = sinum::evaluate_both(cx, tau);
+    let (py, vy) = sinum::evaluate_both(cy, tau);
+    let (pz, vz) = sinum::evaluate_both(cz, tau);
 
     (
         Displacement::new(

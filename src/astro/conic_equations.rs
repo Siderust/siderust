@@ -9,8 +9,8 @@
 //! `GM_☉` in the AU-day system. The returned positions are heliocentric
 //! ecliptic J2000.
 //!
-//! This is the astronomy wrapper over the lower-level `keplerian` crate.
-//! `keplerian` owns the pure Kepler-equation solvers and generic two-body
+//! This is the astronomy wrapper over the lower-level `apside` crate.
+//! `apside` owns the pure Kepler-equation solvers and generic two-body
 //! propagation kernels; this `siderust` module stays above it because it binds
 //! those kernels to astronomy-specific choices: [`JulianDate`] epochs from
 //! `tempoch`, [`EclipticMeanJ2000`] output coordinates from `affn`, and the
@@ -27,11 +27,11 @@ use crate::qtty::*;
 use crate::time::JulianDate;
 use affn::conic::ConicOrientation;
 use affn::ops::Rotation3;
-use keplerian::anomaly::{
+use apside::anomaly::{
     eccentric_from_mean, hyperbolic_from_mean, true_from_eccentric, true_from_hyperbolic,
     AnomalyOptions, EccentricAnomaly, HyperbolicAnomaly, MeanAnomaly,
 };
-use keplerian::Eccentricity;
+use apside::Eccentricity;
 
 /// Gaussian gravitational constant `k` in AU^{3/2} d^{-1}.
 ///
@@ -53,18 +53,20 @@ fn mu_to_au3_d2(mu: GravitationalParameter) -> f64 {
     const S_PER_DAY: f64 = 86_400.0;
     mu.value() * (S_PER_DAY * S_PER_DAY) / (KM_PER_AU * KM_PER_AU * KM_PER_AU)
 }
-/// Siderust keeps heliocentric orbit wrappers here, while `keplerian` owns the
+/// Siderust keeps heliocentric orbit wrappers here, while `apside` owns the
 /// reusable Kepler-equation solver.
 #[inline]
 fn solve_elliptic_anomaly(mean_anomaly: Radians, eccentricity: f64) -> Radians {
     let options = AnomalyOptions::try_new(100, 1e-15).expect("hardcoded anomaly options are valid");
-    eccentric_from_mean(
-        MeanAnomaly::new(mean_anomaly),
-        Eccentricity::new_unchecked(eccentricity),
-        options,
+    Radians::new(
+        eccentric_from_mean(
+            MeanAnomaly::from_value(mean_anomaly.value()),
+            Eccentricity::new_unchecked(eccentricity),
+            options,
+        )
+        .expect("validated elliptic orbit must solve Kepler's equation")
+        .value(),
     )
-    .expect("validated elliptic orbit must solve Kepler's equation")
-    .radians()
 }
 
 fn solve_hyperbolic_anomaly(mean_anomaly_radians: f64, eccentricity: f64) -> Option<f64> {
@@ -123,7 +125,7 @@ pub(crate) fn elliptic_true_anomaly_and_radius(
     semi_major_axis_au: f64,
 ) -> (f64, f64) {
     let true_anomaly = true_from_eccentric(
-        EccentricAnomaly::new(eccentric_anomaly),
+        EccentricAnomaly::from_value(eccentric_anomaly.value()),
         Eccentricity::new_unchecked(eccentricity),
     )
     .value();

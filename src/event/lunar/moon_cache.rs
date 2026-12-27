@@ -19,7 +19,6 @@ use crate::ephemeris::Ephemeris;
 use crate::qtty::*;
 use crate::time::JulianDate;
 use alloc::vec::Vec;
-use cheby;
 
 // =============================================================================
 // Constants
@@ -78,7 +77,7 @@ impl MoonPositionCache {
         let span = mjd_end.raw() + pad - t0.raw();
         let num_segments = ((span / SEGMENT_DAYS).ceil() as usize).max(1);
 
-        let nodes: [f64; CHEB_NODES] = cheby::nodes();
+        let nodes: [f64; CHEB_NODES] = sinum::nodes();
         let mut cx = Vec::with_capacity(num_segments);
         let mut cy = Vec::with_capacity(num_segments);
         let mut cz = Vec::with_capacity(num_segments);
@@ -106,9 +105,9 @@ impl MoonPositionCache {
                 vz[k] = pos.z().value();
             }
 
-            cx.push(cheby::fit_coeffs(&vx));
-            cy.push(cheby::fit_coeffs(&vy));
-            cz.push(cheby::fit_coeffs(&vz));
+            cx.push(sinum::fit_coeffs(&vx));
+            cy.push(sinum::fit_coeffs(&vy));
+            cz.push(sinum::fit_coeffs(&vz));
         }
 
         Self {
@@ -152,9 +151,9 @@ impl MoonPositionCache {
         let seg_mid =
             crate::time::ModifiedJulianDate::new((seg_start.raw() + SEGMENT_DAYS * 0.5).value());
         let x = (mjd.raw() - seg_mid.raw()) / (SEGMENT_DAYS * 0.5);
-        let px = Kilometers::new(cheby::evaluate(&self.cx[seg_idx], x));
-        let py = Kilometers::new(cheby::evaluate(&self.cy[seg_idx], x));
-        let pz = Kilometers::new(cheby::evaluate(&self.cz[seg_idx], x));
+        let px = Kilometers::new(sinum::evaluate(&self.cx[seg_idx], x));
+        let py = Kilometers::new(sinum::evaluate(&self.cy[seg_idx], x));
+        let pz = Kilometers::new(sinum::evaluate(&self.cz[seg_idx], x));
         (px, py, pz)
     }
 }

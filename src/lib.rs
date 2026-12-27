@@ -41,8 +41,8 @@
 //! | `tempoch` | Time scales (TT/TAI/UTC/UT1/TDB/TCG/TCB), ΔT, EOP, active time-data status |
 //! | `qtty` | Physical units and typed quantity arithmetic |
 //! | `affn` | Typed affine geometry, coordinate and frame types |
-//! | `cheby` | Chebyshev / polynomial interpolation |
-//! | `keplerian` | Keplerian orbital primitives |
+//! | `sinum` | Chebyshev / polynomial interpolation |
+//! | `apside` | Keplerian orbital primitives |
 //! | `principia` | Dynamics and physical force-model primitives |
 //! | `optica` | Photometry and optics primitives |
 //!

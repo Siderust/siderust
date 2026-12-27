@@ -100,7 +100,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | **Starlight & Photometry** | HEALPix stellar surface-brightness maps, S10 diagnostics, passband-aware Gaia XP sampled-spectrum photon-flux integration, and typed passband-integrated stellar source records. |
 | **Observatories**       | TOML-backed built-in and runtime-extensible sites using one typed `Observatory` model.                                                                                       |
 
-Coordinate algebra and reusable conic geometry are provided by [`affn`](https://crates.io/crates/affn); Kepler-equation solving and domain-neutral conic propagation live in [`keplerian`](https://crates.io/crates/keplerian); `siderust` adds astronomy-specific time, frame transforms, ephemeris backends, and body/observer orchestration on top.
+Coordinate algebra and reusable conic geometry are provided by [`affn`](https://crates.io/crates/affn); Kepler-equation solving and domain-neutral conic propagation live in [`apside`](https://crates.io/crates/apside); `siderust` adds astronomy-specific time, frame transforms, ephemeris backends, and body/observer orchestration on top.
 
 ### API Design Pillars
 
@@ -353,7 +353,7 @@ the downstream crate's responsibility.
 │   ├─ stellar/      # Analytical star altitude engine
 │   ├─ vsop87/       # VSOP87 planetary theory
 │   ├─ elp2000/      # ELP2000-82B lunar theory
-│   ├─ conic_equations.rs # Siderust wrappers over keplerian solvers
+│   ├─ conic_equations.rs # Siderust wrappers over apside solvers
 │   └─ pluto         # Meeus/Williams Pluto ephemeris
 ├─ coordinates/   # Cartesian/Spherical types, frames, centers, transforms
 ├─ mission/       # Mission-analysis building blocks

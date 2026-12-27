@@ -24,8 +24,8 @@
 //! ## Technical scope
 //!
 //! This module is the astronomy-facing wrapper over the lower-level
-//! [`keplerian`](https://docs.rs/keplerian) crate. Pure Keplerian math such as
-//! anomaly solving and two-body propagation lives in `keplerian`; `siderust`
+//! [`apside`](https://docs.rs/apside) crate. Pure Keplerian math such as
+//! anomaly solving and two-body propagation lives in `apside`; `siderust`
 //! keeps [`KeplerianOrbit<U>`] here because it binds that math to astronomy
 //! semantics: TT-scale [`JulianDate`] epochs from `tempoch`,
 //! [`EclipticMeanJ2000`] orientation from `affn`, and the heliocentric

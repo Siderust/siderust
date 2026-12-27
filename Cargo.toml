@@ -77,10 +77,10 @@ std = [
     "qtty/std",
     "affn/std",
     "tempoch/std",
-    "keplerian/std",
+    "apside/std",
     "optica/std",
     "principia/std",
-    "cheby/std",
+    "sinum/std",
     "siderust-archive/std",
     "chrono/std",
     "chrono/clock",
@@ -101,7 +101,7 @@ serde = [
     "qtty/serde",
     "affn/serde",
     "tempoch/serde",
-    "keplerian/serde",
+    "apside/serde",
     "optica/serde",
 ]
 photometry = ["qtty/photometry"]
@@ -122,11 +122,11 @@ bench-internals = []
 [dependencies]
 # Alloc is always enabled: siderust is an orchestration crate built around Vec/String.
 affn = { version = "0.12.2", default-features = false, features = ["astro", "alloc"] }
-cheby = { version = "0.4.2", default-features = false, features = ["alloc", "approx", "calculus"] }
-keplerian = { version = "0.5.2", default-features = false, features = ["alloc"] }
+apside = { version = "0.6.0", default-features = false, features = ["alloc"] }
 optica = { version = "0.5", default-features = false, features = ["alloc"] }
 principia = { version = "0.7", default-features = false, features = ["alloc"] }
 qtty = { version = "0.8.7", default-features = false, features = ["alloc", "astro", "density", "frequency", "radiometry", "satellite"] }
+sinum = { version = "0.5.1", default-features = false, features = ["alloc", "approx", "calculus"] }
 tempoch = { version = "0.11.4", default-features = false, features = ["alloc"] }
 siderust-archive = { version = "0.2.4", default-features = false, features = ["jpl", "nutation", "gravity", "atmosphere", "pluto", "time"] }
 
