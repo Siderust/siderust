@@ -203,9 +203,9 @@ pub(crate) fn evaluate_records(
             let cy = &record[2 + ncoeff..2 + 2 * ncoeff];
             let cz = &record[2 + 2 * ncoeff..2 + 3 * ncoeff];
             let km = Position::<Barycentric, EclipticMeanJ2000, Kilometer>::new(
-                Kilometers::new(cheby::evaluate(cx, tau)),
-                Kilometers::new(cheby::evaluate(cy, tau)),
-                Kilometers::new(cheby::evaluate(cz, tau)),
+                Kilometers::new(sinum::evaluate(cx, tau)),
+                Kilometers::new(sinum::evaluate(cy, tau)),
+                Kilometers::new(sinum::evaluate(cz, tau)),
             );
             return Ok(km.to_unit::<AstronomicalUnit>());
         }

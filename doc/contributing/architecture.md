@@ -11,10 +11,16 @@ and datasets.
 | `affn` | Affine geometry, coordinate and frame types, geometric operators, and conic geometry. |
 | `tempoch` | Time instants, scales, formats, intervals, and the interpretation of active time data. |
 | `siderust-archive` | Scientific datasets, manifests, provenance, coefficient accessors, and optional acquisition. |
-| `keplerian` | Two-body propagation, Kepler equation and anomaly solvers, and Lambert transfers. |
-| `cheby` | Reusable Chebyshev approximation, evaluation, and calculus. |
+| `apside` | Two-body propagation, Kepler equation and anomaly solvers, and Lambert transfers. |
+| `sinum` | Reusable Chebyshev approximation, evaluation, and calculus. |
 | `principia` | Numerical dynamics, force-model primitives, integrators, and covariance machinery. |
 | `optica` | Typed optics, spectra, and radiative-transfer primitives. |
+
+For Lambert transfers, use the geometry and quantity types re-exported by
+`apside::affn` and `apside::qtty`. Apside 0.6 uses newer versions of both
+crates than Siderust. The conic solver exchanges angles in radians at this
+boundary. Callers that explicitly type the result of `TlePropagator::eccentricity()`
+should use `apside::Eccentricity` with `apside = "0.6"`.
 
 ## Composition
 

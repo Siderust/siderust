@@ -183,7 +183,7 @@ impl ChebSegment {
         let mut out = [0.0_f64; 6];
         for i in 0..3 {
             let coeffs = &self.records[off + i * n..off + (i + 1) * n];
-            let (p, dp) = cheby::core::evaluate_both(coeffs, tau);
+            let (p, dp) = sinum::evaluate_both(coeffs, tau);
             out[i] = p;
             out[i + 3] = dp / radius;
         }
@@ -200,7 +200,7 @@ impl ChebSegment {
         let mut out = [0.0_f64; 6];
         for (i, slot) in out.iter_mut().enumerate() {
             let coeffs = &self.records[off + i * n..off + (i + 1) * n];
-            *slot = cheby::core::evaluate(coeffs, tau);
+            *slot = sinum::evaluate(coeffs, tau);
         }
         Ok(out)
     }

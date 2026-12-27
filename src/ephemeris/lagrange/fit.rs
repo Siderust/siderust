@@ -220,7 +220,7 @@ fn fit_with_order<const N: usize>(
         let end = (start + block_s).min(to_s);
         let mid = 0.5 * (start + end);
         let radius = 0.5 * (end - start);
-        let nodes = cheby::nodes::<N>();
+        let nodes = sinum::nodes::<N>();
         let mut xs = [0.0_f64; N];
         let mut ys = [0.0_f64; N];
         let mut zs = [0.0_f64; N];
@@ -241,9 +241,9 @@ fn fit_with_order<const N: usize>(
             ys[idx] = solution.position.y().value();
             zs[idx] = solution.position.z().value();
         }
-        let cx = cheby::fit_coeffs(&xs);
-        let cy = cheby::fit_coeffs(&ys);
-        let cz = cheby::fit_coeffs(&zs);
+        let cx = sinum::fit_coeffs(&xs);
+        let cy = sinum::fit_coeffs(&ys);
+        let cz = sinum::fit_coeffs(&zs);
         records.push(mid);
         records.push(radius);
         records.extend_from_slice(&cx);

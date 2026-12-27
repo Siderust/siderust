@@ -20,8 +20,19 @@ version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca574a299aa8854ec5acb8fe34825b198404b5ffb769081b35eeb290b425760d"
 dependencies = [
- "affn-derive",
- "qtty",
+ "affn-derive 0.12.2",
+ "qtty 0.8.7",
+ "serde",
+]
+
+[[package]]
+name = "affn"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0834d0f1486e0dc118fe0703b772f472d6ab57d99749c6b7dbbca39f1497a21"
+dependencies = [
+ "affn-derive 0.13.0",
+ "qtty 0.10.1",
  "serde",
 ]
 
@@ -30,6 +41,17 @@ name = "affn-derive"
 version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "031b699b3d84b70cd10a9a1ca98f3a5823f3706b34aab7a2cd23b1a95c68e499"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "affn-derive"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59d3f651488657c7d159639cef349c9a2261765c7d430dceed6fe6ffe4791fe3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -146,6 +168,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "apside"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d1f69bb83fb5cfc9d94f191e2912fd0fefb44b6b22142b705edda2dc046a24d"
+dependencies = [
+ "affn 0.13.0",
+ "qtty 0.10.1",
+ "serde",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -283,15 +317,6 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
-
-[[package]]
-name = "cheby"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc914ad662ae2aaf46501983306e3f11cbde64bd44ec8507200b0dc9b4469807"
-dependencies = [
- "qtty",
-]
 
 [[package]]
 name = "chrono"
@@ -1005,18 +1030,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keplerian"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ccbdac4d7719927aa85fc053bb997eecfe2f65d8466b7b9346b1a622360f2a8"
-dependencies = [
- "affn",
- "qtty",
- "serde",
- "thiserror 2.0.24",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1156,6 +1169,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-integer",
+ "num-traits",
+ "serde",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1199,8 +1223,8 @@ version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2cbe980af7d937a838a9923d492557048e716e9fe62498b34df90b8d2807183"
 dependencies = [
- "affn",
- "qtty",
+ "affn 0.12.2",
+ "qtty 0.8.7",
  "serde",
  "thiserror 2.0.24",
 ]
@@ -1291,8 +1315,8 @@ version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60b1762de96df66e395bb2d04906c2bb1d33fe82cbec74296072cca0b6ca23b0"
 dependencies = [
- "affn",
- "qtty",
+ "affn 0.12.2",
+ "qtty 0.8.7",
  "tempoch",
  "thiserror 2.0.24",
 ]
@@ -1368,8 +1392,18 @@ version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "45ac4a1b8993bc884d565f799a3891fcb18f70cf15859ce668861cc387b8aaf1"
 dependencies = [
- "qtty-core",
- "qtty-derive",
+ "qtty-core 0.8.7",
+ "qtty-derive 0.8.7",
+]
+
+[[package]]
+name = "qtty"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a0de86cc1d5d045aee8c8c820fdb89a749a391450db22acf8c0a504e466d06b"
+dependencies = [
+ "qtty-core 0.10.1",
+ "qtty-derive 0.10.1",
 ]
 
 [[package]]
@@ -1379,7 +1413,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce625943da1aaba4556262cf7ea9f16d2d37d7d1eab033d70ff2a7a552cdf3e0"
 dependencies = [
  "libm",
- "qtty-derive",
+ "qtty-derive 0.8.7",
+ "serde",
+ "typenum",
+]
+
+[[package]]
+name = "qtty-core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a9605d111ca8f6a0102bb7da4e099eb3d90403b27eba83888cecbf6fbfaa3a0"
+dependencies = [
+ "libm",
+ "num-rational",
+ "qtty-derive 0.10.1",
  "serde",
  "typenum",
 ]
@@ -1396,13 +1443,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "qtty-derive"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d5db620080d296fe07f96752d3b66c322fe5cde4837ad3d4dc669da74a968f49"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "qtty-ffi"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3cbf0351dc2f0812d77c790d61b2bdbc64b17d6a88096f1c73955cfaf32b709b"
 dependencies = [
  "cbindgen",
- "qtty",
+ "qtty 0.8.7",
  "quote",
  "serde",
  "syn 2.0.119",
@@ -1703,26 +1761,26 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "siderust"
 version = "0.19.0"
 dependencies = [
- "affn",
+ "affn 0.12.2",
  "approx",
- "cheby",
+ "apside",
  "chrono",
  "criterion",
  "faer",
  "hashbrown",
  "hex",
- "keplerian",
  "optica",
  "parquet",
  "paste",
  "principia",
- "qtty",
+ "qtty 0.8.7",
  "quick-xml",
  "rstest",
  "serde",
  "serde_json",
  "sha2",
  "siderust-archive",
+ "sinum",
  "spin",
  "tempoch",
  "thiserror 2.0.24",
@@ -1739,7 +1797,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "libm",
- "qtty",
+ "qtty 0.8.7",
  "regex",
  "serde",
  "sha2",
@@ -1752,12 +1810,12 @@ dependencies = [
 name = "siderust-ffi"
 version = "0.19.0"
 dependencies = [
- "affn",
+ "affn 0.12.2",
+ "apside",
  "cbindgen",
  "chrono",
- "keplerian",
  "principia",
- "qtty",
+ "qtty 0.8.7",
  "serde_json",
  "siderust",
  "siderust-archive",
@@ -1784,6 +1842,15 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "sinum"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eecfb3d4432c2ba0ca3a48b8ace88c41d45ceb7ab46500c63d64933b2850601d"
+dependencies = [
+ "qtty 0.10.1",
+]
 
 [[package]]
 name = "sirocco"
@@ -1894,7 +1961,7 @@ version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "74f2bb73583164ba52023823b4575bdc3bdc81a3b7a646fa531eb096b1ca2ee1"
 dependencies = [
- "affn",
+ "affn 0.12.2",
  "chrono",
  "serde",
  "siderust-archive",
@@ -1908,7 +1975,7 @@ checksum = "8e08af89dfc9481f5b299bcfda78ce9e83e27b68f4de7fd75bf2cb8b6787cf2b"
 dependencies = [
  "cbindgen",
  "chrono",
- "qtty",
+ "qtty 0.8.7",
  "qtty-ffi",
  "tempoch",
  "tempoch-core",
