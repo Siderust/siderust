@@ -22,13 +22,23 @@ pub struct TerrainMask {
 impl TerrainMask {
     /// Build a terrain mask from `(azimuth, elevation)` samples. Empty
     /// inputs produce a flat zero mask.
-    pub fn new(mut samples: Vec<(Radians, Radians)>) -> Self {
-        samples.sort_by(|a, b| a.0.value().partial_cmp(&b.0.value()).unwrap());
-        let s = samples
+    pub fn new(samples: Vec<(Radians, Radians)>) -> Self {
+        let mut s: Vec<_> = samples
             .into_iter()
             .map(|(a, e)| (a.value().rem_euclid(core::f64::consts::TAU), e.value()))
             .collect();
+        // Sort after wrapping so negative bearings follow the same order as queries.
+        s.sort_by(|a, b| a.0.total_cmp(&b.0));
         Self { samples: s }
+    }
+
+    #[cfg(feature = "gnss")]
+    pub(super) fn valid_profile(&self) -> bool {
+        use core::f64::consts::FRAC_PI_2;
+        self.samples
+            .iter()
+            .all(|&(az, el)| az.is_finite() && (-FRAC_PI_2..=FRAC_PI_2).contains(&el))
+            && self.samples.windows(2).all(|pair| pair[0].0 < pair[1].0)
     }
 
     /// Elevation of the mask at the supplied azimuth.
@@ -77,6 +87,20 @@ mod tests {
     use super::*;
     use approx::assert_abs_diff_eq;
     use core::f64::consts::PI;
+
+    #[test]
+    fn negative_bearings_wrap_before_interpolation() {
+        let mask = TerrainMask::new(vec![
+            (Radians::new(-PI / 2.), Radians::new(0.4)),
+            (Radians::new(0.), Radians::new(0.)),
+            (Radians::new(PI / 2.), Radians::new(0.2)),
+        ]);
+        assert_abs_diff_eq!(
+            mask.elevation_at(Radians::new(-PI / 4.)).value(),
+            0.2,
+            epsilon = 1e-14
+        );
+    }
 
     #[test]
     fn terrain_mask_interpolates_linearly() {

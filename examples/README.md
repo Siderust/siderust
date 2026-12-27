@@ -116,6 +116,13 @@ astrometry with a historical catalog and reports ambiguous candidates. See the
 passes (AOS/LOS, maximum elevation) with the fallible altitude-event API. See the
 [satellite visibility guide](../doc/guides/satellite-visibility.md).
 
+## GNSS geometry
+
+`cargo run --locked --features gnss --example 28_gnss_geometry` prints
+satellite bearings, elevation mask decisions and five DOP factors for a fixed
+receiver at three TT epochs. The synthetic ECEF snapshots illustrate how a
+rising satellite changes geometry. No navigation files or network are needed.
+
 ## Solar System And Time
 
 - `08_solar_system`: solar-system body positions and comparisons.

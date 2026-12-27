@@ -56,6 +56,8 @@ pub mod az_el_range;
 pub mod eclipse;
 pub mod footprint;
 pub mod fov;
+#[cfg(feature = "gnss")]
+pub mod gnss;
 pub mod local_frame;
 pub mod occultation;
 pub mod orbit_relative;
