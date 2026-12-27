@@ -72,6 +72,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | `atmosphere`   |         | Atmospheric tables and radiative transfer helpers |
 | `photometry`   |         | Photometric passbands and throughput unit (Johnson–Cousins UBVRI) |
 | `spice`        |         | High-level SPICE kernel context (`SpiceContext`, `KernelSet`); implies `std` |
+| `gnss`         |         | Ground receiver visibility and unweighted dilution of precision (DOP). Enables `std` and `faer`. |
 | `pod`          |         | Precise Orbit Determination toolkit (WLS, EKF, force models, I/O); implies `std` |
 | `pod-parquet`  |         | Parquet residuals writer (implies `pod`) |
 | `pod-doris`    |         | DORIS RINEX observation parser (implies `pod`) |

@@ -16,6 +16,7 @@ features below change the available models, platform requirements, or data.
 | `runtime-data` | Dataset download/cache helpers. Implies `std`. |
 | `spice` | High-level kernel context and lunar observer. Implies `std`. |
 | `atmosphere`, `photometry` | Atmospheric optics and photometric interfaces. |
+| `gnss` | `mission::geometry::gnss` computes visibility and DOP from caller-supplied ECEF positions. Requires `std` and `faer`, independently of `pod`. No navigation files are needed. |
 | `pod`, `pod-parquet`, `pod-doris` | Precise orbit determination, optional Parquet output, and optional DORIS input. `pod` implies `std` and `serde`. |
 
 Select at least one ephemeris feature when disabling defaults. Cargo

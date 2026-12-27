@@ -294,7 +294,7 @@ fn azimuth_from_enu(east: f64, north: f64, up: f64) -> f64 {
 
 /// Scale-free Alt/Az from affn Horizontal Cartesian `(N, E, Up)`.
 #[inline]
-pub(super) fn angles_from_horizontal_cartesian(
+pub(crate) fn angles_from_horizontal_cartesian(
     north: f64,
     east: f64,
     up: f64,

@@ -109,6 +109,8 @@ photometry = ["qtty/photometry"]
 spice = ["std"]
 atmosphere = []
 doris = []
+## Ground receiver visibility and unweighted GNSS dilution of precision.
+gnss = ["std", "dep:faer"]
 ## Precise Orbit Determination (POD) toolkit. Folded from the former `siderust-pod` crate.
 ## Requires `std` (faer linalg, filesystem product writers).
 pod = ["std", "serde", "dep:faer", "dep:hex", "dep:sha2"]
@@ -251,3 +253,7 @@ required-features = ["spice"]
 [[example]]
 name = "25_embedded_compact"
 required-features = ["embedded-compact"]
+
+[[example]]
+name = "28_gnss_geometry"
+required-features = ["gnss"]
