@@ -121,14 +121,14 @@ bench-internals = []
 
 [dependencies]
 # Alloc is always enabled: siderust is an orchestration crate built around Vec/String.
-affn = { version = "0.12.1", default-features = false, features = ["astro", "alloc"] }
+affn = { version = "0.12.2", default-features = false, features = ["astro", "alloc"] }
 cheby = { version = "0.4.2", default-features = false, features = ["alloc", "approx", "calculus"] }
-keplerian = { version = "0.5.1", default-features = false, features = ["alloc"] }
+keplerian = { version = "0.5.2", default-features = false, features = ["alloc"] }
 optica = { version = "0.5", default-features = false, features = ["alloc"] }
 principia = { version = "0.7", default-features = false, features = ["alloc"] }
-qtty = { version = "0.8", default-features = false, features = ["alloc", "astro", "density", "frequency", "radiometry", "satellite"] }
-tempoch = { version = "0.11.3", default-features = false, features = ["alloc"] }
-siderust-archive = { version = "0.2.0", default-features = false, features = ["jpl", "nutation", "gravity", "atmosphere", "pluto", "time"] }
+qtty = { version = "0.8.7", default-features = false, features = ["alloc", "astro", "density", "frequency", "radiometry", "satellite"] }
+tempoch = { version = "0.11.4", default-features = false, features = ["alloc"] }
+siderust-archive = { version = "0.2.4", default-features = false, features = ["jpl", "nutation", "gravity", "atmosphere", "pluto", "time"] }
 
 thiserror = { version = "2", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
@@ -138,7 +138,7 @@ serde = { version = "1.0", default-features = false, features = ["derive", "allo
 serde_json = { version = "1.0", default-features = false, features = ["alloc"], optional = true }
 toml = { version = "1.2", default-features = false, features = ["parse", "serde", "display"], optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
-wide = { version = "1.7", default-features = false, optional = true }
+wide = { version = "1.8", default-features = false, optional = true }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more"] }
 spin = { version = "0.12", default-features = false, features = ["once"] }
 
