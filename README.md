@@ -357,7 +357,7 @@ the downstream crate's responsibility.
 │   └─ pluto         # Meeus/Williams Pluto ephemeris
 ├─ coordinates/   # Cartesian/Spherical types, frames, centers, transforms
 ├─ mission/       # Mission-analysis building blocks
-│   ├─ geometry/     # AzElRange, Fov, TerrainMask, eclipse, orbit-relative geometry
+│   ├─ geometry/     # AzElRange, Fov, PointedCone, TerrainMask, eclipse, orbit-relative geometry
 │   ├─ context.rs    # MissionContext — runtime aggregation of instruments and sites
 │   └─ site.rs       # Location — ground-station / observing-site metadata
 ├─ catalogs/      # Star catalogs and TOML-backed observatory catalog
