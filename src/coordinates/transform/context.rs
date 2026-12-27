@@ -162,6 +162,14 @@ impl<Eph, Eop: Default> AstroContext<Eph, Eop> {
 }
 
 impl<Eph, Eop> AstroContext<Eph, Eop> {
+    /// Use a supplied provider without requiring it to implement Default.
+    pub(super) fn from_eop(eop: Eop) -> Self {
+        Self {
+            _ephemeris: PhantomData,
+            eop,
+        }
+    }
+
     /// Binds a compile-time nutation model to this context.
     ///
     /// This returns a lightweight wrapper carrying only a reference to the
