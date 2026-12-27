@@ -9,6 +9,7 @@ specify another directory.
 | [CSPICE references](cspice/README.md) | Reproduce or verify independent lunar and surface references | siderust-py checkout and local NAIF kernels |
 | [Compact and SGP4 references](validation/README.md) | Reproduce independent DE440s/ERFA and Vallado vectors | siderust-py checkout and pinned reference libraries |
 | [Satellite visibility](validation/README.md#satellite-visibility) | Reproduce Skyfield/sgp4 AOS/LOS fixtures | siderust-py checkout and pinned Skyfield/sgp4 |
+| [Compact target features](check-compact-features.sh) | Check the [portable dependency graph](../doc/reference/portability.md) for a target triple | Bash, Cargo, awk |
 | [ESP32 harness](compact-esp32) | Build the compact workload for hardware measurements | Espressif Xtensa toolchain |
 | [Markdown link checker](release/src/bin/check-doc-links.rs) | Check relative links and heading fragments in the manuals and reports | Cargo |
 

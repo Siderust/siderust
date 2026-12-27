@@ -1,0 +1,175 @@
+# Portable capability matrix
+
+**Revision 1 · Siderust 0.19.0 · source baseline `238034e`**.
+The [workspace lockfile](../../Cargo.lock) fixes the dependency versions for
+this snapshot. Use the matrix shipped with the revision you build. The
+[feature reference](features-and-data.md) describes the scientific models,
+data sources and defaults.
+
+## Choose a profile
+
+| Profile | Consumer contract | Siderust entry point |
+| --- | --- | --- |
+| `std` | Host services and heap available | Keep defaults for full analytical series, full nutation and serialization. |
+| `alloc` | `#![no_std]` with allocation support, caller-supplied time and offline data | Disable defaults and select one of the analytical backends below. Provide an allocator for heap operations. |
+| `core` | `#![no_std]` with no global allocator | Use individually verified foundation kernels. The complete Siderust crate requires `alloc` even for paths that allocate nothing. |
+
+For a compact dependency in a Rust 2021 application use
+
+```toml
+[dependencies]
+siderust = { version = "0.19", default-features = false, features = ["embedded-compact"] }
+```
+
+For the full series replace the feature list with
+`["full-ephemeris", "full-nutation"]`. Disabling defaults without an
+ephemeris is a compile error. Adding `embedded-compact` to an ordinary default
+build keeps the full backend as the default and enables both sets of tables.
+Use the [compact guide](../guides/embedded.md) for checked TT queries, the
+TDB coverage interval and the approximations in the offline example.
+Without `full-nutation` the default nutation model is IAU 2000B.
+
+## Minimum profiles by capability
+
+The minimum below applies **through Siderust**. It describes the build
+boundary. A library check alone cannot show whether a particular call runs
+on a device, fits memory or achieves the required accuracy.
+
+| Module or workload | Minimum | Conditions and exclusions |
+| --- | --- | --- |
+| `qtty`, `coordinates`, `astro`, `time` | alloc | Typed quantities, transforms, Earth rotation and time conversions. Supply epochs and suitable time and EOP data. Check table coverage. A clock or file loader requires std. |
+| `ephemeris`, `bodies`, `targets` | alloc | Compact or full analytical series. Use the checked backend within its domain. Runtime file access and downloads require std. |
+| `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. No orbit firmware execution is claimed here. |
+| `mission`, `event`, `healpix` | alloc | Geometry, searches and sky indexing. Budget for collections. The optional `gnss` solver requires std. |
+| `starlight`, `catalogs`, `checksum`, `formats` | alloc | In-memory data and TLE, SCK and SPK bytes. Filesystem access, CCSDS, IERS, IGS, ILRS, RINEX and VLBI modules require std. |
+| `atmosphere`, `photometry`, Lagrange centers | alloc candidates | Opt in with `atmosphere`, `photometry` or `lagrange-centers` respectively. The last enables serde. Only the atmosphere combination listed below was checked here. |
+| `runtime-data`, `spice`, `gnss`, `pod` and its extensions | std | Download/cache, kernel context, GNSS linear algebra and orbit determination enable std. `pod-doris` enables `doris` and `pod`. |
+| `siderust-ffi`, host tools and benchmarks | std | Keep separate from firmware. `bench-internals` has no stable consumer contract. |
+
+## Dependency profiles
+
+The compact target graph below records the versions and selected capabilities
+in the aggregate build. The last column describes a separate Cortex-M
+check with **all defaults disabled** on a single direct dependency.
+A bare library check with no named std or alloc features is a core candidate
+only. A core claim requires a linked workload without a global allocator.
+
+| Dependency | Role and aggregate selection | Isolated check |
+| --- | --- | --- |
+| qtty 0.8.7 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, core candidate |
+| affn 0.12.2 | Frames and affine geometry with alloc and astro | Passed, core candidate |
+| tempoch 0.11.4 | Time scales and offline tables with alloc | Rejected by tempoch-core, explicitly requires alloc |
+| sinum 0.5.1 | Numerical kernels with alloc, approx and calculus | Passed, core candidate |
+| principia 0.7.1 | Dynamics and force models with alloc | Passed with transitive alloc via affn, qtty and tempoch |
+| apside 0.6.0 | Orbital representations and solvers with alloc | Passed, core candidate |
+| optica 0.5.0 | Optical models with alloc | Passed, core candidate |
+| siderust-archive 0.2.4 | Bundled datasets listed below | Passed with transitive alloc via chrono, qtty and serde |
+
+To repeat an isolated check, start in the checkout after running `cargo +1.99.0 fetch --locked`
+and installing the Cortex-M target as shown below. Substitute the exact package and version from the table.
+The first command that resolves dependencies prunes a copy of the root lock.
+The empty library tests dependency compilation only.
+
+```bash
+probe=$(mktemp -d)
+mkdir "$probe/src"
+echo '#![no_std]' > "$probe/src/lib.rs"
+cp Cargo.lock "$probe/"
+cat > "$probe/Cargo.toml" <<'TOML'
+[package]
+name = "probe"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+qtty = { version = "=0.8.7", default-features = false }
+TOML
+args=(--manifest-path "$probe/Cargo.toml" --target thumbv7em-none-eabihf --offline)
+cargo +1.99.0 tree "${args[@]}" -e normal,no-proc-macro --format '{p} {f}'
+cargo +1.99.0 check "${args[@]}" --locked
+```
+
+Apside also brings affn 0.13.0 and qtty 0.10.1. Inspect both versions
+when diagnosing unification. The current lock uses apside for the role
+previously tracked under keplerian and sinum for numerical work including
+the former cheby dependency. The compact Archive graph includes
+`atmosphere,bundled-time,elp-compact,gravity,jpl,nutation,pluto,time,vsop-compact`.
+Enabled data families do not measure bytes retained by the linker.
+
+## Build evidence and reproduction
+
+Local checks use Rust and Cargo **1.99.0** on Linux x86-64. This is a
+reproduction pin, independent of the project's minimum compiler policy.
+[CI](../../.github/workflows/github-ci.yml) also follows stable Rust.
+
+| Target | Feature selection | Evidence at this revision |
+| --- | --- | --- |
+| `x86_64-unknown-linux-gnu` | Defaults | Library checked. |
+| Linux host | Compact only | Three compact tests passed and example 25 ran. The executable uses host std. |
+| `thumbv7em-none-eabihf` (Cortex-M) | Compact only, full pair, full pair plus serde and atmosphere | All three library checks passed. CI additionally checks the full pair with each option separately. |
+| `riscv32imac-unknown-none-elf` | Compact only | Library checked locally. Experimental outside the PR matrix. |
+| `riscv32imc-unknown-none-elf` (ESP32-C3 class) | Compact only | Unsupported with this lockfile. The graph passes, but `spin 0.12.3` fails with E0599 at `AtomicU8::compare_exchange`. |
+| `xtensa-esp32-none-elf` | [Compact ESP32 harness](../../scripts/compact-esp32) | Experimental. Needs Espressif Rust with build-std for core and alloc. No verified toolchain or run in this snapshot. Its null global allocator still supplies an allocator. |
+
+Here “full pair” means `full-ephemeris,full-nutation`. Every explicit
+selection in this table disables defaults. Bare-metal checks stop before
+linking. Other combinations are unverified unless covered by a separate
+contract.
+
+Run from the checkout root. Use the same feature selection for inspection
+and compilation.
+
+```bash
+export RUSTUP_TOOLCHAIN=1.99.0
+rustup toolchain install 1.99.0 --profile minimal
+rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf riscv32imc-unknown-none-elf
+cargo check --locked -p siderust --lib
+for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
+  bash scripts/check-compact-features.sh "$target"
+  cargo check --locked -p siderust --lib --target "$target" --no-default-features --features embedded-compact
+done
+for features in full-ephemeris,full-nutation full-ephemeris,full-nutation,serde,atmosphere; do
+  cargo check --locked -p siderust --lib --target thumbv7em-none-eabihf --no-default-features --features "$features"
+done
+cargo test --locked -p siderust --test compact_ephemeris --no-default-features --features embedded-compact
+cargo run --locked -p siderust --example 25_embedded_compact --no-default-features --features embedded-compact
+```
+
+To reproduce the ESP32-C3 limitation separately, run
+`cargo check --locked -p siderust --lib --target riscv32imc-unknown-none-elf --no-default-features --features embedded-compact`.
+
+The [compact guard](../../scripts/check-compact-features.sh) checks normal
+target edges, requires both compact series and rejects `std`, Archive fetch
+and full series. Inspect renamed features and custom platform code separately.
+For a downstream app, repeat the graph check in its own workspace using
+`cargo tree --locked --target TARGET -e normal,no-proc-macro --format '{p} {f}'`
+with the actual consumer features. Use `-i PACKAGE@VERSION` to find the
+requesting paths. Test combined dependencies as well as each isolated profile.
+
+## Maintaining the matrix
+
+- Update affected rows, example commands, evidence revision and CI in the
+  same PR as any change to a module, feature, dependency or data family.
+  Increment the matrix revision when the contract changes. Preserve defaults
+  unless a reviewed migration documents the change. Revision 1 changes no defaults.
+- On portable dependency edges set `default-features = false` and select
+  only required capabilities. Forward `alloc` explicitly where optional.
+  Let `std` include heap support and forward `dependency/std` or
+  `dependency?/std` for an already selected optional dependency. A crate such
+  as Siderust with unconditional alloc need not expose an empty feature.
+- Isolate filesystem, network, OS clocks, threading, bindings and tooling
+  behind host features or separate packages. Build scripts and procedural
+  macros may use host std. Use resolver 2 or later and verify that generated
+  code and normal target dependencies remain portable. Reject incompatible
+  combinations explicitly. Cargo adds requests for the same package version.
+- New coverage, DSST, attitude and maneuver work must declare a minimum
+  profile, input data, model validity, memory needs and failure behavior.
+  Share typed kernels across profiles. Prefer fixed capacity or caller buffers
+  for core and report exhaustion. Require explicit selection and independent
+  validation for approximations or smaller datasets.
+- For release evidence record the candidate revision and lockfile, toolchain,
+  target, features, workload, model and dataset versions, commands, results
+  and known gaps. Separate compile, link, emulator and hardware evidence.
+  Link real consumers with the shared DevOps checks when available. Run
+  numerical comparisons and measure image size, RAM, stack, heap and timing
+  against stated budgets before promoting a device profile. Keep expensive
+  hardware measurements in dedicated qualification runs.

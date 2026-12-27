@@ -19,7 +19,8 @@ features below change the available models, platform requirements, or data.
 | `gnss` | `mission::geometry::gnss` computes visibility and DOP from caller-supplied ECEF positions. Requires `std` and `faer`, independently of `pod`. No navigation files are needed. |
 | `pod`, `pod-parquet`, `pod-doris` | Precise orbit determination, optional Parquet output, and optional DORIS input. `pod` implies `std` and `serde`. |
 
-Select at least one ephemeris feature when disabling defaults. Cargo
+Select at least one ephemeris feature when disabling defaults. See the
+[portability matrix](portability.md) for tested combinations and target limits. Cargo
 unifies features requested for the same dependency, so inspect
 `cargo tree -e features -i siderust` if the final application enables more
 than intended. See [the compact guide](../guides/embedded.md) for
