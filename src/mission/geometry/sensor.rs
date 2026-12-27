@@ -11,7 +11,8 @@
 //!
 //! Containment tests only angular separation. An accepted ray can miss Earth,
 //! or a target can be occulted. No surface intersection, terrain, refraction,
-//! light time or propagation is implicit.
+//! light time or propagation is implicit. Use [`PointedCone::spherical_footprint`]
+//! for a radial projection onto an explicit geocentric sphere.
 //!
 //! # From a trajectory to Earth-fixed nadir
 //!
@@ -27,7 +28,7 @@
 //! use siderust::event::altitude::GeocentricTrajectory;
 //! use siderust::formats::tle::parse_3le;
 //! use siderust::mission::geometry::CircularFov;
-//! use siderust::qtty::Radians;
+//! use siderust::qtty::{Kilometers, Radians};
 //! use siderust::time::{JulianDate, TT, JD};
 //!
 //! let tle = parse_3le(
@@ -44,6 +45,10 @@
 //! let outward = position.direction().unwrap();
 //! assert!(cone.contains(outward.negate()).unwrap());
 //! assert!(!cone.contains(outward).unwrap());
+//! // Use that same Earth-fixed sample and an illustrative spherical Earth.
+//! let footprint = cone.spherical_footprint(&position, Kilometers::new(6371.0)).unwrap();
+//! assert!(footprint.surface_radius().value() > 0.0);
+//! assert!(!footprint.horizon_clipped());
 //! ```
 
 use super::Fov;
@@ -162,6 +167,11 @@ pub struct PointedCone<F: ReferenceFrame> {
 }
 
 impl<F: ReferenceFrame> PointedCone<F> {
+    /// Circular aperture about the boresight.
+    pub fn aperture(&self) -> CircularFov {
+        self.fov
+    }
+
     /// Instrument +Z expressed in frame `F`.
     pub fn boresight(&self) -> Direction<F> {
         self.axis
@@ -182,13 +192,16 @@ impl<F: ReferenceFrame> PointedCone<F> {
     /// ```
     pub fn contains(&self, ray: Direction<F>) -> Result<bool, SensorError> {
         check_direction(&ray)?;
+        Ok(Fov::from(self.fov).contains_boresight(self.separation(ray)))
+    }
+
+    pub(super) fn separation(&self, ray: Direction<F>) -> Radians {
         // atan2 retains small separations even when the dot product rounds to 1.
         let a = XYZ::from_array(self.axis.as_array());
         let b = XYZ::from_array(ray.as_array());
         let cross = a.cross(&b);
         let sine = cross.x().hypot(cross.y()).hypot(cross.z());
-        let separation = Radians::new(sine.atan2(self.axis.dot(&ray)));
-        Ok(Fov::from(self.fov).contains_boresight(separation))
+        Radians::new(sine.atan2(self.axis.dot(&ray)))
     }
 }
 

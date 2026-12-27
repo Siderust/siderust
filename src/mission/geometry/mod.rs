@@ -36,6 +36,7 @@
 //!   metadata.
 //! - [`CircularFov`] / [`PointedCone`] — validated sensor aperture, radial
 //!   nadir and explicit boresight containment. See the [trajectory example](sensor).
+//! - [`SphericalFootprint`] — radial sensor coverage bounded by the horizon.
 //! - [`TerrainMask`] — piece-wise linear terrain-mask elevation profile.
 //! - [`LocalFrame`] — local east-north-up reference frame at an
 //!   observer site.
@@ -53,6 +54,7 @@
 
 pub mod az_el_range;
 pub mod eclipse;
+pub mod footprint;
 pub mod fov;
 pub mod local_frame;
 pub mod occultation;
@@ -66,6 +68,7 @@ pub mod terrain_mask;
 
 pub use az_el_range::{azimuth_elevation_range, AzElRange, LineOfSightStatus, MetersPerSecond};
 pub use eclipse::{eclipse_state, solar_eclipsing, EclipseState};
+pub use footprint::{FootprintError, SphericalFootprint};
 pub use fov::{Fov, Instrument};
 pub use local_frame::LocalFrame;
 pub use occultation::{line_of_sight_obstructed, occultation_fraction};
