@@ -9,6 +9,8 @@ use alloc::string::String;
 use qtty::angular::Radians;
 
 /// Field-of-view geometry attached to an instrument.
+/// For validated pointing and frame-checked containment, convert a conical
+/// value with [`super::CircularFov::try_from`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fov {
     /// Right circular cone, parameterised by half-angle from the
