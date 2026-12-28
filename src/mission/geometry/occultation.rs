@@ -74,8 +74,12 @@ where
     let app_o = (or_ / no).atan(); // angular radius of occulter
     let cos_sep = d_t.dot(&d_o).value() / (nt * no);
     let sep = cos_sep.clamp(-1.0, 1.0).acos();
-    // Apparent target area
-    let area_t = PI * app_t * app_t;
+    disk_overlap(app_t, app_o, sep)
+}
+
+// Shared planar lens geometry. The caller supplies the angular radii
+// appropriate to its limb model, all angles in radians.
+pub(crate) fn disk_overlap(app_t: f64, app_o: f64, sep: f64) -> f64 {
     if sep >= app_t + app_o {
         return 0.0;
     }
@@ -85,28 +89,35 @@ where
     }
     if sep + app_o <= app_t {
         // Occulter fully within target — partial transit; area is occulter disk.
-        return (app_o * app_o) / (app_t * app_t);
+        return (app_o / app_t).powi(2);
     }
-    // General partial overlap (lens area).
-    let r = app_t;
-    let r2 = app_o;
-    let d = sep;
-    let part1 = r
-        * r
-        * ((d * d + r * r - r2 * r2) / (2.0 * d * r))
-            .clamp(-1.0, 1.0)
-            .acos();
-    let part2 = r2
-        * r2
-        * ((d * d + r2 * r2 - r * r) / (2.0 * d * r2))
-            .clamp(-1.0, 1.0)
-            .acos();
-    let part3 = 0.5
-        * ((-d + r + r2) * (d + r - r2) * (d - r + r2) * (d + r + r2))
-            .max(0.0)
-            .sqrt();
-    let overlap = part1 + part2 - part3;
-    (overlap / area_t).clamp(0.0, 1.0)
+    // Sum two circular segments. Near external contact the usual
+    // acos-based sector areas almost cancel the triangle area. Compute
+    // both half-angles with the same Heron numerator (4 × triangle area).
+    let scale = app_t.max(app_o);
+    let r = app_t / scale;
+    let s = app_o / scale;
+    let d = sep / scale;
+    let sum = r + s;
+    let diff = (app_t - app_o) / scale;
+    let four_area = (((app_t + app_o - sep) / scale) * (d + diff) * (d - diff) * (sum + d))
+        .max(0.)
+        .sqrt();
+    let alpha = four_area.atan2(d * d + diff * sum);
+    let beta = four_area.atan2(d * d - diff * sum);
+    let area = r * r * segment(alpha) + s * s * segment(beta);
+    (area / (PI * r * r)).clamp(0., 1.)
+}
+
+// Unit-radius segment with central angle 2θ. Below 0.01 rad the first
+// omitted Taylor term (order θ⁹) is less than 2e-15 relative.
+fn segment(theta: f64) -> f64 {
+    if theta < 0.01 {
+        let x = theta * theta;
+        theta * x * (2. / 3. + x * (-2. / 15. + x * 4. / 315.))
+    } else {
+        theta - theta.sin() * theta.cos()
+    }
 }
 
 #[cfg(test)]

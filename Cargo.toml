@@ -270,3 +270,7 @@ required-features = ["std"]
 [[example]]
 name = "31_gps_broadcast"
 required-features = ["std"]
+
+[[example]]
+name = "32_mercury_transit"
+required-features = ["full-ephemeris"]

@@ -40,7 +40,7 @@ on a device, fits memory or achieves the required accuracy.
 | `qtty`, `coordinates`, `astro`, `time` | alloc | Typed quantities, transforms, Earth rotation and time conversions. Supply epochs and suitable time and EOP data. Check table coverage. A clock or file loader requires std. |
 | `ephemeris`, `bodies`, `targets` | alloc | Compact or full analytical series. Use the checked backend within its domain. Runtime file access and downloads require std. |
 | `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. No orbit firmware execution is claimed here. |
-| `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches and sky indexing. Budget for collections. The optional `gnss` solver requires std. |
+| `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts) and sky indexing. Budget for collections. The optional `gnss` solver requires std. |
 | `starlight`, `catalogs`, `checksum`, `formats` | alloc | In-memory data and TLE, SCK and SPK bytes. Filesystem access, CCSDS, IERS, IGS, ILRS, RINEX (including GPS phase tracking and LNAV evaluation) and VLBI modules require std. |
 | `atmosphere`, `photometry`, Lagrange centers | alloc candidates | Opt in with `atmosphere`, `photometry` or `lagrange-centers` respectively. The last enables serde. Only the atmosphere combination listed below was checked here. |
 | `runtime-data`, `spice`, `gnss`, `pod` and its extensions | std | Download/cache, kernel context, GNSS linear algebra and orbit determination enable std. `pod-doris` enables `doris` and `pod`. |
