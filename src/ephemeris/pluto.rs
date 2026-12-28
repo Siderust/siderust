@@ -92,7 +92,9 @@ impl Pluto {
             lat,
             rad * AU,
         )
+        .expect("finite Pluto coordinates")
         .to_cartesian()
+        .expect("valid Cartesian projection")
     }
 }
 

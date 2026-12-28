@@ -54,13 +54,13 @@
 //!     MasPerYearQ::new(10.86),
 //! );
 //! let betelgeuse = CoordinateWithPM::new(
-//!     Direction::<EquatorialMeanJ2000>::new(88.792939*DEG, 7.407064*DEG),
+//!     Direction::<EquatorialMeanJ2000>::new(88.792939*DEG, 7.407064*DEG).unwrap(),
 //!     siderust::ModifiedJulianDate::new(60200.0).to::<siderust::JD>(),
 //!     betelgeuse_pm,
 //! );
 //!
 //! let jupiter = CoordinateWithPM::new_static(
-//!     Direction::<EquatorialMeanJ2000>::new(23.123*DEG, -5.321*DEG),
+//!     Direction::<EquatorialMeanJ2000>::new(23.123*DEG, -5.321*DEG).unwrap(),
 //!     siderust::ModifiedJulianDate::new(60200.0).to::<siderust::JD>(),
 //! );
 //! ```

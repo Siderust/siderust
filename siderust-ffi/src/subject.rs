@@ -49,7 +49,7 @@ pub extern "C" fn siderust_altitude_at(
             // one valid f64 result before returning, inside `ffi_guard!`.
             unsafe {
                 *out_rad = p
-                    .altitude_at(&observer.to_rust(), ffi_try!(crate::ffi_utils::mjd_from_f64(mjd)))
+                    .altitude_at(&ffi_try!(observer.try_to_rust()), ffi_try!(crate::ffi_utils::mjd_from_f64(mjd)))
                     .value();
             }
             SiderustStatus::Ok
@@ -82,7 +82,7 @@ pub extern "C" fn siderust_above_threshold(
             periods_to_c(
                 siderust::above_threshold(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(threshold_deg),
                     opts,
@@ -115,7 +115,7 @@ pub extern "C" fn siderust_below_threshold(
             periods_to_c(
                 siderust::below_threshold(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(threshold_deg),
                     opts,
@@ -152,7 +152,7 @@ pub extern "C" fn siderust_crossings(
             crossings_to_c(
                 siderust::crossings(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(threshold_deg),
                     opts,
@@ -182,7 +182,7 @@ pub extern "C" fn siderust_culminations(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             culminations_to_c(
-                siderust::culminations(p, &observer.to_rust(), window, opts),
+                siderust::culminations(p, &ffi_try!(observer.try_to_rust()), window, opts),
                 out,
                 count,
             )
@@ -216,7 +216,7 @@ pub extern "C" fn siderust_altitude_ranges(
             periods_to_c(
                 siderust::altitude_ranges(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(h_min_deg),
                     Degrees::new(h_max_deg),
@@ -250,7 +250,7 @@ pub extern "C" fn siderust_azimuth_at(
             // one valid f64 result before returning, inside `ffi_guard!`.
             unsafe {
                 *out_deg = p
-                    .azimuth_at(&observer.to_rust(), ffi_try!(crate::ffi_utils::mjd_from_f64(mjd)))
+                    .azimuth_at(&ffi_try!(observer.try_to_rust()), ffi_try!(crate::ffi_utils::mjd_from_f64(mjd)))
                     .value();
             }
             SiderustStatus::Ok
@@ -283,7 +283,7 @@ pub extern "C" fn siderust_azimuth_crossings(
             vec_az_crossings_to_c(
                 azimuth_crossings(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(bearing_deg),
                     opts,
@@ -313,7 +313,7 @@ pub extern "C" fn siderust_azimuth_extrema(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             vec_az_extrema_to_c(
-                azimuth_extrema(p, &observer.to_rust(), window, opts),
+                azimuth_extrema(p, &ffi_try!(observer.try_to_rust()), window, opts),
                 out,
                 count,
             )
@@ -343,7 +343,7 @@ pub extern "C" fn siderust_in_azimuth_range(
             periods_to_c(
                 in_azimuth_range(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(min_deg),
                     Degrees::new(max_deg),
@@ -378,7 +378,7 @@ pub extern "C" fn siderust_outside_azimuth_range(
             periods_to_c(
                 outside_azimuth_range(
                     p,
-                    &observer.to_rust(),
+                    &ffi_try!(observer.try_to_rust()),
                     window,
                     Degrees::new(min_deg),
                     Degrees::new(max_deg),

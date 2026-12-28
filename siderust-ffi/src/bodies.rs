@@ -111,11 +111,11 @@ pub extern "C" fn siderust_star_create(
             Err(_) => return SiderustStatus::InvalidArgument,
         };
 
-        let pos = spherical::Position::<Geocentric, EquatorialMeanJ2000, LightYear>::new(
+        let pos = ffi_try!(spherical::Position::<Geocentric, EquatorialMeanJ2000, LightYear>::new(
             Degrees::new(ra_deg),
             Degrees::new(dec_deg),
             LightYears::new(distance_ly),
-        );
+        ).map_err(|_| SiderustStatus::InvalidArgument));
 
         let epoch = ffi_try!(crate::ffi_utils::jd_from_f64::<tempoch::TT>(epoch_jd));
 

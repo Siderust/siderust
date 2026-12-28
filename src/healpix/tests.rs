@@ -55,7 +55,9 @@ fn spherical_pixel_centres_match_cartesian_centres_and_roundtrip() {
             .pixel_center_spherical(index)
             .expect("spherical center");
 
-        let from_spherical = spherical.to_cartesian();
+        let from_spherical = spherical
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         for (actual, expected) in from_spherical.as_array().iter().zip(cartesian.as_array()) {
             assert!((actual - expected).abs() < 1e-12);
         }
@@ -73,8 +75,8 @@ fn spherical_pixel_centres_are_canonical_at_wrap_and_polar_regions() {
         let center: spherical::Direction<frames::Galactic> = grid
             .pixel_center_spherical(HealpixIndex::new(raw))
             .expect("spherical center");
-        assert!((-90.0..=90.0).contains(&center.polar.value()));
-        assert!((0.0..360.0).contains(&center.azimuth.value()));
+        assert!((-90.0..=90.0).contains(&center.polar_angle().value()));
+        assert!((0.0..360.0).contains(&center.azimuth_angle().value()));
     }
 }
 

@@ -84,13 +84,13 @@ pub(crate) fn j2000_obliquity() -> crate::qtty::Radians {
 /// Rx(−ε₀): EquatorialMeanJ2000 → EclipticMeanJ2000.
 #[inline]
 pub(crate) fn obliquity_eq_to_ecl() -> Rotation3 {
-    Rotation3::rx(-j2000_obliquity())
+    Rotation3::rx(-j2000_obliquity()).expect("finite rotation angles")
 }
 
 /// Rx(+ε₀): EclipticMeanJ2000 → EquatorialMeanJ2000.
 #[inline]
 pub(crate) fn obliquity_ecl_to_eq() -> Rotation3 {
-    Rotation3::rx(j2000_obliquity())
+    Rotation3::rx(j2000_obliquity()).expect("finite rotation angles")
 }
 
 // ── Composed helpers ──────────────────────────────────────────────────

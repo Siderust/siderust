@@ -171,6 +171,7 @@ impl FrameRotationProvider<EquatorialMeanOfDate, EquatorialTrueOfDate> for () {
     ) -> Rotation3 {
         let nut = Nut::nutation(jd);
         Rotation3::fused_rx_rz_rx(nut.mean_obliquity + nut.deps, nut.dpsi, -nut.mean_obliquity)
+            .expect("finite rotation angles")
     }
 }
 

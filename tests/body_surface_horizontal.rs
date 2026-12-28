@@ -112,7 +112,7 @@ fn moon_equator_cardinals_body_fixed() {
         ([-1.0, 0.0, 0.0], -90.0, 0.0, "nadir/−X"),
     ];
     for (v, alt_deg, az_deg, label) in cases {
-        let fixed = Direction::<MoonIauMeanEarth>::new_unchecked(v[0], v[1], v[2]);
+        let fixed = Direction::<MoonIauMeanEarth>::new(v[0], v[1], v[2]).unwrap();
         let icrs: Direction<ICRS> = fixed.to_frame_with(&jd, &ctx);
         let horiz = direction_to_horizontal(&icrs, &site, &jd, &ctx).unwrap();
         let sph = horiz.to_spherical();
@@ -149,15 +149,17 @@ fn iau_body_poles_match_published_j2000_right_ascension_declination() {
         [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
     };
 
-    let moon_pole: Direction<ICRS> =
-        Direction::<MoonIauMeanEarth>::new_unchecked(0.0, 0.0, 1.0).to_frame_with(&jd, &ctx);
+    let moon_pole: Direction<ICRS> = Direction::<MoonIauMeanEarth>::new(0.0, 0.0, 1.0)
+        .unwrap()
+        .to_frame_with(&jd, &ctx);
     let moon_expected = pole_reference(266.85773344495135, 65.64110274784532);
     assert_near(moon_pole.x(), moon_expected[0], 1e-10, "Moon pole ICRS x");
     assert_near(moon_pole.y(), moon_expected[1], 1e-10, "Moon pole ICRS y");
     assert_near(moon_pole.z(), moon_expected[2], 1e-10, "Moon pole ICRS z");
 
-    let mars_pole: Direction<ICRS> =
-        Direction::<MarsFixed>::new_unchecked(0.0, 0.0, 1.0).to_frame_with(&jd, &ctx);
+    let mars_pole: Direction<ICRS> = Direction::<MarsFixed>::new(0.0, 0.0, 1.0)
+        .unwrap()
+        .to_frame_with(&jd, &ctx);
     let mars_expected = pole_reference(317.269, 54.432);
     assert_near(mars_pole.x(), mars_expected[0], 1e-10, "Mars pole ICRS x");
     assert_near(mars_pole.y(), mars_expected[1], 1e-10, "Mars pole ICRS y");
@@ -181,10 +183,12 @@ fn iau_body_prime_meridians_match_j2000_cartographic_axes() {
 
     let jd = siderust::J2000;
     let ctx = ctx();
-    let moon_x: Direction<ICRS> =
-        Direction::<MoonIauMeanEarth>::new_unchecked(1.0, 0.0, 0.0).to_frame_with(&jd, &ctx);
-    let mars_x: Direction<ICRS> =
-        Direction::<MarsFixed>::new_unchecked(1.0, 0.0, 0.0).to_frame_with(&jd, &ctx);
+    let moon_x: Direction<ICRS> = Direction::<MoonIauMeanEarth>::new(1.0, 0.0, 0.0)
+        .unwrap()
+        .to_frame_with(&jd, &ctx);
+    let mars_x: Direction<ICRS> = Direction::<MarsFixed>::new(1.0, 0.0, 0.0)
+        .unwrap()
+        .to_frame_with(&jd, &ctx);
 
     for (actual, expected, label) in [
         (
@@ -224,7 +228,7 @@ fn mars_altaz_invariant_under_equivalent_latitude_conventions() {
     )
     .unwrap();
 
-    let target = Direction::<ICRS>::new_unchecked(0.0, 0.0, 1.0);
+    let target = Direction::<ICRS>::new(0.0, 0.0, 1.0).unwrap();
     let jd = siderust::J2000;
     let ctx = ctx();
     let g = direction_to_horizontal(&target, &site_g, &jd, &ctx)
@@ -255,7 +259,7 @@ fn moon_finite_parallax_shifts_altitude() {
     let ctx = ctx();
 
     // Same sky direction (+Z body-fixed): direction-only vs finite near target.
-    let dir_fixed = Direction::<MoonIauMeanEarth>::new_unchecked(0.0, 0.0, 1.0);
+    let dir_fixed = Direction::<MoonIauMeanEarth>::new(0.0, 0.0, 1.0).unwrap();
     let dir_icrs: Direction<ICRS> = dir_fixed.to_frame_with(&jd, &ctx);
     let dir_alt = direction_to_horizontal(&dir_icrs, &site, &jd, &ctx)
         .unwrap()
@@ -281,7 +285,7 @@ fn direction_does_not_invent_parallax() {
     let site = SurfaceSite::<Moon>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let jd = siderust::J2000;
     let ctx = ctx();
-    let fixed = Direction::<MoonIauMeanEarth>::new_unchecked(0.0, 0.0, 1.0);
+    let fixed = Direction::<MoonIauMeanEarth>::new(0.0, 0.0, 1.0).unwrap();
     let icrs: Direction<ICRS> = fixed.to_frame_with(&jd, &ctx);
     let horiz = site.observe_direction(&icrs, &jd, &ctx).unwrap();
     assert_near(horiz.to_spherical().alt().value(), 0.0, 1e-8, "dir alt");
@@ -321,7 +325,7 @@ fn moon_direction_roundtrip_random_sky() {
     ];
     for (x, y, z) in samples {
         let n = (x * x + y * y + z * z).sqrt();
-        let icrs = Direction::<ICRS>::new_unchecked(x / n, y / n, z / n);
+        let icrs = Direction::<ICRS>::new(x / n, y / n, z / n).unwrap();
         let horiz = direction_to_horizontal(&icrs, &site, &jd, &ctx).unwrap();
         let back: Direction<ICRS> = horizontal_to_direction(&horiz, &site, &jd, &ctx).unwrap();
         let residual = chord(&icrs, &back);
@@ -335,7 +339,7 @@ fn mars_direction_roundtrip() {
     let jd = siderust::J2000;
     let ctx = ctx();
     let n = (0.2_f64.powi(2) + 0.5_f64.powi(2) + 0.84_f64.powi(2)).sqrt();
-    let icrs = Direction::<ICRS>::new_unchecked(0.2 / n, -0.5 / n, 0.84 / n);
+    let icrs = Direction::<ICRS>::new(0.2 / n, -0.5 / n, 0.84 / n).unwrap();
     let horiz = direction_to_horizontal(&icrs, &site, &jd, &ctx).unwrap();
     let back: Direction<ICRS> = horizontal_to_direction(&horiz, &site, &jd, &ctx).unwrap();
     assert!(chord(&icrs, &back) < 1e-10);
@@ -349,9 +353,9 @@ fn mars_direction_roundtrip() {
 fn earth_wgs84_zenith_matches_geodetic_cartesian() {
     use siderust::coordinates::centers::Geodetic;
 
-    let geo = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+    let geo = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
     let site = SurfaceSite::<Earth>::from_geodetic(geo).unwrap();
-    let cart: Position<Geocentric, ECEF, Meter> = geo.to_cartesian();
+    let cart: Position<Geocentric, ECEF, Meter> = geo.to_cartesian().expect("valid coordinates");
     let enu = site.enu_basis().unwrap();
     // Target along the ellipsoid normal (local up), not the radius vector.
     let target = Position::<Geocentric, ECEF, Meter>::new(
@@ -413,7 +417,7 @@ fn mars_azimuth_changes_with_epoch() {
     let site = SurfaceSite::<Mars>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let ctx = ctx();
     // Fixed ICRS direction
-    let icrs = Direction::<ICRS>::new_unchecked(1.0, 0.0, 0.0);
+    let icrs = Direction::<ICRS>::new(1.0, 0.0, 0.0).unwrap();
     let jd1 = siderust::J2000;
     let jd2 = JulianDate::new(siderust::J2000.value() + 0.5); // half day later
     let h1 = direction_to_horizontal(&icrs, &site, &jd1, &ctx).unwrap();
@@ -514,7 +518,7 @@ fn analytical_enu_projection_reference() {
     // Reconstruct via body-fixed direction → ICRS → horizontal at J2000.
     // Because we use the same ENU, alt should be 45°, az 90°.
     let n = (los[0] * los[0] + los[1] * los[1] + los[2] * los[2]).sqrt();
-    let fixed = Direction::<MoonIauMeanEarth>::new_unchecked(los[0] / n, los[1] / n, los[2] / n);
+    let fixed = Direction::<MoonIauMeanEarth>::new(los[0] / n, los[1] / n, los[2] / n).unwrap();
     let jd = siderust::J2000;
     let ctx = ctx();
     let icrs: Direction<ICRS> = fixed.to_frame_with(&jd, &ctx);
@@ -594,7 +598,7 @@ fn finite_east_matches_direction_only_and_affn_horizontal_axes() {
     let jd = siderust::J2000;
     let ctx = ctx();
     let finite = position_to_horizontal(&target, &site, &jd, &ctx).unwrap();
-    let fixed_east = Direction::<MoonIauMeanEarth>::new_unchecked(0.0, 1.0, 0.0);
+    let fixed_east = Direction::<MoonIauMeanEarth>::new(0.0, 1.0, 0.0).unwrap();
     let icrs_east: Direction<ICRS> = fixed_east.to_frame_with(&jd, &ctx);
     let direction = direction_to_horizontal(&icrs_east, &site, &jd, &ctx).unwrap();
     let sph = direction.to_spherical();
@@ -709,7 +713,8 @@ fn lunar_iau_mean_earth_orientation_matches_independent_pck_vectors() {
             .zip(expected_axes)
         {
             let actual: Direction<ICRS> =
-                Direction::<MoonIauMeanEarth>::new_unchecked(axis[0], axis[1], axis[2])
+                Direction::<MoonIauMeanEarth>::new(axis[0], axis[1], axis[2])
+                    .unwrap()
                     .to_frame_with(&jd, &ctx);
             for (measured, reference) in [actual.x(), actual.y(), actual.z()]
                 .into_iter()
@@ -829,10 +834,7 @@ fn invalid_horizontal_directions_and_targets_return_errors() {
     use siderust::coordinates::frames::Horizontal;
     let site = SurfaceSite::<Moon>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     for xyz in [[0.0; 3], [f64::NAN, 0.0, 0.0], [0.0, f64::INFINITY, 0.0]] {
-        let horizontal = Direction::<Horizontal>::new_unchecked(xyz[0], xyz[1], xyz[2]);
-        let inverse: Result<Direction<ICRS>, _> =
-            horizontal_to_direction(&horizontal, &site, &siderust::J2000, &ctx());
-        assert!(inverse.is_err());
+        assert!(Direction::<Horizontal>::from_array(xyz).is_err());
         let target = Position::<Selenocentric, MoonIauMeanEarth, Meter>::new(
             xyz[0] + 1_737_400.0,
             xyz[1],
@@ -898,7 +900,7 @@ fn legacy_earth_cartesian_horizontal_matches_spherical_east() {
     use siderust::coordinates::frames::{EquatorialMeanOfDate, Horizontal};
     use siderust::coordinates::transform::Transform;
     let jd = siderust::J2000;
-    let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+    let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
     let ra =
         siderust::astro::earth_rotation::gmst_from_tt(jd).value() + core::f64::consts::FRAC_PI_2;
     let target = Position::<Topocentric, EquatorialMeanOfDate, Meter>::from_array(
@@ -907,7 +909,7 @@ fn legacy_earth_cartesian_horizontal_matches_spherical_east() {
     );
     let horizontal: Position<Topocentric, Horizontal, Meter> = target.transform(jd);
     assert_near(
-        horizontal.to_spherical().az().value(),
+        horizontal.to_spherical().unwrap().az().value(),
         90.0,
         1e-10,
         "legacy east azimuth",
@@ -961,7 +963,8 @@ fn shared_planetary_rotation_matches_independent_axes_at_multiple_epochs() {
                     .zip(expected)
                 {
                     let actual: Direction<ICRS> =
-                        Direction::<$frame>::new_unchecked(axis[0], axis[1], axis[2])
+                        Direction::<$frame>::new(axis[0], axis[1], axis[2])
+                            .unwrap()
                             .to_frame_with(&jd, &ctx());
                     for (value, reference) in [actual.x(), actual.y(), actual.z()]
                         .into_iter()
@@ -1248,11 +1251,12 @@ fn zenith_and_nadir_azimuth_is_conventionally_zero() {
                 obs.az()
             );
 
-            let fixed = Direction::<MoonIauMeanEarth>::new_unchecked(
+            let fixed = Direction::<MoonIauMeanEarth>::new(
                 sign * enu.up[0],
                 sign * enu.up[1],
                 sign * enu.up[2],
-            );
+            )
+            .unwrap();
             let dir_obs = site.observe_direction(&fixed, &jd, &ctx).unwrap();
             assert_near(
                 dir_obs.alt().value(),
@@ -1316,7 +1320,7 @@ fn near_zenith_perturbation_preserves_azimuth() {
     assert!(obs.alt().value() > 89.999, "alt={}", obs.alt());
     assert_near(obs.az().value(), 90.0, 1e-3, "near-zenith east az");
 
-    let fixed = Direction::<MoonIauMeanEarth>::new_unchecked(los[0] / n, los[1] / n, los[2] / n);
+    let fixed = Direction::<MoonIauMeanEarth>::new(los[0] / n, los[1] / n, los[2] / n).unwrap();
     let dir_obs = site.observe_direction(&fixed, &jd, &ctx).unwrap();
     assert_near(dir_obs.az().value(), 90.0, 1e-3, "near-zenith direction az");
     // Finite path subtracts two absolute body-fixed positions; direction path

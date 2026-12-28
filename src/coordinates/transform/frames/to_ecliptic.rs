@@ -172,7 +172,8 @@ mod tests {
             centers::Barycentric,
             frames::EquatorialMeanJ2000,
             AstronomicalUnit,
-        >::new(Degrees::new(123.4), Degrees::new(-21.0), 2.7);
+        >::new(Degrees::new(123.4), Degrees::new(-21.0), 2.7)
+        .unwrap();
         let ecliptic: spherical::Position<centers::Barycentric, frames::EclipticMeanJ2000, Au> =
             equatorial_orig.transform(crate::J2000);
         let equatorial_rec: spherical::Position<

@@ -201,9 +201,9 @@ where
         stats: OrbitalSearchStats::default(),
     };
 
-    let first = search.sample(window.start)?;
+    let first = search.sample(window.start())?;
     let start_above = first.h > threshold;
-    if window.end <= window.start {
+    if window.end() <= window.start() {
         return Ok(OrbitalCrossings {
             crossings: Vec::new(),
             start_above,
@@ -211,7 +211,7 @@ where
         });
     }
 
-    let span = window.end.raw() - window.start.raw();
+    let span = window.end().raw() - window.start().raw();
     let period_seed = bounds.period / f64::from(cfg.seeds_per_period);
     let min_seed = Days::new(1e-6);
     let seed = if period_seed > min_seed {
@@ -223,9 +223,9 @@ where
     let mut prev = first;
     for i in 1..=n {
         let t = if i == n {
-            window.end
+            window.end()
         } else {
-            Mjd::new((window.start.raw() + span * (i as f64) / (n as f64)).value())
+            Mjd::new((window.start().raw() + span * (i as f64) / (n as f64)).value())
         };
         let next = search.sample(t)?;
         search.process(prev, next)?;

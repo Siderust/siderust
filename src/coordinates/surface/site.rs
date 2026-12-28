@@ -275,9 +275,9 @@ impl SurfaceSite<Earth> {
     /// Longitude remains east-positive (Earth NAIF exception).
     pub fn from_geodetic(site: Geodetic<ECEF>) -> Result<Self, SurfaceError> {
         Self::with_surface(
-            site.lon,
-            site.lat,
-            site.height.to::<Meter>(),
+            site.longitude(),
+            site.latitude(),
+            site.ellipsoidal_height().to::<Meter>(),
             Earth::default_surface(),
             LatitudeConvention::Planetographic,
         )
@@ -298,7 +298,8 @@ impl SurfaceSite<Earth> {
                 reason: "Earth Geodetic requires the WGS84 reference surface",
             });
         }
-        Ok(Geodetic::<ECEF>::new(self.lon, self.lat, self.height))
+        Ok(Geodetic::<ECEF>::new(self.lon, self.lat, self.height)
+            .expect("valid geodetic coordinates"))
     }
 }
 
@@ -353,11 +354,11 @@ mod tests {
 
     #[test]
     fn earth_geodetic_roundtrip() {
-        let g = Geodetic::<ECEF>::new((-17.89) * DEG, 28.75 * DEG, 2200.0 * M);
+        let g = Geodetic::<ECEF>::new((-17.89) * DEG, 28.75 * DEG, 2200.0 * M).unwrap();
         let site = SurfaceSite::<Earth>::from_geodetic(g).unwrap();
         let back = site.to_geodetic().unwrap();
-        assert!((back.lat.value() - g.lat.value()).abs() < 1e-12);
-        assert!((back.lon.value() - g.lon.value()).abs() < 1e-12);
+        assert!((back.latitude().value() - g.latitude().value()).abs() < 1e-12);
+        assert!((back.longitude().value() - g.longitude().value()).abs() < 1e-12);
     }
 
     #[test]

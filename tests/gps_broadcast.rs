@@ -14,8 +14,8 @@ fn matches_rtklib_and_checks_igs_orbit() {
     let messages = parse(NAV).unwrap();
     let m = &messages[0];
     let week = m.toe().to_gnss_week().unwrap();
-    assert_eq!(week.week.value(), 1590);
-    assert_eq!(week.seconds_of_week.value(), 345600);
+    assert_eq!(week.week().value(), 1590);
+    assert_eq!(week.seconds_of_week_u().value(), 345600);
     assert_eq!(m.record().toc, m.toe());
     assert_eq!(m.iodc(), 85);
     assert_eq!(m.health(), 0);
@@ -99,7 +99,7 @@ fn signed_week_boundary_and_distinct_clock_epoch() {
         .replace("0.345600000000D+06", "0.000000000000D+00")
         .replace("0.159000000000D+04", "0.159100000000D+04");
     let m = &parse(&nav).unwrap()[0];
-    assert_eq!(m.transmitted().to_gnss_week().unwrap().week.value(), 1590);
+    assert_eq!(m.transmitted().to_gnss_week().unwrap().week().value(), 1590);
     assert_eq!((m.record().toc - m.toe()).value(), 30.);
     let before = m.evaluate(m.toe() - Seconds::new(1.)).unwrap();
     let after = m.evaluate(m.toe() + Seconds::new(1.)).unwrap();

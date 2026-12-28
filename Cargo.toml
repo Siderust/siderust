@@ -123,16 +123,14 @@ bench-internals = []
 
 [dependencies]
 # Alloc is always enabled: siderust is an orchestration crate built around Vec/String.
-affn = { version = "0.12.2", default-features = false, features = ["astro", "alloc"] }
-# Surface regions require affn 0.13. Keep existing coordinate APIs on 0.12.
-affn-regions = { package = "affn", version = "0.13", default-features = false, features = ["astro", "alloc"] }
+affn = { version = "0.13.0", default-features = false, features = ["astro", "alloc"] }
 apside = { version = "0.6.0", default-features = false, features = ["alloc"] }
-optica = { version = "0.5", default-features = false, features = ["alloc"] }
-principia = { version = "0.7", default-features = false, features = ["alloc"] }
-qtty = { version = "0.8.7", default-features = false, features = ["alloc", "astro", "density", "frequency", "radiometry", "satellite"] }
+optica = { version = "0.6.0", default-features = false, features = ["alloc"] }
+principia = { version = "0.8.0", default-features = false, features = ["alloc"] }
+qtty = { version = "0.10.1", default-features = false, features = ["alloc", "astro", "density", "frequency", "radiometry", "satellite"] }
 sinum = { version = "0.5.1", default-features = false, features = ["alloc", "approx", "calculus"] }
-tempoch = { version = "0.11.4", default-features = false, features = ["alloc"] }
-siderust-archive = { version = "0.2.4", default-features = false, features = ["jpl", "nutation", "gravity", "atmosphere", "pluto", "time"] }
+tempoch = { version = "0.12.1", default-features = false, features = ["alloc"] }
+siderust-archive = { version = "0.3.2", default-features = false, features = ["jpl", "nutation", "gravity", "atmosphere", "pluto", "time"] }
 
 thiserror = { version = "2", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }

@@ -32,7 +32,14 @@ fn target_cartesian_position_transform() {
     let expected: cartesian::Position<Geocentric, EquatorialMeanJ2000, AstronomicalUnit> =
         step.transform(jd);
 
-    assert!(converted.position.distance_to(&expected).value() < EPS);
+    assert!(
+        converted
+            .position
+            .try_distance_to(&expected)
+            .unwrap()
+            .value()
+            < EPS
+    );
     assert_eq!(converted.time, orig.time);
     assert_eq!(
         converted.proper_motion.is_none(),
@@ -47,7 +54,7 @@ fn target_spherical_position_transform() {
         cartesian::Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit>,
     > = CoordinateWithPM::new_static(Mars::vsop87a(jd), jd);
     let sph_pos: spherical::Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit> =
-        spherical::Position::from_cartesian(&cart_orig.position);
+        spherical::Position::from_cartesian(&cart_orig.position).expect("valid coordinates");
     let orig: CoordinateWithPM<
         spherical::Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit>,
     > = CoordinateWithPM::new_static(sph_pos, jd);
@@ -57,12 +64,18 @@ fn target_spherical_position_transform() {
     > = CoordinateWithPM::from(&orig);
 
     let step_cart: cartesian::Position<Heliocentric, EquatorialMeanJ2000, AstronomicalUnit> =
-        orig.position.to_cartesian().transform(jd);
+        orig.position.to_cartesian().unwrap().transform(jd);
     let expected_cart: cartesian::Position<Geocentric, EquatorialMeanJ2000, AstronomicalUnit> =
         step_cart.transform(jd);
-    let converted_cart = converted.position.to_cartesian();
+    let converted_cart = converted.position.to_cartesian().unwrap();
 
-    assert!(converted_cart.distance_to(&expected_cart).value() < EPS);
+    assert!(
+        converted_cart
+            .try_distance_to(&expected_cart)
+            .unwrap()
+            .value()
+            < EPS
+    );
     assert_eq!(converted.time, orig.time);
     assert_eq!(
         converted.proper_motion.is_none(),
@@ -74,7 +87,7 @@ fn target_spherical_position_transform() {
 fn cartesian_direction_frame_transform() {
     // Directions are now frame-only (no center parameter).
     // They can only undergo frame transformations, not center transformations.
-    let dir = cartesian::Direction::<EclipticMeanJ2000>::normalize(1.0, 0.5, 0.2);
+    let dir = cartesian::Direction::<EclipticMeanJ2000>::new(1.0, 0.5, 0.2).unwrap();
 
     // Frame transform from EclipticMeanJ2000 to EquatorialMeanJ2000 (rotation only)
     let dir_equatorial: cartesian::Direction<EquatorialMeanJ2000> = TransformFrame::to_frame(&dir);
@@ -93,10 +106,11 @@ fn cartesian_direction_frame_transform() {
 fn spherical_direction_frame_transform() {
     // Directions are now frame-only (no center parameter).
     let sph_dir =
-        spherical::Direction::<EclipticMeanJ2000>::new(Degrees::new(10.0), Degrees::new(20.0));
+        spherical::Direction::<EclipticMeanJ2000>::new(Degrees::new(10.0), Degrees::new(20.0))
+            .unwrap();
 
     // Convert to cartesian, transform frame, then back
-    let cart_dir = sph_dir.to_cartesian();
+    let cart_dir = sph_dir.to_cartesian().unwrap();
     let cart_equatorial: cartesian::Direction<EquatorialMeanJ2000> =
         TransformFrame::to_frame(&cart_dir);
 

@@ -82,7 +82,7 @@ fn position_sub_distance() {
 
     let dist = a.distance();
     assert!((dist.value() - (1.0_f64 * 1.0 + 2.0 * 2.0 + 2.0 * 2.0).sqrt()).abs() < 1e-12);
-    let dist_to = a.distance_to(&b);
+    let dist_to = a.try_distance_to(&b).unwrap();
     assert!(
         (dist_to.value() - ((0.5_f64).powi(2) + (3.0_f64).powi(2) + (1.0_f64).powi(2)).sqrt())
             .abs()
@@ -112,10 +112,10 @@ fn direction_normalize_position() {
     );
     let dir = p.direction().expect("position should have a direction");
     // direction() now returns Direction<F> (frame-only), position() requires explicit center
-    let scaled = dir.position::<Heliocentric, _>(2.5 * AU);
+    let scaled = dir.position::<Heliocentric, _>(2.5 * AU).unwrap();
     approx_eq_pos(scaled, Position::new(1.5 * AU, 0.0 * AU, 2.0 * AU), 1e-12);
     // Direction is now frame-only (no center parameter)
-    let norm = Direction::<EclipticMeanJ2000>::normalize(2.0, 0.0, 0.0);
-    let pos = norm.position::<Heliocentric, _>(1.0 * AU);
+    let norm = Direction::<EclipticMeanJ2000>::new(2.0, 0.0, 0.0).unwrap();
+    let pos = norm.position::<Heliocentric, _>(1.0 * AU).unwrap();
     approx_eq_pos(pos, Position::new(1.0 * AU, 0.0 * AU, 0.0 * AU), 1e-12);
 }

@@ -444,20 +444,21 @@ pub struct SiderustGeodetict {
 
 impl SiderustGeodetict {
     /// Convert to the Rust domain type.
-    pub fn to_rust(&self) -> Geodetic<ECEF> {
+    pub fn try_to_rust(&self) -> Result<Geodetic<ECEF>, crate::error::SiderustStatus> {
         Geodetic::<ECEF>::new(
             Degrees::new(self.lon_deg),
             Degrees::new(self.lat_deg),
             Meters::new(self.height_m),
         )
+        .map_err(|_| crate::error::SiderustStatus::InvalidArgument)
     }
 
     /// Create from the Rust domain type.
     pub fn from_rust(g: &Geodetic<ECEF>) -> Self {
         Self {
-            lon_deg: g.lon.value(),
-            lat_deg: g.lat.value(),
-            height_m: g.height.value(),
+            lon_deg: g.longitude().value(),
+            lat_deg: g.latitude().value(),
+            height_m: g.ellipsoidal_height().value(),
         }
     }
 }
@@ -1046,8 +1047,8 @@ pub struct SiderustPhaseEvent {
 impl FfiFrom<Interval<ModifiedJulianDate>> for TempochPeriodMjd {
     fn ffi_from(p: &Interval<ModifiedJulianDate>) -> Self {
         TempochPeriodMjd {
-            start_mjd: p.start.raw().value(),
-            end_mjd: p.end.raw().value(),
+            start_mjd: p.start().raw().value(),
+            end_mjd: p.end().raw().value(),
         }
     }
 }
@@ -1104,7 +1105,7 @@ mod tests {
             lat_deg: -20.0,
             height_m: 500.0,
         };
-        let rust = orig.to_rust();
+        let rust = orig.try_to_rust().unwrap();
         let back = SiderustGeodetict::from_rust(&rust);
         assert!((back.lon_deg - 10.0).abs() < 1e-10);
         assert!((back.lat_deg - (-20.0)).abs() < 1e-10);

@@ -142,7 +142,9 @@ impl ObserverState {
         // IERS Conventions 2010/2020: Earth rotation rate (rad/s), nominal.
         const OMEGA_EARTH: f64 = 7.292_115_0e-5;
 
-        let site_itrf_m = site.to_cartesian::<Meter>();
+        let site_itrf_m = site
+            .to_cartesian::<Meter>()
+            .expect("valid Cartesian projection");
         type MetersPerSecond = crate::qtty::Per<Meter, unit::Second>;
         let one_second = Seconds::new(1.0);
 
@@ -154,7 +156,9 @@ impl ObserverState {
         let vz_ecef: crate::qtty::Quantity<MetersPerSecond> = crate::qtty::Quantity::zero();
 
         let rot = itrs_to_equatorial_mean_j2000_rotation::<Eph, Eop, Nut>(jd, ctx);
-        let [vx_eq, vy_eq, vz_eq] = rot * [vx_ecef, vy_ecef, vz_ecef];
+        let [vx_eq, vy_eq, vz_eq] = rot
+            .apply_array([vx_ecef.value(), vy_ecef.value(), vz_ecef.value()])
+            .map(crate::qtty::Quantity::<MetersPerSecond>::new);
 
         let v_diurnal = Velocity::<EquatorialMeanJ2000, AuPerDay>::new(
             vx_eq.to::<AuPerDay>(),
@@ -238,7 +242,7 @@ mod tests {
     fn test_topocentric_includes_diurnal_velocity() {
         let jd = crate::J2000;
         let geo = ObserverState::geocentric(jd);
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M); // equator
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap(); // equator
         let topo = ObserverState::topocentric(&site, jd);
 
         let dvx = topo.velocity().x() - geo.velocity().x();

@@ -170,9 +170,9 @@ pub fn analyze<Id: Ord + Clone>(
     if !epoch.raw().value().is_finite() {
         return Err(GeometryError::InvalidEpoch);
     }
-    if !site.lon.value().is_finite()
-        || !(-90.0..=90.0).contains(&site.lat.value())
-        || !site.height.value().is_finite()
+    if !site.longitude().value().is_finite()
+        || !(-90.0..=90.0).contains(&site.latitude().value())
+        || !site.ellipsoidal_height().value().is_finite()
     {
         return Err(GeometryError::InvalidReceiver);
     }
@@ -181,12 +181,14 @@ pub fn analyze<Id: Ord + Clone>(
     {
         return Err(GeometryError::InvalidMask);
     }
-    let receiver = site.to_cartesian::<Meter>();
+    let receiver = site
+        .to_cartesian::<Meter>()
+        .expect("valid Cartesian projection");
     let radius = receiver.distance().value();
     if !radius.is_finite() || radius <= 0.0 {
         return Err(GeometryError::InvalidReceiver);
     }
-    let basis = EnuBasis::geodetic(site.lon, site.lat);
+    let basis = EnuBasis::geodetic(site.longitude(), site.latitude());
     let mut ids = BTreeSet::new();
     let mut rows = Vec::new();
     let mut satellites = Vec::with_capacity(transmitters.len());
@@ -204,7 +206,7 @@ pub fn analyze<Id: Ord + Clone>(
                 if !range.value().is_finite() || range.value() <= 0.0 {
                     return Err(StateError::Invalid);
                 }
-                let ray = delta.normalize().ok_or(StateError::Invalid)?;
+                let ray = delta.normalize().map_err(|_| StateError::Invalid)?;
                 let [north, east, up] = basis.to_horizontal(ray.as_array());
                 let (alt, az) = angles_from_horizontal_cartesian(north, east, up);
                 let elevation = Radians::from(alt);
@@ -284,12 +286,16 @@ mod tests {
     use approx::assert_abs_diff_eq;
 
     fn site() -> Geodetic<ECEF> {
-        Geodetic::new(0.0 * DEG, 0.0 * DEG, 0.0 * M)
+        Geodetic::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).expect("valid geodetic coordinates")
     }
 
     // At Greenwich on the equator ECEF axes are up, east, north.
     fn tx(id: u8, up: f64, east: f64, north: f64) -> Transmitter<u8> {
-        let r = site().to_cartesian::<Meter>().x().value();
+        let r = site()
+            .to_cartesian::<Meter>()
+            .expect("valid Cartesian projection")
+            .x()
+            .value();
         Transmitter {
             id,
             position: Some(Position::new(r + up, east, north)),
@@ -341,7 +347,7 @@ mod tests {
         sats.push(tx(5, 20e6, 0., 0.));
         let floor = Radians::new(0.1);
         let original = analyze(J2000, &site(), &sats, floor, None).unwrap();
-        let rotated = Geodetic::<ECEF>::new(90. * DEG, 0. * DEG, 0. * M);
+        let rotated = Geodetic::<ECEF>::new(90. * DEG, 0. * DEG, 0. * M).unwrap();
         for sat in &mut sats {
             let p = sat.position.as_ref().unwrap();
             sat.position = Some(Position::new(-p.y(), p.x(), p.z()));
@@ -429,12 +435,7 @@ mod tests {
             analyze(JulianDate::new(f64::INFINITY), &site(), &sats, floor, None).unwrap_err(),
             GeometryError::InvalidEpoch
         );
-        let mut bad = site();
-        bad.lat = 95. * DEG;
-        assert_eq!(
-            analyze(J2000, &bad, &sats, floor, None).unwrap_err(),
-            GeometryError::InvalidReceiver
-        );
+        assert!(Geodetic::<ECEF>::from_canonical(0. * DEG, 95. * DEG, 0. * M).is_err());
         for angle in [-0.1, 2., f64::NAN] {
             assert_eq!(
                 analyze(J2000, &site(), &sats, Radians::new(angle), None).unwrap_err(),

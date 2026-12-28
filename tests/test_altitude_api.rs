@@ -22,6 +22,7 @@ fn roque() -> Geodetic<ECEF> {
         Degrees::new(28.762),
         Quantity::<Meter>::new(2396.0),
     )
+    .expect("valid geodetic coordinates")
 }
 
 /// Greenwich, ~51.48°N, 0°E, sea level
@@ -31,6 +32,7 @@ fn greenwich() -> Geodetic<ECEF> {
         Degrees::new(51.4769),
         Quantity::<Meter>::new(0.0),
     )
+    .expect("valid geodetic coordinates")
 }
 
 // ===========================================================================
@@ -65,7 +67,7 @@ fn altitude_at_moon_j2000_greenwich() {
 #[test]
 fn altitude_at_sirius_reasonable() {
     // Sirius (α CMa): RA ≈ 101.287°, Dec ≈ −16.716° (J2000)
-    let sirius = direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716));
+    let sirius = direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716)).unwrap();
     let alt = sirius.altitude_at(
         &greenwich(),
         siderust::time::ModifiedJulianDate::new(51544.5),
@@ -201,7 +203,7 @@ fn above_threshold_sun_week() {
         days.len()
     );
     for (i, p) in days.iter().enumerate() {
-        let hours = ((p).end.raw() - (p).start.raw()) * 24.0;
+        let hours = ((p).end().raw() - (p).start().raw()) * 24.0;
         assert!(
             hours.value() > 8.0 && hours.value() < 16.0,
             "day {} duration {} hours is unreasonable",
@@ -228,7 +230,7 @@ fn below_threshold_astronomical_night_week() {
 
     assert!(!nights.is_empty(), "should find astronomical night periods");
     for p in &nights {
-        let hours = ((p).end.raw() - (p).start.raw()) * 24.0;
+        let hours = ((p).end().raw() - (p).start().raw()) * 24.0;
         // Nights should be several hours long
         assert!(
             hours.value() > 3.0,
@@ -265,7 +267,7 @@ fn altitude_ranges_nautical_to_astro_twilight() {
         bands.len()
     );
     for p in &bands {
-        let minutes = ((p).end.raw() - (p).start.raw()) * 1440.0;
+        let minutes = ((p).end().raw() - (p).start().raw()) * 1440.0;
         // Each twilight band should be 20-90 minutes
         assert!(
             minutes.value() > 10.0 && minutes.value() < 120.0,
@@ -304,7 +306,7 @@ fn moon_above_horizon_week() {
 #[test]
 fn polaris_always_above_horizon_at_greenwich() {
     // Polaris: RA ≈ 37.95°, Dec ≈ +89.26° (J2000)
-    let polaris = direction::ICRS::new(Degrees::new(37.95), Degrees::new(89.26));
+    let polaris = direction::ICRS::new(Degrees::new(37.95), Degrees::new(89.26)).unwrap();
     let site = greenwich(); // 51.5°N, Polaris is circumpolar here
 
     let window = Interval::new(
@@ -340,7 +342,7 @@ fn polaris_always_above_horizon_at_greenwich() {
         "Polaris should be continuously above horizon, found {} periods",
         up.len()
     );
-    let duration = (up[0]).end.raw() - (up[0]).start.raw();
+    let duration = (up[0]).end().raw() - (up[0]).start().raw();
     assert!(
         (duration - Days::new(1.0)).abs().value() < 0.01,
         "Polaris up-period should span the full day, got {} days",

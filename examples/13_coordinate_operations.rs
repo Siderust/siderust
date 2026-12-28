@@ -28,38 +28,38 @@ fn main() {
     let polaris = spherical::direction::EquatorialMeanJ2000::new(
         Degrees::new(37.9546), // Right Ascension
         Degrees::new(89.2641), // Declination
-    );
+    )
+    .unwrap();
     let sirius = spherical::direction::EquatorialMeanJ2000::new(
         Degrees::new(101.2872), // Right Ascension
         Degrees::new(-16.7161), // Declination
-    );
+    )
+    .unwrap();
 
-    let sep = polaris.angular_separation(&sirius);
+    let sep = polaris.angular_separation(&sirius).to::<Degree>();
     println!(
-        "Polaris  (RA={:.4}°, Dec={:.4}°)",
+        "Polaris  (RA={:.4}, Dec={:.4})",
         polaris.ra(),
         polaris.dec()
     );
-    println!(
-        "Sirius   (RA={:.4}°, Dec={:.4}°)",
-        sirius.ra(),
-        sirius.dec()
-    );
-    println!("  Angular separation = {:.4}°\n", sep);
+    println!("Sirius   (RA={:.4}, Dec={:.4})", sirius.ra(), sirius.dec());
+    println!("  Angular separation = {:.4}\n", sep);
 
-    // Nearby pair, separation should be about 0.71°
+    // Nearby pair, separation should be about 0.66°
     let star_a =
-        spherical::direction::EquatorialMeanJ2000::new(Degrees::new(10.0), Degrees::new(30.0));
+        spherical::direction::EquatorialMeanJ2000::new(Degrees::new(10.0), Degrees::new(30.0))
+            .unwrap();
     let star_b =
-        spherical::direction::EquatorialMeanJ2000::new(Degrees::new(10.5), Degrees::new(30.5));
-    let close_sep = star_a.angular_separation(&star_b);
+        spherical::direction::EquatorialMeanJ2000::new(Degrees::new(10.5), Degrees::new(30.5))
+            .unwrap();
+    let close_sep = star_a.angular_separation(&star_b).to::<Degree>();
     println!("Nearby pair (0.5° apart in both RA and Dec):");
-    println!("  Angular separation = {:.4}°\n", close_sep);
+    println!("  Angular separation = {:.4}\n", close_sep);
 
     // Self-separation must be exactly 0
-    let self_sep = polaris.angular_separation(&polaris);
+    let self_sep = polaris.angular_separation(&polaris).to::<Degree>();
     println!(
-        "Self-separation of Polaris = {:.6}°  (must be 0)\n",
+        "Self-separation of Polaris = {:.6}  (must be 0)\n",
         self_sep
     );
 
@@ -70,11 +70,11 @@ fn main() {
     println!("---------------------------------------------");
 
     // Convert spherical directions to Cartesian unit vectors
-    let polaris_cart = polaris.to_cartesian();
-    let sirius_cart = sirius.to_cartesian();
+    let polaris_cart = polaris.to_cartesian().unwrap();
+    let sirius_cart = sirius.to_cartesian().unwrap();
 
-    // angle_to returns a typed angle in radians
-    let angle_rad = polaris_cart.angle_to(&sirius_cart);
+    // angular_separation returns a typed angle in radians
+    let angle_rad = polaris_cart.angular_separation(&sirius_cart);
     let angle_deg = angle_rad.to::<Degree>();
 
     println!(
@@ -90,12 +90,12 @@ fn main() {
         sirius_cart.z()
     );
     println!(
-        "  angle_to (Cartesian)         = {:.6} = {:.4}",
+        "  angular_separation (Cartesian)         = {:.6} = {:.4}",
         angle_rad, angle_deg
     );
-    println!("  angular_separation (Vincenty) = {:.4}°", sep);
+    println!("  angular_separation (Vincenty) = {:.4}", sep);
     println!(
-        "  Difference                   = {:.2e}°  (near machine epsilon)\n",
+        "  Difference                   = {:.2e}  (near machine epsilon)\n",
         (angle_deg - sep).abs()
     );
 
@@ -108,10 +108,14 @@ fn main() {
     // North celestial pole and a point on the equator are perpendicular
     let north_pole =
         spherical::direction::EquatorialMeanJ2000::new(Degrees::new(0.0), Degrees::new(90.0))
-            .to_cartesian();
+            .unwrap()
+            .to_cartesian()
+            .unwrap();
     let equatorial =
         spherical::direction::EquatorialMeanJ2000::new(Degrees::new(0.0), Degrees::new(0.0))
-            .to_cartesian();
+            .unwrap()
+            .to_cartesian()
+            .unwrap();
 
     println!(
         "dot(North Pole, Equatorial point)   = {:.6}  (must be  0)",
@@ -121,7 +125,9 @@ fn main() {
     // Anti-Polaris: opposite direction on the sky
     let anti_polaris =
         spherical::direction::EquatorialMeanJ2000::new(polaris.ra() + 180.0 * DEG, -polaris.dec())
-            .to_cartesian();
+            .unwrap()
+            .to_cartesian()
+            .unwrap();
     println!(
         "dot(Polaris, anti-Polaris)          = {:.6}  (must be -1)\n",
         polaris_cart.dot(&anti_polaris)
@@ -138,21 +144,26 @@ fn main() {
         Degrees::new(100.0), // ecliptic longitude
         Degrees::new(0.0),   // ecliptic latitude
         1.0,                 // 1 AU
-    );
+    )
+    .unwrap();
     let mars = spherical::position::EclipticMeanJ2000::<AstronomicalUnit>::new(
         Degrees::new(200.0), // ecliptic longitude (~100° further)
         Degrees::new(2.0),   // ecliptic latitude
         1.524,               // ~1.524 AU
-    );
+    )
+    .unwrap();
 
     // Position is Copy, so we can pass by value freely.
-    let eu_dist = earth.distance_to(&mars);
-    let ang_sep_pos = earth.angular_separation(mars); // takes by value (Copy)
+    let eu_dist = earth.try_distance_to(&mars).unwrap();
+    let ang_sep_pos = earth
+        .direction()
+        .angular_separation(&mars.direction())
+        .to::<Degree>();
 
     println!("Earth (lon=100°, lat=0°, r=1.000 AU)");
     println!("Mars  (lon=200°, lat=2°, r=1.524 AU)");
     println!("  Euclidean 3D distance  = {:.4}", eu_dist);
-    println!("  Angular separation     = {:.4}°\n", ang_sep_pos);
+    println!("  Angular separation     = {:.4}\n", ang_sep_pos);
 
     // =========================================================================
     // 5. Same Operations from Cartesian Positions
@@ -160,10 +171,10 @@ fn main() {
     println!("5. CARTESIAN POSITION OPERATIONS");
     println!("---------------------------------");
 
-    let earth_cart = earth.to_cartesian();
-    let mars_cart = mars.to_cartesian();
+    let earth_cart = earth.to_cartesian().unwrap();
+    let mars_cart = mars.to_cartesian().unwrap();
 
-    let eu_dist_cart = earth_cart.distance_to(&mars_cart);
+    let eu_dist_cart = earth_cart.try_distance_to(&mars_cart).unwrap();
     println!("Earth cartesian: {earth_cart}");
     println!("Mars  cartesian: {mars_cart}");
     println!(
@@ -186,25 +197,32 @@ fn main() {
     let vernal_equinox = spherical::direction::EclipticMeanJ2000::new(
         Degrees::new(0.0), // ecliptic longitude
         Degrees::new(0.0), // ecliptic latitude
-    );
+    )
+    .unwrap();
     let summer_solstice = spherical::direction::EclipticMeanJ2000::new(
         Degrees::new(90.0), // 90° along ecliptic
         Degrees::new(0.0),
-    );
+    )
+    .unwrap();
 
-    let equinox_to_solstice = vernal_equinox.angular_separation(&summer_solstice);
+    let equinox_to_solstice = vernal_equinox
+        .angular_separation(&summer_solstice)
+        .to::<Degree>();
     println!(
-        "Vernal Equinox  → Summer Solstice angular sep = {:.4}°  (must be 90°)",
+        "Vernal Equinox  → Summer Solstice angular sep = {:.4}  (must be 90°)",
         equinox_to_solstice
     );
 
     let ecliptic_north = spherical::direction::EclipticMeanJ2000::new(
         Degrees::new(0.0),
         Degrees::new(90.0), // ecliptic north pole
-    );
-    let ecliptic_to_equinox = ecliptic_north.angular_separation(&vernal_equinox);
+    )
+    .unwrap();
+    let ecliptic_to_equinox = ecliptic_north
+        .angular_separation(&vernal_equinox)
+        .to::<Degree>();
     println!(
-        "Ecliptic North Pole → Vernal Equinox ang. sep = {:.4}°  (must be 90°)\n",
+        "Ecliptic North Pole → Vernal Equinox ang. sep = {:.4}  (must be 90°)\n",
         ecliptic_to_equinox
     );
 

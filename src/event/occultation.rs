@@ -81,8 +81,8 @@ impl Geometry {
         let b = occulter - observer;
         let target_range = a.magnitude();
         let occulter_range = b.magnitude();
-        let u = a.normalize().ok_or(Error::Geometry)?;
-        let v = b.normalize().ok_or(Error::Geometry)?;
+        let u = a.normalize().map_err(|_| Error::Geometry)?;
+        let v = b.normalize().map_err(|_| Error::Geometry)?;
         // Half-angle formula retains precision when the centers coincide.
         let norm = |x: f64, y: f64, z: f64| (x * x + y * y + z * z).sqrt();
         let minus = norm(u.x() - v.x(), u.y() - v.y(), u.z() - v.z());
@@ -312,11 +312,11 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
     fn spans(&self, window: Span, gap: fn(Geometry) -> f64) -> Result<Vec<Span>, Error> {
         let mut spans: Vec<Span> = Vec::new();
         let zero = |v: f64| if v.abs() <= self.epsilon { 0. } else { v };
-        let mut left = window.start;
+        let mut left = window.start();
         let mut a = zero(gap(self.at(left)?));
-        while left < window.end {
-            let right = if window.end - left <= self.step {
-                window.end
+        while left < window.end() {
+            let right = if window.end() - left <= self.step {
+                window.end()
             } else {
                 left + self.step
             };
@@ -356,8 +356,8 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
                         (root, hi)
                     }
                 };
-                if let Some(last) = spans.last_mut().filter(|s| s.end == start) {
-                    last.end = end;
+                if let Some(last) = spans.last_mut().filter(|s| s.end() == start) {
+                    *last = Span::new(last.start(), end);
                 } else {
                     spans.push(Span::new(start, end));
                 }
@@ -375,19 +375,19 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
         gap: fn(Geometry) -> f64,
     ) -> Result<Vec<Mjd>, Error> {
         let mut times = Vec::new();
-        if span.start > window.start || gap(self.at(span.start)?).abs() <= self.epsilon {
-            times.push(span.start);
+        if span.start() > window.start() || gap(self.at(span.start())?).abs() <= self.epsilon {
+            times.push(span.start());
         }
-        if span.end != span.start
-            && (span.end < window.end || gap(self.at(span.end)?).abs() <= self.epsilon)
+        if span.end() != span.start()
+            && (span.end() < window.end() || gap(self.at(span.end())?).abs() <= self.epsilon)
         {
-            times.push(span.end);
+            times.push(span.end());
         }
         Ok(times)
     }
 
     fn event(&self, span: Span, window: Span) -> Result<Option<Event>, Error> {
-        let mut closest = span.start;
+        let mut closest = span.start();
         let mut geometry = self.at(closest)?;
         if geometry.occulter_range > geometry.target_range {
             return Ok(None);
@@ -397,10 +397,10 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
         }
         let mut peak = closest;
         let mut obscured = geometry.fraction();
-        let mut left = span.start;
-        while left < span.end {
-            let right = if span.end - left <= self.step {
-                span.end
+        let mut left = span.start();
+        while left < span.end() {
+            let right = if span.end() - left <= self.step {
+                span.end()
             } else {
                 left + self.step
             };
@@ -428,8 +428,8 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
         let external = self.contacts(span, window, Geometry::external)?;
         let mut internal = Vec::new();
         let mut kind = Kind::Partial;
-        if span.start == span.end {
-            kind = if span.start == window.start || span.end == window.end {
+        if span.start() == span.end() {
+            kind = if span.start() == window.start() || span.end() == window.end() {
                 Kind::Boundary
             } else {
                 Kind::Grazing
@@ -440,9 +440,9 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
         } else {
             for inner in self.spans(span, Geometry::internal)? {
                 internal.extend(self.contacts(inner, span, Geometry::internal)?);
-                let t = inner.start + inner.length() * 0.5;
+                let t = inner.start() + inner.length() * 0.5;
                 let g = self.at(t)?;
-                if inner.start < inner.end {
+                if inner.start() < inner.end() {
                     if g.occulter >= g.target {
                         kind = Kind::Total;
                     } else if kind != Kind::Total {
@@ -456,8 +456,8 @@ impl<F: Fn(Mjd) -> Result<Geometry, Error>> Search<F> {
             }
         }
         Ok(Some(Event {
-            start: span.start,
-            end: span.end,
+            start: span.start(),
+            end: span.end(),
             external,
             internal,
             closest,

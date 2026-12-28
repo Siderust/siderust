@@ -78,8 +78,8 @@ fn print_periods_for_type(
     );
 
     for p in periods {
-        let s = p.start.to_chrono().expect("valid UTC");
-        let e = p.end.to_chrono().expect("valid UTC");
+        let s = p.start().to_chrono().expect("valid UTC");
+        let e = p.end().to_chrono().expect("valid UTC");
         println!(
             "  - {} -> {} ({:.1} h)",
             s.format("%Y-%m-%dT%H:%M:%S"),
@@ -115,7 +115,8 @@ fn main() {
         Degrees::new(lon_deg),
         Degrees::new(lat_deg),
         Quantity::<Meter>::new(height_m),
-    );
+    )
+    .unwrap();
     let week = week_period_from_date(start_date);
 
     let night_types = [
@@ -130,7 +131,9 @@ fn main() {
     println!("==========================");
     println!(
         "Site: lat={} lon={} height={}",
-        site.lat, site.lon, site.height
+        site.latitude(),
+        site.longitude(),
+        site.ellipsoidal_height()
     );
     println!("Week start: {} UTC\n", start_date);
 

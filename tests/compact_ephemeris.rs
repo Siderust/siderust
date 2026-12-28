@@ -241,12 +241,14 @@ fn offline_topocentric_geometry() {
             Degrees::new(-0.1275),
             Degrees::new(51.507222),
             Meters::new(0.0),
-        ),
+        )
+        .unwrap(),
         Geodetic::<ECEF>::new(
             Degrees::new(179.8725),
             Degrees::new(-51.507222),
             Meters::new(0.0),
-        ),
+        )
+        .unwrap(),
     ];
     // Match the convenience functions' default context without loading an
     // EOP table. The default provider supplies its built-in UT1 fallback.
@@ -265,17 +267,20 @@ fn offline_topocentric_geometry() {
             EquatorialTrueOfDate,
             _,
         >(&moon_relative, &jd, &ctx)
-        .to_spherical();
+        .to_spherical()
+        .unwrap();
         let sun_relative: Position<Topocentric, _, _> = sun_eq.to_center_with(site, jd, &ctx);
         let sun_topo = siderust::coordinates::transform::PositionAstroExt::to_frame_with::<
             EquatorialTrueOfDate,
             _,
         >(&sun_relative, &jd, &ctx)
-        .to_spherical();
-        let moon_cart = moon_topo.to_cartesian();
+        .to_spherical()
+        .unwrap();
+        let moon_cart = moon_topo.to_cartesian().unwrap();
         let moon_km = moon_cart.as_array().map(|axis| axis.value());
         let sun_km = sun_topo
             .to_cartesian()
+            .unwrap()
             .to_unit::<Kilometer>()
             .as_array()
             .map(|axis| axis.value());
@@ -293,7 +298,8 @@ fn offline_topocentric_geometry() {
             EquatorialTrueOfDate,
             _,
         >(&relative_au, &jd, &ctx)
-        .to_spherical();
+        .to_spherical()
+        .unwrap();
         // Equivalence to within 10 µm, allowing f64 roundoff through the rotations.
         for (metric, error) in [
             (
@@ -302,12 +308,13 @@ fn offline_topocentric_geometry() {
             ),
             (
                 "recovered geocentric Moon (km)",
-                recovered.distance_to(&moon),
+                recovered.try_distance_to(&moon).unwrap(),
             ),
             (
                 "Moon AU/km conversion (km)",
                 moon_in_au
                     .to_cartesian()
+                    .unwrap()
                     .to_unit::<Kilometer>()
                     .try_distance_to(&moon_cart)
                     .unwrap(),
@@ -386,7 +393,8 @@ fn offline_topocentric_geometry() {
 
     // Antipodal observers shift the common vectors by twice the same
     // WGS84 site radius. Direction changes scale inversely with distance.
-    let site_xyz: Position<Geocentric, ECEF, Kilometer> = sites[0].to_cartesian();
+    let site_xyz: Position<Geocentric, ECEF, Kilometer> =
+        sites[0].to_cartesian().expect("valid coordinates");
     for (body, a, b) in [("Moon", moon_a, moon_b), ("Sun", sun_a, sun_b)] {
         let baseline = norm(difference(a, b));
         assert_below(
@@ -453,7 +461,8 @@ fn de440s_erfa_pointing_and_velocity() {
             Degrees::new(lon_deg),
             Degrees::new(lat_deg),
             Meters::new(height_m),
-        );
+        )
+        .unwrap();
         let (body, ecliptic) = if body_id == 301.0 {
             (
                 "Moon".to_owned(),
@@ -508,14 +517,22 @@ fn de440s_erfa_pointing_and_velocity() {
                 EquatorialTrueOfDate,
                 _,
             >(&topo, &jd, &model);
-            let angles = project_position_with(&of_date.to_spherical(), jd, &model);
+            let angles = project_position_with(
+                &of_date.to_spherical().expect("valid coordinates"),
+                jd,
+                &model,
+            );
             horizon_vector(angles.az().value(), angles.alt().value())
         };
         let observed = horizontal(&eq);
         let ref_horizon = horizon_vector(az_deg, alt_deg);
         let velocity = CompactEphemeris::try_earth_barycentric_velocity(jd).unwrap();
         let direction = apply_aberration_to_direction_with_velocity(
-            eq.to_spherical().direction().to_cartesian(),
+            eq.to_spherical()
+                .unwrap()
+                .direction()
+                .to_cartesian()
+                .unwrap(),
             &velocity.to_frame(),
         );
         let range = ecliptic.distance();

@@ -170,12 +170,10 @@ impl<'a> Star<'a> {
         // when proper-motion-only is used, distance is preserved on the AU
         // axis to keep the typed signature happy.
         let pos_ly = self.coordinate.get_position();
-        let r_au = pos_ly.distance.to::<AstronomicalUnit>();
-        let pos_au = position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
-            pos_ly.ra(),
-            pos_ly.dec(),
-            r_au.value(),
-        );
+        let r_au = pos_ly.radial_distance().to::<AstronomicalUnit>();
+        let pos_au =
+            position::EquatorialMeanJ2000::<AstronomicalUnit>::new(pos_ly.ra(), pos_ly.dec(), r_au)
+                .map_err(|_| crate::astro::proper_motion::ProperMotionError::InvalidCoordinates)?;
 
         // Full Hipparcos-style propagation when we have both parallax and
         // radial velocity. Otherwise fall back to transverse-only PM.
@@ -229,7 +227,7 @@ impl From<&Star<'_>> for direction::ICRS {
     /// `EquatorialMeanJ2000` frame convention used throughout the crate.
     fn from(star: &Star<'_>) -> Self {
         let pos = star.coordinate.get_position();
-        Self::new(pos.azimuth, pos.polar)
+        Self::new(pos.azimuth_angle(), pos.polar_angle()).expect("valid coordinates")
     }
 }
 
@@ -257,11 +255,14 @@ mod tests {
 
     fn make_pos() -> position::EquatorialMeanJ2000<LightYear> {
         // new_unchecked(polar=dec, azimuth=ra, distance)
-        position::EquatorialMeanJ2000::<LightYear>::new_unchecked(
+        match position::EquatorialMeanJ2000::<LightYear>::from_canonical(
             Degrees::new(5.7),
             Degrees::new(45.0),
             LightYears::new(4.37),
-        )
+        ) {
+            Ok(v) => v,
+            Err(_) => panic!("invalid catalog coordinates"),
+        }
     }
 
     fn simple_coord() -> CoordinateWithPM<position::EquatorialMeanJ2000<LightYear>> {
@@ -331,8 +332,8 @@ mod tests {
         let s = simple_star();
         let dir = direction::ICRS::from(&s);
         let pos = s.coordinate.get_position();
-        assert!((dir.azimuth.value() - pos.azimuth.value()).abs() < 1e-9);
-        assert!((dir.polar.value() - pos.polar.value()).abs() < 1e-9);
+        assert!((dir.azimuth_angle().value() - pos.azimuth_angle().value()).abs() < 1e-9);
+        assert!((dir.polar_angle().value() - pos.polar_angle().value()).abs() < 1e-9);
     }
 
     #[test]
@@ -340,8 +341,8 @@ mod tests {
         let s = simple_star();
         let tracked = s.track(J2000);
         let from_ref = direction::ICRS::from(&s);
-        assert_eq!(tracked.azimuth, from_ref.azimuth);
-        assert_eq!(tracked.polar, from_ref.polar);
+        assert_eq!(tracked.azimuth_angle(), from_ref.azimuth_angle());
+        assert_eq!(tracked.polar_angle(), from_ref.polar_angle());
     }
 
     #[test]

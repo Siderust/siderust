@@ -305,8 +305,8 @@ struct SiteGeometry {
 impl SiteGeometry {
     fn new(site: &Geodetic<ECEF>) -> Self {
         Self {
-            position: site.to_cartesian::<Meter>(),
-            enu: EnuBasis::geodetic(site.lon, site.lat),
+            position: site.to_cartesian::<Meter>().expect("valid coordinates"),
+            enu: EnuBasis::geodetic(site.longitude(), site.latitude()),
         }
     }
 
@@ -338,7 +338,7 @@ impl SiteGeometry {
 /// ).unwrap();
 /// let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle).unwrap());
 ///
-/// let station = Geodetic::<ECEF>::new(Degrees::new(-3.7), Degrees::new(40.4), Meters::new(650.0));
+/// let station = Geodetic::<ECEF>::new(Degrees::new(-3.7), Degrees::new(40.4), Meters::new(650.0)).unwrap();
 /// let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
 /// let window = Interval::new(start, start + Hours::new(6.0).to::<Day>());
 ///
@@ -346,7 +346,7 @@ impl SiteGeometry {
 ///     .try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())
 ///     .unwrap();
 /// for pass in &passes {
-///     assert!(pass.end > pass.start);
+///     assert!(pass.end() > pass.start());
 /// }
 /// ```
 #[derive(Debug, Clone)]
@@ -517,7 +517,7 @@ where
 }
 
 fn validate_window<E>(window: Interval<ModifiedJulianDate>) -> Result<(), OrbitalAltitudeError<E>> {
-    if window.start.raw().value().is_finite() && window.end.raw().value().is_finite() {
+    if window.start().raw().value().is_finite() && window.end().raw().value().is_finite() {
         Ok(())
     } else {
         Err(OrbitalAltitudeError::InvalidEpoch)
@@ -665,6 +665,7 @@ mod tests {
 
     fn equator_site() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     fn window(a: f64, b: f64) -> Interval<ModifiedJulianDate> {
@@ -696,7 +697,7 @@ mod tests {
         // 0.2 day / (1/16 day) ≈ 3.2 passes
         assert!((3..=4).contains(&passes.len()), "{passes:?}");
         for p in &passes {
-            assert!(p.end > p.start);
+            assert!(p.end() > p.start());
         }
         // Analytic half-duration of a >10° pass for r = 7000 km, R = 6378.137 km.
         let r_e = 6378.137_f64;
@@ -705,9 +706,9 @@ mod tests {
         let half_days = lambda / rate;
         let central = passes
             .iter()
-            .find(|p| p.start.raw().value() < 60_000.0 && p.end.raw().value() > 60_000.0)
+            .find(|p| p.start().raw().value() < 60_000.0 && p.end().raw().value() > 60_000.0)
             .unwrap();
-        let measured = (central.end.raw().value() - central.start.raw().value()) / 2.0;
+        let measured = (central.end().raw().value() - central.start().raw().value()) / 2.0;
         assert!(
             (measured - half_days).abs() < 1e-7,
             "{measured} vs {half_days}"
@@ -775,13 +776,14 @@ mod tests {
             .try_event_above_threshold(&equator_site(), w, Degrees::new(5.0), SearchOpts::default())
             .unwrap();
         assert_eq!(up.len(), 1);
-        assert_eq!(up[0].start, w.start);
-        assert_eq!(up[0].end, w.end);
+        assert_eq!(up[0].start(), w.start());
+        assert_eq!(up[0].end(), w.end());
         let below = target
             .try_event_below_threshold(&equator_site(), w, Degrees::new(5.0), SearchOpts::default())
             .unwrap();
         assert!(below.is_empty());
-        let far = Geodetic::<ECEF>::new(Degrees::new(180.0), Degrees::new(0.0), Meters::new(0.0));
+        let far = Geodetic::<ECEF>::new(Degrees::new(180.0), Degrees::new(0.0), Meters::new(0.0))
+            .unwrap();
         assert!(target
             .try_event_above_threshold(&far, w, Degrees::new(0.0), SearchOpts::default())
             .unwrap()

@@ -93,7 +93,7 @@ impl Sun {
 
         let true_cart =
             cartesian::Position::<Geocentric, frames::EquatorialTrueOfDate, U>::new(x_t, y_t, z_t);
-        spherical::Position::from_cartesian(&true_cart)
+        spherical::Position::from_cartesian(&true_cart).expect("valid coordinates")
     }
 
     /// Returns the Sun's geometric topocentric position in the true equator
@@ -119,6 +119,7 @@ impl Sun {
         relative
             .to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx)
             .to_spherical()
+            .expect("valid coordinates")
     }
 
     /// Returns the Sun's **horizontal coordinates** (altitude, azimuth) as seen
@@ -145,7 +146,7 @@ impl Sun {
     /// use siderust::time::{JulianDate, ModifiedJulianDate};
     /// use siderust::qtty::*;
     ///
-    /// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+    /// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
     ///
     /// // Using JulianDate
     /// let sun_pos = Sun::get_horizontal::<AstronomicalUnit>(siderust::J2000, site);
@@ -189,6 +190,7 @@ impl Sun {
         let geo_ecl: cartesian::position::EclipticMeanJ2000<AstronomicalUnit, Geocentric> =
             helio.transform(jd);
         spherical::Position::from_cartesian(&geo_ecl)
+            .expect("finite solar coordinates")
             .direction()
             .lon()
             .to::<Radian>()
@@ -213,7 +215,7 @@ mod tests {
             "Got RA: {}, Dec: {}, Dist: {}",
             pos.ra(),
             pos.dec(),
-            pos.distance
+            pos.radial_distance()
         );
 
         assert!(
@@ -229,7 +231,7 @@ mod tests {
             expected_dec
         );
         assert!(
-            (pos.distance - AstronomicalUnits::new(expected_dist)).abs()
+            (pos.radial_distance() - AstronomicalUnits::new(expected_dist)).abs()
                 < AstronomicalUnits::new(0.2)
         );
     }

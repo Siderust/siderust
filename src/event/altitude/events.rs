@@ -120,7 +120,7 @@ pub(super) fn crossing_events_from_labelled(
 /// use siderust::time::{ModifiedJulianDate, MJD, Interval};
 /// use siderust::qtty::*;
 ///
-/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
 /// let window = Interval::new(
 ///     siderust::ModifiedJulianDate::new(60000.0),
 ///     siderust::ModifiedJulianDate::new(60001.0),
@@ -542,6 +542,7 @@ mod tests {
             Degrees::new(51.4769),
             Quantity::<Meter>::new(0.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn roque_like() -> Geodetic<ECEF> {
@@ -550,6 +551,7 @@ mod tests {
             Degrees::new(28.762),
             Quantity::<Meter>::new(2396.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn cta_s() -> Geodetic<ECEF> {
@@ -558,6 +560,7 @@ mod tests {
             Degrees::new(-24.627222),
             Quantity::<Meter>::new(2100.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn polar_summer() -> Geodetic<ECEF> {
@@ -566,6 +569,7 @@ mod tests {
             Degrees::new(89.0),
             Quantity::<Meter>::new(0.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn utc_datetime_as_tt_mjd(
@@ -594,11 +598,11 @@ mod tests {
         );
         for (actual, expected) in actual.iter().zip(expected.iter()) {
             assert!(
-                (actual.start.raw() - expected.start.raw()).abs() < Days::new(1e-6),
+                (actual.start().raw() - expected.start().raw()).abs() < Days::new(1e-6),
                 "start mismatch: actual={actual:?} expected={expected:?}"
             );
             assert!(
-                (actual.end.raw() - expected.end.raw()).abs() < Days::new(1e-6),
+                (actual.end().raw() - expected.end().raw()).abs() < Days::new(1e-6),
                 "end mismatch: actual={actual:?} expected={expected:?}"
             );
         }
@@ -753,8 +757,8 @@ mod tests {
 
         assert_eq!(below.len(), specialized.len());
         for (actual, expected) in below.iter().zip(specialized.iter()) {
-            assert!((actual.start.raw() - expected.start.raw()).abs() < Days::new(1e-6));
-            assert!((actual.end.raw() - expected.end.raw()).abs() < Days::new(1e-6));
+            assert!((actual.start().raw() - expected.start().raw()).abs() < Days::new(1e-6));
+            assert!((actual.end().raw() - expected.end().raw()).abs() < Days::new(1e-6));
         }
     }
 

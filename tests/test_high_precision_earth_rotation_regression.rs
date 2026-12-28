@@ -38,18 +38,18 @@ fn tod_unit_position(
     ra_deg: f64,
     dec_deg: f64,
 ) -> spherical::Position<Topocentric, frames::EquatorialTrueOfDate, AstronomicalUnit> {
-    affn::spherical::Position::<Topocentric, frames::EquatorialTrueOfDate, AstronomicalUnit>::new_unchecked_with_params(
+    affn::spherical::Position::<Topocentric, frames::EquatorialTrueOfDate, AstronomicalUnit>::new_with_params(
         site,
         Degrees::new(dec_deg),
         Degrees::new(ra_deg),
         AstronomicalUnits::new(1.0),
-    )
+    ).unwrap()
 }
 
 #[test]
 fn horizontal_true_of_date_matches_sofa_roque_sirius_2020() {
     let jd_tt = JulianDate::try_new(Days::new(2_459_015.5)).unwrap();
-    let site = Geodetic::<ECEF>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M);
+    let site = Geodetic::<ECEF>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M).unwrap();
     let eq = tod_unit_position(site, 101.287, -16.716);
     let ctx: AstroContext = AstroContext::default();
 
@@ -73,7 +73,7 @@ fn horizontal_true_of_date_matches_sofa_roque_sirius_2020() {
 #[test]
 fn horizontal_true_of_date_matches_sofa_greenwich_2024() {
     let jd_tt = JulianDate::try_new(Days::new(2_460_310.25)).unwrap();
-    let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+    let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
     let eq = tod_unit_position(site, 210.1234, 35.6789);
     let ctx: AstroContext = AstroContext::default();
 
@@ -135,7 +135,8 @@ fn assert_site_vector<Eop: EopProvider + Default>(
 fn topocentric_site_vector_matches_sofa_chain_roque_2020() {
     assert_site_vector::<NullEop>(
         2_459_015.5,
-        Geodetic::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M),
+        Geodetic::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M)
+            .expect("valid geodetic coordinates"),
         [-2_333.676_983_87, -5_085.751_188_61, 3_055.743_414_41],
     );
 }
@@ -160,7 +161,8 @@ fn topocentric_site_vector_matches_sofa_chain_paranal_with_eop() {
     // Southern latitude and a different ERA probe the rotation composition.
     assert_site_vector::<ParanalEop>(
         2_460_310.25,
-        Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M),
+        Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M)
+            .expect("valid geodetic coordinates"),
         [2_799.501_427_33, -5_080.725_942_18, -2_648.816_162_52],
     );
 }
@@ -168,8 +170,8 @@ fn topocentric_site_vector_matches_sofa_chain_paranal_with_eop() {
 #[test]
 fn topocentric_composition_preserves_site_range_and_context() {
     let jd = JulianDate::new(2_460_310.25);
-    let site = Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M);
-    let other_site = Geodetic::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+    let site = Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M).unwrap();
+    let other_site = Geodetic::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
     let target =
         position::EquatorialMeanJ2000::<Kilometer, Geocentric>::new(384_400.0, 52_000.0, -23_000.0);
     let context = AstroContext::<DefaultEphemeris, OffsetEop>::default();
@@ -178,19 +180,20 @@ fn topocentric_composition_preserves_site_range_and_context() {
         target.to_center_with(site, jd, &model);
     let equatorial = relative
         .to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &model)
-        .to_spherical();
+        .to_spherical()
+        .unwrap();
     let icrs = relative.to_frame_with::<frames::ICRS, _>(&jd, &model);
     let via_icrs = icrs.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &model);
     assert!(
         equatorial
             .direction()
-            .angular_separation(&via_icrs.to_spherical().direction())
+            .angular_separation(&via_icrs.to_spherical().unwrap().direction())
             < 1.0e-10 * DEG
     );
 
     let horizon = project_position_with(&equatorial, jd, &model);
     assert_eq!(horizon.center_params(), &site);
-    assert_eq!(horizon.distance, equatorial.distance);
+    assert_eq!(horizon.radial_distance(), equatorial.radial_distance());
     let direction = project_direction_with(&equatorial.direction(), &site, jd, &model);
     assert_eq!(
         (horizon.alt(), horizon.az()),
@@ -199,7 +202,7 @@ fn topocentric_composition_preserves_site_range_and_context() {
 
     let recovered = unproject_position_with(&horizon, jd, &model);
     assert_eq!(recovered.center_params(), &site);
-    assert_eq!(recovered.distance, equatorial.distance);
+    assert_eq!(recovered.radial_distance(), equatorial.radial_distance());
     assert!(
         recovered
             .direction()
@@ -210,7 +213,11 @@ fn topocentric_composition_preserves_site_range_and_context() {
     let recentered: position::EquatorialMeanJ2000<Kilometer, Topocentric> =
         target.to_center_with(other_site, jd, &model);
     let other = recentered.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &model);
-    let other_horizon = project_position_with(&other.to_spherical(), jd, &model);
+    let other_horizon = project_position_with(
+        &other.to_spherical().expect("valid coordinates"),
+        jd,
+        &model,
+    );
     assert_eq!(other_horizon.center_params(), &other_site);
     let reprojected = project_direction_with(&equatorial.direction(), &other_site, jd, &model);
     assert!(other_horizon.direction().angular_separation(&reprojected) > 0.01 * DEG);
@@ -274,16 +281,19 @@ fn assert_erfa_horizon<Nut: NutationModel>(
 fn horizontal_with_eop_matches_erfa_2000b() {
     assert_erfa_horizon::<Iau2000B>(
         JulianDate::new(2_459_015.5),
-        Geodetic::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M),
-        spherical::Direction::<frames::EquatorialTrueOfDate>::new(101.287 * DEG, -16.716 * DEG),
+        Geodetic::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M).unwrap(),
+        spherical::Direction::<frames::EquatorialTrueOfDate>::new(101.287 * DEG, -16.716 * DEG)
+            .unwrap(),
         spherical::Direction::<frames::Horizontal>::new(
             -55.079_775_062_185_17 * DEG,
             282.289_250_395_418 * DEG,
-        ),
+        )
+        .unwrap(),
         spherical::Direction::<frames::Horizontal>::new(
             -55.079_824_889_797_85 * DEG,
             282.289_156_280_150_9 * DEG,
-        ),
+        )
+        .unwrap(),
     );
 }
 
@@ -292,16 +302,19 @@ fn horizontal_with_eop_matches_erfa_2000b() {
 fn horizontal_with_eop_matches_erfa_2006a() {
     assert_erfa_horizon::<Iau2006A>(
         JulianDate::new(2_460_310.25),
-        Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M),
-        spherical::Direction::<frames::EquatorialTrueOfDate>::new(210.1234 * DEG, 35.6789 * DEG),
+        Geodetic::new(-70.403 * DEG, -24.625 * DEG, 2635.0 * M).unwrap(),
+        spherical::Direction::<frames::EquatorialTrueOfDate>::new(210.1234 * DEG, 35.6789 * DEG)
+            .unwrap(),
         spherical::Direction::<frames::Horizontal>::new(
             -13.374_342_598_225_061 * DEG,
             303.401_387_018_247_36 * DEG,
-        ),
+        )
+        .unwrap(),
         spherical::Direction::<frames::Horizontal>::new(
             -13.374_375_514_929_3 * DEG,
             303.401_324_952_877_9 * DEG,
-        ),
+        )
+        .unwrap(),
     );
 }
 
@@ -311,7 +324,7 @@ fn assert_round_trips<Nut: NutationModel>() {
     let tolerance = 1.0e-10 * DEG;
     for jd in [JulianDate::new(2_459_015.5), JulianDate::new(2_460_310.25)] {
         for (lon, lat) in [(-70.403, -24.625), (45.0, 90.0), (-120.0, -90.0)] {
-            let site = Geodetic::new(lon * DEG, lat * DEG, 0.0 * M);
+            let site = Geodetic::new(lon * DEG, lat * DEG, 0.0 * M).unwrap();
             for (ra, dec) in [
                 (0.0, 90.0),
                 (123.0, -90.0),
@@ -319,7 +332,8 @@ fn assert_round_trips<Nut: NutationModel>() {
                 (75.0, 0.0),
             ] {
                 let eq =
-                    spherical::Direction::<frames::EquatorialTrueOfDate>::new(ra * DEG, dec * DEG);
+                    spherical::Direction::<frames::EquatorialTrueOfDate>::new(ra * DEG, dec * DEG)
+                        .unwrap();
                 let hz = project_direction_with(&eq, &site, jd, &model);
                 let back = unproject_direction_with(&hz, &site, jd, &model);
                 assert!(back.angular_separation(&eq) < tolerance);
@@ -330,7 +344,8 @@ fn assert_round_trips<Nut: NutationModel>() {
                 (359.999, 0.000_001),
                 (0.001, -0.000_001),
             ] {
-                let hz = spherical::Direction::<frames::Horizontal>::new(alt * DEG, az * DEG);
+                let hz =
+                    spherical::Direction::<frames::Horizontal>::new(alt * DEG, az * DEG).unwrap();
                 let eq = unproject_direction_with(&hz, &site, jd, &model);
                 let back = project_direction_with(&eq, &site, jd, &model);
                 assert!(back.angular_separation(&hz) < tolerance);

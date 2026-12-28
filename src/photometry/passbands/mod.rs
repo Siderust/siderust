@@ -79,12 +79,14 @@ pub fn johnson_v() -> &'static SampledSpectrum<Nanometer, Throughput> {
 
 /// Dimensionless unit marker for filter throughput values ∈ [0, 1].
 ///
-/// `RATIO = 1.0`; canonical SI dimension is dimensionless.
+/// `FACTOR = 1.0`; canonical SI dimension is dimensionless.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Throughput;
 
+impl crate::ext_qtty::QuantityKind for Throughput {}
 impl Unit for Throughput {
-    const RATIO: f64 = 1.0;
+    type Kind = Self;
+    const FACTOR: crate::ext_qtty::ConversionFactor = crate::ext_qtty::ConversionFactor::unity();
     type Dim = crate::ext_qtty::Dimensionless;
     const SYMBOL: &'static str = "";
 }

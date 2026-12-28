@@ -166,7 +166,7 @@ fn make_az_unwrapped_fn<'a, T: AzimuthProvider>(
 /// use siderust::time::{ModifiedJulianDate, MJD, Interval};
 /// use siderust::qtty::*;
 ///
-/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
 /// let window = Interval::new(
 ///     siderust::ModifiedJulianDate::new(60000.0),
 ///     siderust::ModifiedJulianDate::new(60001.0),
@@ -435,6 +435,7 @@ mod tests {
 
     fn greenwich() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     fn one_day() -> Interval<ModifiedJulianDate> {
@@ -534,7 +535,7 @@ mod tests {
             .chain(outside.iter())
             .map(|p| p.length().value())
             .sum();
-        let window_duration = (window.end.raw() - window.start.raw()).value();
+        let window_duration = (window.end().raw() - window.start().raw()).value();
         assert!(
             (total - window_duration).abs() < 1e-6,
             "inside + outside durations must equal the window"

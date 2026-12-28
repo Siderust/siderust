@@ -70,7 +70,7 @@
 //! use siderust::time::{ModifiedJulianDate, Interval};
 //! use siderust::qtty::*;
 //!
-//! let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+//! let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
 //! let window = Interval::new(
 //!     siderust::ModifiedJulianDate::new(60000.0),
 //!     siderust::ModifiedJulianDate::new(60001.0),

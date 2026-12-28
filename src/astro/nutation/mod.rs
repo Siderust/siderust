@@ -349,9 +349,9 @@ pub fn nutation_iau2000b(jd: JulianDate) -> Nutation2000B {
 /// * SOFA routine `iauNum00b`
 pub fn nutation_rotation_iau2000b(jd: JulianDate) -> Rotation3 {
     let nut = nutation_iau2000b(jd);
-    Rotation3::rx(nut.mean_obliquity + nut.deps)
-        * Rotation3::rz(nut.dpsi)
-        * Rotation3::rx(-nut.mean_obliquity)
+    Rotation3::rx(nut.mean_obliquity + nut.deps).expect("finite rotation angles")
+        * Rotation3::rz(nut.dpsi).expect("finite rotation angles")
+        * Rotation3::rx(-nut.mean_obliquity).expect("finite rotation angles")
 }
 
 #[cfg(test)]

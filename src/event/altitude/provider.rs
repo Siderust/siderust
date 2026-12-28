@@ -416,7 +416,7 @@ where
     let ctx: AstroContext = AstroContext::default();
     let relative: cartesian::Position<Topocentric, _, _> = geo_equ.to_center_with(*site, jd, &ctx);
     let topo = relative.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
-    let horiz = project_position_with(&topo.to_spherical(), jd, &ctx);
+    let horiz = project_position_with(&topo.to_spherical().expect("valid coordinates"), jd, &ctx);
     horiz.alt().to::<Radian>()
 }
 
@@ -475,6 +475,7 @@ mod tests {
 
     fn greenwich() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     fn one_day_window() -> Interval<ModifiedJulianDate> {
@@ -505,7 +506,7 @@ mod tests {
         );
         assert_eq!(periods.len(), 1);
         assert!(
-            ((periods[0].end.raw() - periods[0].start.raw()) - Days::new(1.0)).abs()
+            ((periods[0].end().raw() - periods[0].start().raw()) - Days::new(1.0)).abs()
                 < Days::new(0.01)
         );
     }

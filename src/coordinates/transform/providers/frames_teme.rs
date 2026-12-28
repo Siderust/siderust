@@ -33,7 +33,7 @@ impl FrameRotationProvider<TEME, EquatorialTrueOfDate> for () {
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Rotation3 {
         let nut = Nut::nutation(jd);
-        Rotation3::rz(nut.dpsi * nut.mean_obliquity.cos())
+        Rotation3::rz(nut.dpsi * nut.mean_obliquity.cos()).expect("finite rotation angles")
     }
 }
 

@@ -34,7 +34,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
 
     // Station: Barcelona, 12 m above the WGS-84 ellipsoid.
-    let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0));
+    let station =
+        Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0)).unwrap();
 
     // Search window: 24 h from the TLE epoch (UTC → TT via tempoch leap tables).
     let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
@@ -54,14 +55,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (i, pass) in passes.iter().enumerate() {
         let peak = culminations
             .iter()
-            .filter(|c| c.kind == CulminationKind::Max && c.mjd >= pass.start && c.mjd <= pass.end)
+            .filter(|c| {
+                c.kind == CulminationKind::Max && c.mjd >= pass.start() && c.mjd <= pass.end()
+            })
             .map(|c| c.altitude)
             .max_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
         println!(
             "pass {}: AOS {:.6}  LOS {:.6}  duration {:>5.0}  max elevation {:>5.1}",
             i + 1,
-            pass.start,
-            pass.end,
+            pass.start(),
+            pass.end(),
             pass.length().to::<Second>(),
             peak.unwrap_or(Degrees::new(f64::NAN)),
         );
@@ -78,7 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Errors are explicit: a window with a non-finite bound is rejected rather
     // than silently producing an empty result.
-    let bad = Interval::new(ModifiedJulianDate::new(f64::INFINITY), window.end);
+    let bad = Interval::new(ModifiedJulianDate::new(f64::INFINITY), window.end());
     assert!(iss.try_above_threshold(&station, bad, mask, opts).is_err());
     Ok(())
 }

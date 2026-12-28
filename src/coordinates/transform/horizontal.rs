@@ -71,7 +71,7 @@ impl ToHorizontal for Direction<EquatorialTrueOfDate> {
     ) -> Direction<Horizontal> {
         let rotation = equinox_to_terrestrial(*jd_ut1, *jd_tt);
         let [n, e, u] = project_cartesian(self.as_array(), site, rotation);
-        Direction::new_unchecked(n, e, u)
+        Direction::new(n, e, u).expect("nonzero finite direction")
     }
 }
 
@@ -110,12 +110,12 @@ pub fn project_direction_with<Ctx: TransformContext>(
 /// let jd = siderust::JulianDate::new(2_460_310.25);
 /// let context: AstroContext = AstroContext::default();
 /// let model = context.with_model::<Iau2000B>();
-/// let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M);
+/// let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M).unwrap();
 /// let moon = DefaultEphemeris::moon_geocentric(jd);
 /// let target: Position<Geocentric, EquatorialMeanJ2000, _> = moon.to_frame_with(&jd, &model);
 /// let relative: Position<Topocentric, _, _> = target.to_center_with(site, jd, &model);
 /// let equatorial = relative.to_frame_with::<EquatorialTrueOfDate, _>(&jd, &model);
-/// let horizontal = project_position_with(&equatorial.to_spherical(), jd, &model);
+/// let horizontal = project_position_with(&equatorial.to_spherical().unwrap(), jd, &model);
 /// assert_eq!(horizontal.center_params(), &site);
 /// ```
 ///
@@ -126,7 +126,7 @@ pub fn project_direction_with<Ctx: TransformContext>(
 /// use siderust::qtty::{Kilometer, DEG, KM};
 ///
 /// let target: Position<Geocentric, EquatorialTrueOfDate, Kilometer> =
-///     Position::new_unchecked(0.0 * DEG, 0.0 * DEG, 100.0 * KM);
+///     Position::from_canonical(0.0 * DEG, 0.0 * DEG, 100.0 * KM).unwrap();
 /// let context: AstroContext = AstroContext::default();
 /// project_position_with(&target, siderust::J2000, &context);
 /// ```
@@ -137,7 +137,8 @@ pub fn project_position_with<U: LengthUnit, Ctx: TransformContext>(
 ) -> spherical::Position<Topocentric, Horizontal, U> {
     let site = position.center_params();
     project_direction_with(&position.direction(), site, jd, ctx)
-        .position_with_params::<Topocentric, U>(*site, position.distance)
+        .position_with_params::<Topocentric, U>(*site, position.radial_distance())
+        .expect("valid coordinates")
 }
 
 /// Recover a sightline in the selected true equator and equinox of date.
@@ -155,9 +156,9 @@ pub fn project_position_with<U: LengthUnit, Ctx: TransformContext>(
 /// };
 /// use siderust::qtty::{DEG, M};
 ///
-/// let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M);
+/// let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M).unwrap();
 /// let context: AstroContext = AstroContext::default();
-/// let horizontal = Direction::<Horizontal>::new(30.0 * DEG, 120.0 * DEG);
+/// let horizontal = Direction::<Horizontal>::new(30.0 * DEG, 120.0 * DEG).unwrap();
 /// let equatorial = unproject_direction_with(&horizontal, &site, siderust::J2000, &context);
 /// assert!(equatorial.ra().value().is_finite());
 /// ```
@@ -168,11 +169,19 @@ pub fn unproject_direction_with<Ctx: TransformContext>(
     ctx: &Ctx,
 ) -> spherical::Direction<EquatorialTrueOfDate> {
     let rotation = frame_rotation_with::<EquatorialTrueOfDate, ECEF, _>(jd, ctx);
-    let [x, y, z] = unproject_cartesian(direction.to_cartesian().as_array(), site, rotation);
+    let [x, y, z] = unproject_cartesian(
+        direction
+            .to_cartesian()
+            .expect("valid Cartesian projection")
+            .as_array(),
+        site,
+        rotation,
+    );
     // atan2 keeps the small transverse component near either celestial pole.
     let dec = z.atan2((x * x + y * y).sqrt());
     let ra = Degrees::new(y.atan2(x).to_degrees()).normalize();
-    spherical::Direction::new_unchecked(Degrees::new(dec.to_degrees()), ra)
+    spherical::Direction::try_new(Degrees::new(dec.to_degrees()), ra)
+        .expect("finite spherical angles")
 }
 
 /// Reverse [`project_position_with`], preserving the stored observer and range.
@@ -183,7 +192,8 @@ pub fn unproject_position_with<U: LengthUnit, Ctx: TransformContext>(
 ) -> spherical::Position<Topocentric, EquatorialTrueOfDate, U> {
     let site = position.center_params();
     unproject_direction_with(&position.direction(), site, jd, ctx)
-        .position_with_params::<Topocentric, U>(*site, position.distance)
+        .position_with_params::<Topocentric, U>(*site, position.radial_distance())
+        .expect("valid coordinates")
 }
 
 pub(crate) fn project(
@@ -191,7 +201,11 @@ pub(crate) fn project(
     site: &Geodetic<ECEF>,
     rotation: Rotation3,
 ) -> spherical::Direction<Horizontal> {
-    project_with_basis(direction, EnuBasis::geodetic(site.lon, site.lat), rotation)
+    project_with_basis(
+        direction,
+        EnuBasis::geodetic(site.longitude(), site.latitude()),
+        rotation,
+    )
 }
 
 fn project_with_basis(
@@ -199,10 +213,15 @@ fn project_with_basis(
     basis: EnuBasis,
     rotation: Rotation3,
 ) -> spherical::Direction<Horizontal> {
-    let fixed = rotation.apply_array(direction.to_cartesian().as_array());
+    let fixed = rotation.apply_array(
+        direction
+            .to_cartesian()
+            .expect("valid Cartesian projection")
+            .as_array(),
+    );
     let [north, east, up] = basis.to_horizontal(fixed);
     let (alt, az) = angles_from_horizontal_cartesian(north, east, up);
-    spherical::Direction::new_unchecked(alt, az)
+    spherical::Direction::try_new(alt, az).expect("finite spherical angles")
 }
 
 pub(super) fn project_cartesian(
@@ -211,7 +230,7 @@ pub(super) fn project_cartesian(
     rotation: Rotation3,
 ) -> [f64; 3] {
     let fixed = rotation.apply_array(vector);
-    EnuBasis::geodetic(site.lon, site.lat).to_horizontal(fixed)
+    EnuBasis::geodetic(site.longitude(), site.latitude()).to_horizontal(fixed)
 }
 
 pub(super) fn unproject_cartesian(
@@ -219,7 +238,7 @@ pub(super) fn unproject_cartesian(
     site: &Geodetic<ECEF>,
     rotation: Rotation3,
 ) -> [f64; 3] {
-    let fixed = EnuBasis::geodetic(site.lon, site.lat).to_fixed(vector);
+    let fixed = EnuBasis::geodetic(site.longitude(), site.latitude()).to_fixed(vector);
     rotation.inverse().apply_array(fixed)
 }
 
@@ -231,6 +250,7 @@ fn equinox_to_terrestrial(ut1: tempoch::JulianDate<tempoch::UT1>, tt: JulianDate
         nut.dpsi,
         nut.mean_obliquity,
     ))
+    .expect("finite rotation angles")
 }
 
 // =============================================================================
@@ -275,7 +295,7 @@ impl FromHorizontal for Direction<Horizontal> {
     ) -> Direction<EquatorialTrueOfDate> {
         let rotation = equinox_to_terrestrial(*jd_ut1, *jd_tt);
         let [x, y, z] = unproject_cartesian(self.as_array(), site, rotation);
-        Direction::new_unchecked(x, y, z)
+        Direction::new(x, y, z).expect("nonzero finite direction")
     }
 }
 
@@ -400,25 +420,29 @@ mod tests {
             0.0 * DEG,
             Degrees::new((0.6 * RAD).value().to_degrees()),
             0.0 * M,
-        );
+        )
+        .unwrap();
 
-        let spherical_equ = affn::spherical::Direction::<EquatorialTrueOfDate>::new_unchecked(
+        let spherical_equ = affn::spherical::Direction::<EquatorialTrueOfDate>::try_new(
             Degrees::new(dec.value().to_degrees()),
             Degrees::new(ra.value().to_degrees()),
-        );
-        let equatorial = spherical_equ.to_cartesian();
+        )
+        .expect("finite spherical angles");
+        let equatorial = spherical_equ
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         let horizontal = equatorial.to_horizontal(&jd_ut1, &jd_tt, &site);
         let back = horizontal.to_equatorial(&jd_ut1, &jd_tt, &site);
 
         let spherical = equatorial.to_spherical();
         let back_spherical = back.to_spherical();
 
-        let dra = (Radians::from(back_spherical.azimuth).value()
-            - Radians::from(spherical.azimuth).value())
+        let dra = (Radians::from(back_spherical.azimuth_angle()).value()
+            - Radians::from(spherical.azimuth_angle()).value())
         .abs();
         let dra = dra.min(TAU - dra);
-        let ddec = (Radians::from(back_spherical.polar).value()
-            - Radians::from(spherical.polar).value())
+        let ddec = (Radians::from(back_spherical.polar_angle()).value()
+            - Radians::from(spherical.polar_angle()).value())
         .abs();
 
         assert!(dra < 1e-12, "RA roundtrip error too large: {dra}");
@@ -437,18 +461,22 @@ mod tests {
             0.0 * DEG,
             Degrees::new((0.6 * RAD).value().to_degrees()),
             0.0 * M,
-        );
+        )
+        .unwrap();
 
-        let spherical_equ = affn::spherical::Direction::<EquatorialTrueOfDate>::new_unchecked(
+        let spherical_equ = affn::spherical::Direction::<EquatorialTrueOfDate>::try_new(
             Degrees::new(dec.value().to_degrees()),
             Degrees::new(ra.value().to_degrees()),
-        );
-        let equatorial = spherical_equ.to_cartesian();
+        )
+        .expect("finite spherical angles");
+        let equatorial = spherical_equ
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         let horizontal = equatorial.to_horizontal(&jd_ut1, &jd_tt, &site);
 
         let spherical = horizontal.to_spherical();
-        let az = Radians::from(spherical.azimuth).value();
-        let alt = Radians::from(spherical.polar).value();
+        let az = Radians::from(spherical.azimuth_angle()).value();
+        let alt = Radians::from(spherical.polar_angle()).value();
 
         let az_ref = 0.670_382_099_942_421_8_f64;
         let alt_ref = -0.260_561_249_223_089_5_f64;
@@ -468,19 +496,22 @@ mod tests {
         let jd_ut1 = tempoch::JulianDate::<tempoch::UT1>::new(2_451_545.0);
         let jd_tt = crate::time::JulianDate::new(2_451_545.000_800_741);
 
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.5 * DEG, 100.0 * M);
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.5 * DEG, 100.0 * M).unwrap();
         let ra = 45.0 * DEG;
         let dec = 30.0 * DEG;
         let distance = 1000.0 * KM;
 
         // Create equatorial position via spherical
-        let equ_sph_dir = spherical::Direction::<EquatorialTrueOfDate>::new_unchecked(dec, ra);
-        let equ_pos_sph =
-            equ_sph_dir.position_with_params::<Topocentric, Kilometer>(site, distance);
+        let equ_sph_dir = spherical::Direction::<EquatorialTrueOfDate>::try_new(dec, ra)
+            .expect("finite spherical angles");
+        let equ_pos_sph = equ_sph_dir
+            .position_with_params::<Topocentric, Kilometer>(site, distance)
+            .unwrap();
         let equ_pos =
             affn::Position::<Topocentric, EquatorialTrueOfDate, Kilometer>::from_spherical(
                 &equ_pos_sph,
-            );
+            )
+            .unwrap();
 
         // Transform to horizontal
         let horiz_pos = equ_pos.to_horizontal_position(&jd_ut1, &jd_tt);

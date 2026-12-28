@@ -38,12 +38,13 @@ mod tests {
         let cart = cartesian::position::GCRS::<AstronomicalUnit>::new(1.0, 1.0, 1.0);
         // Use affn's inherent method
         let sph: spherical::position::GCRS<AstronomicalUnit> =
-            spherical::Position::from_cartesian(&cart);
+            spherical::Position::from_cartesian(&cart).expect("valid coordinates");
         let expected = spherical::position::GCRS::<AstronomicalUnit>::new(
             Degrees::new(45.0),
             Degrees::new(35.26438968275466),
             1.7320508075688772,
-        );
+        )
+        .unwrap();
         assert_spherical_eq!(
             &sph,
             &expected,
@@ -57,8 +58,8 @@ mod tests {
         use crate::macros::assert_cartesian_eq;
         let cart_original = cartesian::position::GCRS::<AstronomicalUnit>::new(2.0, 3.0, 4.0);
         // Use affn's inherent methods
-        let sph = cart_original.to_spherical();
-        let cart_converted = sph.to_cartesian();
+        let sph = cart_original.to_spherical().unwrap();
+        let cart_converted = sph.to_cartesian().expect("valid Cartesian projection");
         assert_cartesian_eq!(
             &cart_original,
             &cart_converted,

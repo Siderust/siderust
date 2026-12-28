@@ -34,8 +34,8 @@ fn main() -> Result<(), Error> {
     let [east, north] = sky.angular_sigmas();
     println!(
         "GCRS RA {:.4}°, Dec {:.4}°",
-        direction.azimuth.value(),
-        direction.polar.value()
+        direction.azimuth_angle().value(),
+        direction.polar_angle().value()
     );
     println!(
         "Tangent 1σ (east, north) = ({:.3}, {:.3}) µrad",

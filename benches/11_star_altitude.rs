@@ -46,7 +46,7 @@ fn build_period(days: u32) -> Interval<ModifiedJulianDate> {
 
 /// Sirius (α CMa): RA 101.287°, Dec −16.716°.
 fn sirius() -> direction::ICRS {
-    direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716))
+    direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716)).expect("valid coordinates")
 }
 
 // ---------------------------------------------------------------------------

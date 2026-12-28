@@ -13,7 +13,7 @@ use std::borrow::Cow;
 #[test]
 fn star_new_const() {
     let position =
-        EquatorialMeanJ2000::<LightYear>::new(Degrees::new(10.0), Degrees::new(20.0), 4.0);
+        EquatorialMeanJ2000::<LightYear>::new(Degrees::new(10.0), Degrees::new(20.0), 4.0).unwrap();
     let expected_ra = position.ra();
     let expected_dec = position.dec();
     let coord = CoordinateWithPM::new_static(position, siderust::time::J2000);
@@ -39,7 +39,8 @@ fn star_new_const() {
 #[test]
 fn star_new_owned() {
     let position =
-        EquatorialMeanJ2000::<LightYear>::new(Degrees::new(30.0), Degrees::new(-10.0), 10.0);
+        EquatorialMeanJ2000::<LightYear>::new(Degrees::new(30.0), Degrees::new(-10.0), 10.0)
+            .unwrap();
     let expected_ra = position.ra();
     let expected_dec = position.dec();
     let coord = CoordinateWithPM::new_static(position, siderust::time::J2000);

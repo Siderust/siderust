@@ -91,10 +91,9 @@ fn astrometric_and_apparent_are_distinct_types() {
     let obs = ObserverState::geocentric(jd);
 
     // Create an astrometric direction
-    let astrometric = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-        180.0 * DEG,
-        45.0 * DEG,
-    ));
+    let astrometric = Astrometric::new(
+        spherical::direction::EquatorialMeanJ2000::new(180.0 * DEG, 45.0 * DEG).unwrap(),
+    );
 
     // Convert to apparent
     let apparent: Apparent<spherical::direction::EquatorialMeanJ2000> =
@@ -109,7 +108,8 @@ fn astrometric_and_apparent_are_distinct_types() {
     // Use angular_separation for proper comparison
     let separation = astrometric
         .direction()
-        .angular_separation(apparent.direction());
+        .angular_separation(apparent.direction())
+        .to::<siderust::qtty::Degree>();
 
     // Aberration is ~20 arcsec ≈ 0.006 degrees
     assert!(
@@ -129,10 +129,9 @@ fn aberration_requires_observer_state() {
     // (This is enforced by the type system - to_apparent() requires &ObserverState)
 
     let jd = siderust::time::J2000;
-    let astrometric = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-        0.0 * DEG,
-        0.0 * DEG,
-    ));
+    let astrometric = Astrometric::new(
+        spherical::direction::EquatorialMeanJ2000::new(0.0 * DEG, 0.0 * DEG).unwrap(),
+    );
 
     // Without an observer state, we cannot convert to apparent
     // (uncommenting the next line would be a compile error)
@@ -148,10 +147,9 @@ fn aberration_roundtrip_preserves_direction() {
     let jd = siderust::time::J2000;
     let obs = ObserverState::geocentric(jd);
 
-    let original = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-        45.0 * DEG,
-        30.0 * DEG,
-    ));
+    let original = Astrometric::new(
+        spherical::direction::EquatorialMeanJ2000::new(45.0 * DEG, 30.0 * DEG).unwrap(),
+    );
 
     // Astrometric -> Apparent -> Astrometric
     let apparent = original.to_apparent(&obs);
@@ -160,8 +158,8 @@ fn aberration_roundtrip_preserves_direction() {
     let orig_dir = original.direction();
     let rec_dir = recovered.direction();
 
-    let delta_ra = (rec_dir.azimuth.value() - orig_dir.azimuth.value()).abs();
-    let delta_dec = (rec_dir.polar.value() - orig_dir.polar.value()).abs();
+    let delta_ra = (rec_dir.azimuth_angle().value() - orig_dir.azimuth_angle().value()).abs();
+    let delta_dec = (rec_dir.polar_angle().value() - orig_dir.polar_angle().value()).abs();
 
     // Should roundtrip within numerical precision
     assert!(
@@ -182,7 +180,7 @@ fn aberration_maximum_near_ecliptic_pole() {
 
     // Direction toward north ecliptic pole (roughly)
     let astrometric = Astrometric::new(
-        spherical::direction::EquatorialMeanJ2000::new(270.0 * DEG, 66.56 * DEG), // Near NEP
+        spherical::direction::EquatorialMeanJ2000::new(270.0 * DEG, 66.56 * DEG).unwrap(), // Near NEP
     );
 
     let apparent = astrometric.to_apparent(&obs);
@@ -191,7 +189,9 @@ fn aberration_maximum_near_ecliptic_pole() {
     let orig = astrometric.direction();
     let shifted = apparent.direction();
 
-    let separation = orig.angular_separation(shifted);
+    let separation = orig
+        .angular_separation(shifted)
+        .to::<siderust::qtty::Degree>();
 
     // Aberration constant is ~20.5 arcsec = 0.0057 degrees
     assert!(
@@ -213,7 +213,7 @@ fn topocentric_parallax_is_real_translation() {
     let moon_geo = Position::<Geocentric, EquatorialMeanJ2000, Kilometer>::new(384_400.0, 0.0, 0.0);
 
     // Observer at equator, prime meridian
-    let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let jd = siderust::time::J2000;
 
     let moon_topo: Position<Topocentric, EquatorialMeanJ2000, Kilometer> =
@@ -242,7 +242,7 @@ fn topocentric_roundtrip_preserves_geocentric_position() {
     let geo =
         Position::<Geocentric, EquatorialMeanJ2000, Kilometer>::new(100_000.0, 50_000.0, 25_000.0);
 
-    let site = Geodetic::<ECEF>::new(10.0 * DEG, 45.0 * DEG, 100.0 * M);
+    let site = Geodetic::<ECEF>::new(10.0 * DEG, 45.0 * DEG, 100.0 * M).unwrap();
     let jd = siderust::time::J2000;
 
     // Geocentric -> Topocentric -> Geocentric
@@ -273,7 +273,7 @@ fn topocentric_parallax_negligible_for_stars() {
     // Star at 1 parsec = 206265 AU
     let star_geo = Position::<Geocentric, EquatorialMeanJ2000, Au>::new(206265.0, 0.0, 0.0);
 
-    let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+    let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
     let jd = siderust::time::J2000;
 
     let star_topo: Position<Topocentric, EquatorialMeanJ2000, Au> = star_geo.to_center((site, jd));
@@ -294,9 +294,9 @@ fn wgs84_geodetic_to_ecef_provides_geocentric_position() {
     // Verify that to_ecef computes a reasonable geocentric position
 
     // Greenwich Observatory
-    let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+    let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
     let pos: Position<Geocentric, siderust::coordinates::frames::ECEF, Kilometer> =
-        site.to_cartesian();
+        site.to_cartesian().expect("valid coordinates");
 
     // Greenwich should be at roughly (3980, 0, 4970) km in ECEF
     assert!(
@@ -346,7 +346,7 @@ fn complete_pipeline_geometric_to_apparent() {
 
     // Step 3: Compute line of sight from geocenter to object
     let observer = Position::<Geocentric, EquatorialMeanJ2000, Au>::new(0.0, 0.0, 0.0);
-    let los_direction = line_of_sight(&observer, &object_geo);
+    let los_direction = line_of_sight(&observer, &object_geo).unwrap();
 
     // Wrap in Astrometric to track observational state
     let astrometric_dir = Astrometric::new(spherical::Direction::from_cartesian(&los_direction));
@@ -359,7 +359,7 @@ fn complete_pipeline_geometric_to_apparent() {
     let astro = astrometric_dir.direction();
     let app = apparent_dir.direction();
 
-    let delta = astro.angular_separation(app);
+    let delta = astro.angular_separation(app).to::<siderust::qtty::Degree>();
 
     // Aberration should be ~20 arcsec
     assert!(

@@ -83,7 +83,7 @@ pub(crate) fn lunar_above_threshold_impl(
     let thr = threshold.to::<Radian>();
 
     // Build the Chebyshev position cache for the period
-    let ctx = MoonAltitudeContext::new(period.start, period.end, site);
+    let ctx = MoonAltitudeContext::new(period.start(), period.end(), site);
 
     let (labeled, start_above) = find_moon_labeled_crossings_with_context(&ctx, period, thr, opts);
     threshold_periods::assemble_above_threshold_periods(&labeled, period, start_above)
@@ -148,7 +148,7 @@ pub(crate) fn lunar_altitude_ranges_impl(
     let h_max = range.1.to::<Radian>();
 
     // Build the Chebyshev position cache for the period
-    let ctx = MoonAltitudeContext::new(period.start, period.end, site);
+    let ctx = MoonAltitudeContext::new(period.start(), period.end(), site);
 
     let (min_crossings, start_above_min) =
         find_moon_labeled_crossings_with_context(&ctx, period, h_min, opts);
@@ -170,7 +170,7 @@ pub(crate) fn lunar_crossings_impl(
     opts: InternalSearchConfig,
 ) -> Vec<CrossingEvent> {
     let thr = threshold.to::<Radian>();
-    let ctx = MoonAltitudeContext::new(period.start, period.end, site);
+    let ctx = MoonAltitudeContext::new(period.start(), period.end(), site);
     let (labeled, _) = find_moon_labeled_crossings_with_context(&ctx, period, thr, opts);
     labeled
         .iter()
@@ -213,6 +213,7 @@ mod tests {
 
     fn greenwich_site() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     #[test]
@@ -296,7 +297,7 @@ mod tests {
             Degrees::new(0.0),
             InternalSearchConfig::default(),
         );
-        let ctx = MoonAltitudeContext::new(period.start, period.end, site);
+        let ctx = MoonAltitudeContext::new(period.start(), period.end(), site);
         let scan_result = scan_baseline_above_horizon(&ctx, period, Degrees::new(0.0));
 
         assert!(!main_result.is_empty());
@@ -312,11 +313,11 @@ mod tests {
         let tolerance = Days::new(1.0 / 1440.0);
         for (m, s) in main_result.iter().zip(scan_result.iter()) {
             assert!(
-                (m.start.raw() - s.start.raw()).abs() < tolerance,
+                (m.start().raw() - s.start().raw()).abs() < tolerance,
                 "Start times should match within 1 minute"
             );
             assert!(
-                (m.end.raw() - s.end.raw()).abs() < tolerance,
+                (m.end().raw() - s.end().raw()).abs() < tolerance,
                 "End times should match within 1 minute"
             );
         }

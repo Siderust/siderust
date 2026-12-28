@@ -103,8 +103,13 @@ impl LunarObservationCenter for Geocentric {
         let moon_true = moon.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
         let sun_true = sun.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
         spherical::Position::from_cartesian(&moon_true)
+            .ok()?
             .direction()
-            .position_angle_to(&spherical::Position::from_cartesian(&sun_true).direction())
+            .position_angle_to(
+                &spherical::Position::from_cartesian(&sun_true)
+                    .ok()?
+                    .direction(),
+            )
     }
 }
 
@@ -132,8 +137,8 @@ impl LunarObservationCenter for Topocentric {
             AstronomicalUnit,
         >::from_array(site, rotation * *sun_topo.as_array());
         moon_bright_limb_from_topocentric(
-            &spherical::Position::from_cartesian(&moon_true),
-            &spherical::Position::from_cartesian(&sun_true),
+            &spherical::Position::from_cartesian(&moon_true).ok()?,
+            &spherical::Position::from_cartesian(&sun_true).ok()?,
         )
     }
 }
@@ -162,7 +167,7 @@ impl LunarObservationCenter for Topocentric {
 /// use siderust::coordinates::{centers::{Geocentric, Geodetic, Topocentric}, frames::ECEF};
 /// use siderust::qtty::{Degrees, Meters};
 /// let jd = siderust::J2000;
-/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
 /// let geo = moon_bright_limb_position_angle::<Vsop87Ephemeris, Geocentric>(jd);
 /// let topo = moon_bright_limb_position_angle::<Vsop87Ephemeris, Topocentric>((jd, site));
 /// assert!(geo.unwrap().is_finite() && topo.unwrap().is_finite());
@@ -189,7 +194,7 @@ impl LunarObservationCenter for Topocentric {
 /// use siderust::{moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
 /// use siderust::coordinates::{centers::{Geocentric, Geodetic}, frames::ECEF};
 /// use siderust::qtty::{Degrees, Meters};
-/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0));
+/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)).unwrap();
 /// let _ = moon_bright_limb_position_angle::<Vsop87Ephemeris, Geocentric>((siderust::J2000, site));
 /// ```
 pub fn moon_bright_limb_position_angle<E: Ephemeris, C: LunarObservationCenter>(
@@ -256,7 +261,9 @@ mod tests {
             Degrees::new(dec),
             crate::qtty::Quantity::<U>::new(1.0),
         )
-        .to_cartesian();
+        .unwrap()
+        .to_cartesian()
+        .expect("valid Cartesian projection");
         let mean = true_pos.to_frame_with::<frames::EquatorialMeanJ2000, _>(
             &jd,
             &AstroContext::<DefaultEphemeris>::default(),
@@ -320,7 +327,8 @@ mod tests {
             Degrees::new(0.0),
             Degrees::new(0.0),
             Meters::new(-6_378_137.0),
-        );
+        )
+        .unwrap();
         MOON_CALLS.store(0, Ordering::SeqCst);
         EARTH_CALLS.store(0, Ordering::SeqCst);
         let north = moon_bright_limb_position_angle::<Cardinal<0>, Geocentric>(jd).unwrap();
@@ -359,7 +367,8 @@ mod tests {
             Degrees::new(12.0),
             Degrees::new(48.0),
             Meters::new(500.0),
-        );
+        )
+        .unwrap();
         let custom_topo = normalized(moon_bright_limb_position_angle::<Cardinal<1>, Topocentric>(
             (jd, surface),
         ));
@@ -390,24 +399,28 @@ mod tests {
         let origin = spherical::Direction::<frames::EquatorialTrueOfDate>::new(
             Degrees::new(0.0),
             Degrees::new(0.0),
-        );
+        )
+        .unwrap();
         for (ra, dec) in [(0.0, 0.0), (180.0, 0.0)] {
             let other = spherical::Direction::<frames::EquatorialTrueOfDate>::new(
                 Degrees::new(ra),
                 Degrees::new(dec),
-            );
+            )
+            .unwrap();
             assert_eq!(origin.position_angle_to(&other), None);
         }
         let pole = spherical::Direction::<frames::EquatorialTrueOfDate>::new(
             Degrees::new(0.0),
             Degrees::new(90.0),
-        );
+        )
+        .unwrap();
         assert_eq!(pole.position_angle_to(&origin), None);
         for ra in [1e-9, 180.0 - 1e-9, 180.0 + 1e-9, 360.0 - 1e-9] {
             let other = spherical::Direction::<frames::EquatorialTrueOfDate>::new(
                 Degrees::new(ra),
                 Degrees::new(0.0),
-            );
+            )
+            .unwrap();
             let angle = normalized(origin.position_angle_to(&other));
             let expected = if ra < 180.0 { 90.0 } else { 270.0 };
             assert!((angle.to::<Degree>() - Degrees::new(expected)).abs() < Degrees::new(1e-10));
@@ -418,6 +431,7 @@ mod tests {
     fn parallax_epochs_and_convenience_wrappers() {
         let sites = [(0.0, 51.48), (-70.4, -24.6), (151.2, -33.9)].map(|(lon, lat)| {
             Geodetic::<frames::ECEF>::new(Degrees::new(lon), Degrees::new(lat), Meters::new(0.0))
+                .unwrap()
         });
         // Include epochs near the 2024 April new Moon and March full Moon.
         for jd in [

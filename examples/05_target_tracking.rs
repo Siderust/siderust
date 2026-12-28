@@ -41,7 +41,7 @@ fn main() {
 fn section_trackable_objects(jd: JulianDate, jd_next: JulianDate) {
     println!("1) Trackable objects (ICRS, star, Sun, planet, Moon)");
 
-    let fixed_icrs = direction::ICRS::new(Degrees::new(120.0), Degrees::new(22.5));
+    let fixed_icrs = direction::ICRS::new(Degrees::new(120.0), Degrees::new(22.5)).unwrap();
     let fixed_icrs_at_jd = fixed_icrs.track(jd);
     let fixed_icrs_at_next = fixed_icrs.track(jd_next);
 

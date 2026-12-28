@@ -145,7 +145,7 @@ pub fn reflected_lunar_spectral_irradiance_jones2013(
         return crate::qtty::Quantity::new(f64::NAN);
     }
     let albedo = lunar_albedo_jones2013(phase_angle, wavelength).value();
-    let radius_ratio: f64 = MEAN_MOON_RADIUS / moon_distance;
+    let radius_ratio: f64 = (MEAN_MOON_RADIUS / moon_distance).value();
     crate::qtty::Quantity::new(solar_irradiance_w_m2_nm * radius_ratio.powi(2) * albedo)
 }
 

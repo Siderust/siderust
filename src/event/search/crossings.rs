@@ -144,13 +144,13 @@ where
     F: Fn(Mjd) -> f64,
 {
     let mut diagnostics = SearchDiagnostics::default();
-    if period.end <= period.start {
+    if period.end() <= period.start() {
         return (Vec::new(), false, diagnostics);
     }
     let fallback_step = opts.fallback_scan_step(fallback_step);
 
     if opts.uses_scan_baseline() {
-        let start_above = eval_signal(signal, period.start, &mut diagnostics) > threshold_sin;
+        let start_above = eval_signal(signal, period.start(), &mut diagnostics) > threshold_sin;
         diagnostics.fallback_segments = 1;
         let crossings = scan_fallback::scan_labelled_crossings(
             period,
@@ -164,7 +164,7 @@ where
         return (crossings, start_above, diagnostics);
     }
 
-    let (start, end) = (mjd_days(period.start), mjd_days(period.end));
+    let (start, end) = (mjd_days(period.start()), mjd_days(period.end()));
     let mut search = SegmentSearch {
         signal,
         threshold_sin,
@@ -190,10 +190,10 @@ where
 /// Keep crossings inside a period whose ends have more digits than one `f64`.
 pub(crate) fn clamp_crossings(crossings: &mut [LabeledCrossing], period: Interval<Mjd>) {
     for crossing in crossings {
-        if crossing.t < period.start {
-            crossing.t = period.start;
-        } else if crossing.t > period.end {
-            crossing.t = period.end;
+        if crossing.t < period.start() {
+            crossing.t = period.start();
+        } else if crossing.t > period.end() {
+            crossing.t = period.end();
         }
     }
 }

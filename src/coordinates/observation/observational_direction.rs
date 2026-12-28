@@ -25,7 +25,7 @@
 //! use siderust::time::JulianDate;
 //! use siderust::qtty::*;
 //!
-//! let geo_dir = Astrometric::new(EquatorialMeanJ2000::new(45.0 * DEG, 20.0 * DEG));
+//! let geo_dir = Astrometric::new(EquatorialMeanJ2000::new(45.0 * DEG, 20.0 * DEG).unwrap());
 //! let obs = ObserverState::geocentric(siderust::J2000);
 //!
 //! // Explicit conversion with observer state
@@ -104,7 +104,7 @@ impl<F: MutableFrame> Astrometric<spherical::Direction<F>> {
     /// use siderust::time::JulianDate;
     /// use siderust::qtty::*;
     ///
-    /// let astrometric = Astrometric::new(EquatorialMeanJ2000::new(0.0 * DEG, 0.0 * DEG));
+    /// let astrometric = Astrometric::new(EquatorialMeanJ2000::new(0.0 * DEG, 0.0 * DEG).unwrap());
     /// let obs = ObserverState::geocentric(siderust::J2000);
     /// let apparent: Apparent<EquatorialMeanJ2000> = astrometric.to_apparent(&obs);
     /// ```
@@ -113,7 +113,12 @@ impl<F: MutableFrame> Astrometric<spherical::Direction<F>> {
         cartesian::Direction<EquatorialMeanJ2000>: TransformFrame<cartesian::Direction<F>>,
         cartesian::Direction<F>: TransformFrame<cartesian::Direction<EquatorialMeanJ2000>>,
     {
-        let cartesian = Astrometric::new(self.direction.to_cartesian()).to_apparent(obs);
+        let cartesian = Astrometric::new(
+            self.direction
+                .to_cartesian()
+                .expect("valid Cartesian projection"),
+        )
+        .to_apparent(obs);
         Apparent::new(cartesian.into_inner().to_spherical())
     }
 }
@@ -200,7 +205,12 @@ impl<F: MutableFrame> Apparent<spherical::Direction<F>> {
         cartesian::Direction<EquatorialMeanJ2000>: TransformFrame<cartesian::Direction<F>>,
         cartesian::Direction<F>: TransformFrame<cartesian::Direction<EquatorialMeanJ2000>>,
     {
-        let cartesian = Apparent::new(self.direction.to_cartesian()).to_astrometric(obs);
+        let cartesian = Apparent::new(
+            self.direction
+                .to_cartesian()
+                .expect("valid Cartesian projection"),
+        )
+        .to_astrometric(obs);
         Astrometric::new(cartesian.into_inner().to_spherical())
     }
 }
@@ -292,10 +302,9 @@ mod tests {
         let obs = ObserverState::geocentric(jd);
 
         // Create an astrometric direction
-        let astrometric = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-            0.0 * DEG,
-            0.0 * DEG,
-        ));
+        let astrometric = Astrometric::new(
+            spherical::direction::EquatorialMeanJ2000::new(0.0 * DEG, 0.0 * DEG).unwrap(),
+        );
 
         // Convert to apparent
         let apparent: Apparent<spherical::direction::EquatorialMeanJ2000> =
@@ -306,11 +315,11 @@ mod tests {
         let shifted = apparent.direction();
 
         // Handle azimuth wrap-around (e.g., 359.999° vs 0.001° is actually 0.002° apart)
-        let mut delta_ra = (shifted.azimuth - original.azimuth).abs();
+        let mut delta_ra = (shifted.azimuth_angle() - original.azimuth_angle()).abs();
         if delta_ra > Degrees::new(180.0) {
             delta_ra = Degrees::new(360.0) - delta_ra;
         }
-        let delta_dec = (shifted.polar - original.polar).abs();
+        let delta_dec = (shifted.polar_angle() - original.polar_angle()).abs();
 
         // At least one should have changed
         assert!(
@@ -333,10 +342,9 @@ mod tests {
         let obs = ObserverState::geocentric(jd);
 
         // Create an astrometric direction
-        let original = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-            45.0 * DEG,
-            30.0 * DEG,
-        ));
+        let original = Astrometric::new(
+            spherical::direction::EquatorialMeanJ2000::new(45.0 * DEG, 30.0 * DEG).unwrap(),
+        );
 
         // Convert to apparent and back
         let apparent = original.to_apparent(&obs);
@@ -347,8 +355,8 @@ mod tests {
         let orig_dir = original.direction();
         let rec_dir = recovered.direction();
 
-        let delta_ra = (rec_dir.azimuth - orig_dir.azimuth).abs();
-        let delta_dec = (rec_dir.polar - orig_dir.polar).abs();
+        let delta_ra = (rec_dir.azimuth_angle() - orig_dir.azimuth_angle()).abs();
+        let delta_dec = (rec_dir.polar_angle() - orig_dir.polar_angle()).abs();
 
         // Tolerance of 1e-6 degrees ≈ 0.003 arcseconds (numerical precision limit)
         assert!(
@@ -369,16 +377,15 @@ mod tests {
         let obs = ObserverState::geocentric(jd);
 
         // At the north pole
-        let astrometric = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-            0.0 * DEG,
-            90.0 * DEG,
-        ));
+        let astrometric = Astrometric::new(
+            spherical::direction::EquatorialMeanJ2000::new(0.0 * DEG, 90.0 * DEG).unwrap(),
+        );
 
         let apparent = astrometric.to_apparent(&obs);
 
         // Declination should decrease slightly
         assert!(
-            apparent.direction().polar < Degrees::new(90.0),
+            apparent.direction().polar_angle() < Degrees::new(90.0),
             "Declination at pole should decrease due to aberration"
         );
     }
@@ -389,10 +396,9 @@ mod tests {
         let jd = crate::J2000;
         let obs = ObserverState::geocentric(jd);
 
-        let astrometric = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-            10.0 * DEG,
-            20.0 * DEG,
-        ));
+        let astrometric = Astrometric::new(
+            spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG).unwrap(),
+        );
         let apparent = astrometric.to_apparent(&obs);
 
         // These are different types - can't be confused
@@ -414,9 +420,11 @@ mod tests {
         let jd = crate::J2000;
         let obs = ObserverState::geocentric(jd);
 
-        let cart_dir = cartesian::Direction::<crate::coordinates::frames::EquatorialMeanJ2000>::new(
-            0.6, 0.7, 0.3,
-        );
+        let cart_dir =
+            cartesian::Direction::<crate::coordinates::frames::EquatorialMeanJ2000>::new(
+                0.6, 0.7, 0.3,
+            )
+            .unwrap();
         let astrometric = Astrometric::new(cart_dir);
 
         let apparent = astrometric.to_apparent(&obs);
@@ -434,9 +442,11 @@ mod tests {
         let jd = crate::J2000;
         let obs = ObserverState::geocentric(jd);
 
-        let cart_dir = cartesian::Direction::<crate::coordinates::frames::EquatorialMeanJ2000>::new(
-            1.0, 0.0, 0.0,
-        );
+        let cart_dir =
+            cartesian::Direction::<crate::coordinates::frames::EquatorialMeanJ2000>::new(
+                1.0, 0.0, 0.0,
+            )
+            .unwrap();
         let astrometric = Astrometric::new(cart_dir);
         let apparent = astrometric.to_apparent(&obs);
 
@@ -455,9 +465,11 @@ mod tests {
 
     #[test]
     fn test_cartesian_into_inner() {
-        let cart_dir = cartesian::Direction::<crate::coordinates::frames::EquatorialMeanJ2000>::new(
-            0.0, 0.0, 1.0,
-        );
+        let cart_dir =
+            cartesian::Direction::<crate::coordinates::frames::EquatorialMeanJ2000>::new(
+                0.0, 0.0, 1.0,
+            )
+            .unwrap();
         let astrometric = Astrometric::new(cart_dir);
         let inner = astrometric.into_inner();
         assert!((inner.z() - 1.0).abs() < 1e-12);
@@ -469,7 +481,7 @@ mod tests {
 
     #[test]
     fn test_display_formatting() {
-        let dir = spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG);
+        let dir = spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG).unwrap();
         let astrometric = Astrometric::new(dir);
         let display = format!("{}", astrometric);
         assert!(display.starts_with("Astrometric("));
@@ -480,10 +492,9 @@ mod tests {
     fn test_apparent_display_formatting() {
         let jd = crate::J2000;
         let obs = ObserverState::geocentric(jd);
-        let astrometric = Astrometric::new(spherical::direction::EquatorialMeanJ2000::new(
-            10.0 * DEG,
-            20.0 * DEG,
-        ));
+        let astrometric = Astrometric::new(
+            spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG).unwrap(),
+        );
         let apparent = astrometric.to_apparent(&obs);
         let display = format!("{}", apparent);
         assert!(display.starts_with("Apparent("));
@@ -492,7 +503,7 @@ mod tests {
 
     #[test]
     fn test_lower_exp_formatting() {
-        let dir = spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG);
+        let dir = spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG).unwrap();
         let astrometric = Astrometric::new(dir);
         let display = format!("{:e}", astrometric);
         assert!(display.starts_with("Astrometric("));
@@ -506,7 +517,7 @@ mod tests {
 
     #[test]
     fn test_upper_exp_formatting() {
-        let dir = spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG);
+        let dir = spherical::direction::EquatorialMeanJ2000::new(10.0 * DEG, 20.0 * DEG).unwrap();
         let astrometric = Astrometric::new(dir);
         let display = format!("{:E}", astrometric);
         assert!(display.starts_with("Astrometric("));

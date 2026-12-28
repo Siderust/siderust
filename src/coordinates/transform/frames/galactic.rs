@@ -50,7 +50,7 @@ use affn::Rotation3;
 /// ```
 ///
 /// from the canonical Hipparcos/IAU angles listed above.
-const ICRS_TO_GALACTIC: Rotation3 = Rotation3::from_matrix_unchecked([
+const ICRS_TO_GALACTIC: [[f64; 3]; 3] = [
     [
         -0.054_875_560_416_215_37,
         -0.873_437_090_234_885,
@@ -66,18 +66,21 @@ const ICRS_TO_GALACTIC: Rotation3 = Rotation3::from_matrix_unchecked([
         -0.198_076_373_431_201_53,
         0.455_983_776_175_066_9,
     ],
-]);
+];
 
 /// ICRS → Galactic.
 #[inline]
 pub(crate) fn icrs_to_galactic() -> Rotation3 {
-    ICRS_TO_GALACTIC
+    static ROTATION: spin::Once<Rotation3> = spin::Once::new();
+    *ROTATION.call_once(|| {
+        Rotation3::try_from_matrix(ICRS_TO_GALACTIC).expect("valid ICRS_TO_GALACTIC rotation")
+    })
 }
 
 /// Galactic → ICRS.
 #[inline]
 pub(crate) fn galactic_to_icrs() -> Rotation3 {
-    ICRS_TO_GALACTIC.inverse()
+    icrs_to_galactic().inverse()
 }
 
 /// EquatorialMeanJ2000 → Galactic.

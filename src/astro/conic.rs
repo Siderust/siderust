@@ -235,9 +235,14 @@ impl ConicOrbit {
         })
     }
 
-    /// Creates a new conic-element set **without validation**.
+    /// Creates a new conic-element set.
     ///
     /// Intended for compile-time body constants with known-correct values.
+    ///
+    /// # Panics
+    /// Panics for an invalid orbit shape or a noncanonical orientation.
+    /// Inclination must be in [0°, 180°] and node and periapsis angles in [0°, 360°).
+    /// Use [`Self::try_new`] for runtime inputs.
     pub const fn new_unchecked(
         periapsis_distance: AstronomicalUnits,
         eccentricity: f64,
@@ -249,12 +254,18 @@ impl ConicOrbit {
     ) -> Self {
         Self {
             geometry: OrientedConic::new(
-                PeriapsisParam::new_unchecked(periapsis_distance, eccentricity),
-                ConicOrientation::new(
+                match PeriapsisParam::try_new_const(periapsis_distance, eccentricity) {
+                    Ok(v) => v,
+                    Err(_) => panic!("invalid periapsis"),
+                },
+                match ConicOrientation::from_canonical(
                     inclination,
                     longitude_of_ascending_node,
                     argument_of_periapsis,
-                ),
+                ) {
+                    Ok(v) => v,
+                    Err(_) => panic!("invalid orbital orientation"),
+                },
             ),
             mean_anomaly_at_epoch,
             epoch,
@@ -333,9 +344,14 @@ impl MeanMotionOrbit {
         })
     }
 
-    /// Creates a new mean-motion orbit **without validation**.
+    /// Creates a new mean-motion orbit.
     ///
     /// Intended for compile-time body constants with known-correct elliptic values.
+    ///
+    /// # Panics
+    /// Panics for an invalid orbit shape or a noncanonical orientation.
+    /// Inclination must be in [0°, 180°] and node and periapsis angles in [0°, 360°).
+    /// Use [`Self::try_new`] for runtime inputs.
     pub const fn new_unchecked(
         semi_major_axis: AstronomicalUnits,
         eccentricity: f64,
@@ -347,15 +363,18 @@ impl MeanMotionOrbit {
     ) -> Self {
         Self {
             geometry: OrientedConic::new(
-                TypedSemiMajorAxisParam::new_unchecked(SemiMajorAxisParam::new_unchecked(
-                    semi_major_axis,
-                    eccentricity,
-                )),
-                ConicOrientation::new(
+                match SemiMajorAxisParam::try_new_const(semi_major_axis, eccentricity) {
+                    Ok(v) => TypedSemiMajorAxisParam::new_const(v).expect("elliptic orbit"),
+                    Err(_) => panic!("invalid semi-major axis"),
+                },
+                match ConicOrientation::from_canonical(
                     inclination,
                     longitude_of_ascending_node,
                     argument_of_periapsis,
-                ),
+                ) {
+                    Ok(v) => v,
+                    Err(_) => panic!("invalid orbital orientation"),
+                },
             ),
             mean_motion,
             epoch,

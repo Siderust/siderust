@@ -64,7 +64,7 @@ pub(crate) fn solar_daily_crossings_for_thresholds_impl(
     thresholds: &[Degrees],
     opts: InternalSearchConfig,
 ) -> (Vec<Vec<LabeledCrossing>>, SolarDailyDiagnostics) {
-    if window.end <= window.start {
+    if window.end() <= window.start() {
         return (
             vec![Vec::new(); thresholds.len()],
             SolarDailyDiagnostics::default(),
@@ -172,7 +172,7 @@ fn turning_points(
     altitude: &impl Fn(ModifiedJulianDate) -> Radians,
 ) -> TurningPoints {
     let sample = |days: f64| (days, altitude(ModifiedJulianDate::new(days)).sin());
-    let (start, end) = (window.start.raw().value(), window.end.raw().value());
+    let (start, end) = (window.start().raw().value(), window.end().raw().value());
     let mut values = vec![sample(start)];
     let mut grazing = 0;
     for (index, near) in culminations.windows(3).enumerate() {
@@ -209,7 +209,7 @@ fn turning_points(
 /// window. Each upper one is found from the one before it, so none is missed or
 /// repeated. A lower one is half-way between its neighbours.
 fn culminations(site: Geodetic<ECEF>, window: Interval<ModifiedJulianDate>) -> Vec<f64> {
-    let (start, end) = (window.start.raw().value(), window.end.raw().value());
+    let (start, end) = (window.start().raw().value(), window.end().raw().value());
     let mut upper = nearest_transit(site, start - 0.8);
     let mut culminations = vec![upper];
     while upper < end + 0.3 {
@@ -237,7 +237,8 @@ fn nearest_transit(site: Geodetic<ECEF>, days: f64) -> f64 {
     let obliquity = (23.439_291 - 0.000_000_36 * n).to_radians();
     let right_ascension = (obliquity.cos() * longitude.sin()).atan2(longitude.cos());
 
-    let sidereal_time = gmst_from_tt(t.to::<crate::JD>()).value() + site.lon.to::<Radian>().value();
+    let sidereal_time =
+        gmst_from_tt(t.to::<crate::JD>()).value() + site.longitude().to::<Radian>().value();
     let turns = (sidereal_time - right_ascension) / TAU;
     days - (turns - turns.round())
 }
@@ -287,6 +288,7 @@ mod tests {
 
     fn greenwich() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     fn roque() -> Geodetic<ECEF> {
@@ -295,6 +297,7 @@ mod tests {
             Degrees::new(28.762),
             Meters::new(2396.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn cta_s() -> Geodetic<ECEF> {
@@ -303,6 +306,7 @@ mod tests {
             Degrees::new(-24.627222),
             Meters::new(2100.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn utc_window(days: u32) -> Interval<ModifiedJulianDate> {
@@ -486,7 +490,7 @@ mod tests {
             );
             assert_eq!(events[0].direction, direction);
             assert!(
-                events[0].mjd >= narrow.start && events[0].mjd <= narrow.end,
+                events[0].mjd >= narrow.start() && events[0].mjd <= narrow.end(),
                 "root outside narrow window: {:?} not in {:?}",
                 events[0],
                 narrow
@@ -601,7 +605,8 @@ mod tests {
                 Degrees::new(longitude),
                 Degrees::new(10.0),
                 Meters::new(0.0),
-            );
+            )
+            .unwrap();
             for days in [38_000.2, 46_066.6, 52_000.0, 61_041.4, 63_000.9] {
                 let transit = nearest_transit(site, nearest_transit(site, days));
                 let around = Interval::new(
@@ -626,7 +631,8 @@ mod tests {
                 Degrees::new(100.0),
                 Degrees::new(latitude),
                 Meters::new(0.0),
-            );
+            )
+            .unwrap();
             let noon = nearest_transit(site, 58_000.0);
             let day = Interval::new(
                 ModifiedJulianDate::new(noon),
@@ -690,7 +696,8 @@ mod tests {
 
     #[test]
     fn polar_summer_always_above_twilight() {
-        let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(80.0), Meters::new(0.0));
+        let site =
+            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(80.0), Meters::new(0.0)).unwrap();
         let window = Interval::new(
             ModifiedJulianDate::from(Utc.with_ymd_and_hms(2026, 6, 20, 0, 0, 0).single().unwrap()),
             ModifiedJulianDate::from(Utc.with_ymd_and_hms(2026, 6, 27, 0, 0, 0).single().unwrap()),

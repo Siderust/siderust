@@ -100,11 +100,16 @@ where
 }
 
 impl<U: LengthUnit> KeplerianOrbit<U> {
-    /// Creates a new set of Keplerian orbital elements **without validation**.
+    /// Creates a new set of Keplerian orbital elements.
     ///
     /// Intended for compile-time body constants where the values are known to
     /// be a valid elliptic orbit. For user-supplied data use
     /// [`try_new`](Self::try_new) instead.
+    ///
+    /// # Panics
+    /// Panics for an invalid orbit shape or a noncanonical orientation.
+    /// Inclination must be in [0°, 180°] and node and periapsis angles in [0°, 360°).
+    /// Use [`Self::try_new`] for runtime inputs.
     pub const fn new(
         semi_major_axis: Quantity<U>,
         eccentricity: f64,
@@ -115,15 +120,18 @@ impl<U: LengthUnit> KeplerianOrbit<U> {
         epoch: JulianDate,
     ) -> Self {
         Self {
-            shape: TypedSemiMajorAxisParam::new_unchecked(SemiMajorAxisParam::new_unchecked(
-                semi_major_axis,
-                eccentricity,
-            )),
-            orientation: ConicOrientation::new(
+            shape: match SemiMajorAxisParam::try_new_const(semi_major_axis, eccentricity) {
+                Ok(v) => TypedSemiMajorAxisParam::new_const(v).expect("elliptic orbit"),
+                Err(_) => panic!("invalid semi-major axis"),
+            },
+            orientation: match ConicOrientation::from_canonical(
                 inclination,
                 longitude_of_ascending_node,
                 argument_of_periapsis,
-            ),
+            ) {
+                Ok(v) => v,
+                Err(_) => panic!("invalid orbital orientation"),
+            },
             mean_anomaly_at_epoch,
             epoch,
         }
@@ -189,6 +197,7 @@ pub(crate) fn orbital_rotation(o: &ConicOrientation<EclipticMeanJ2000>) -> Rotat
         o.inclination().to::<Radian>(),
         o.longitude_of_ascending_node().to::<Radian>(),
     )
+    .expect("finite rotation angles")
 }
 
 /// A validated, precomputed elliptic orbit optimized for repeated propagation.
@@ -213,7 +222,7 @@ pub(crate) fn orbital_rotation(o: &ConicOrientation<EclipticMeanJ2000>) -> Rotat
 ///
 /// let orbit = KeplerianOrbit::new(
 ///     1.0 * AU, 0.0167,
-///     Degrees::new(0.00005), Degrees::new(-11.26064),
+///     Degrees::new(0.00005), Degrees::new(348.73936),
 ///     Degrees::new(102.94719), Degrees::new(100.46435),
 ///     siderust::J2000,
 /// );

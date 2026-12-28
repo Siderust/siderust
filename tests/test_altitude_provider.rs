@@ -17,6 +17,7 @@ use siderust::qtty::*;
 
 fn greenwich() -> Geodetic<ECEF> {
     Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+        .expect("valid geodetic coordinates")
 }
 
 fn roque() -> Geodetic<ECEF> {
@@ -25,10 +26,12 @@ fn roque() -> Geodetic<ECEF> {
         Degrees::new(28.762),
         Meters::new(2396.0),
     )
+    .expect("valid geodetic coordinates")
 }
 
 fn north_pole() -> Geodetic<ECEF> {
     Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(89.0), Meters::new(0.0))
+        .expect("valid geodetic coordinates")
 }
 
 fn one_day() -> Interval<ModifiedJulianDate> {
@@ -49,23 +52,23 @@ fn assert_periods_valid(
     periods: &[Interval<ModifiedJulianDate>],
     window: Interval<ModifiedJulianDate>,
 ) {
-    let win_start = window.start.raw().value();
-    let win_end = window.end.raw().value();
+    let win_start = window.start().raw().value();
+    let win_end = window.end().raw().value();
 
     for (i, p) in periods.iter().enumerate() {
         assert!(
-            ((p).end.raw() - (p).start.raw()) >= Days::new(0.0),
+            ((p).end().raw() - (p).start().raw()) >= Days::new(0.0),
             "Period {} has negative duration: {:?}",
             i,
             p
         );
         assert!(
-            p.start.raw().value() >= win_start - 1e-9,
+            p.start().raw().value() >= win_start - 1e-9,
             "Period {} starts before window",
             i
         );
         assert!(
-            p.end.raw().value() <= win_end + 1e-9,
+            p.end().raw().value() <= win_end + 1e-9,
             "Period {} ends after window",
             i
         );
@@ -73,7 +76,7 @@ fn assert_periods_valid(
 
     for w in periods.windows(2) {
         assert!(
-            w[0].end.raw().value() <= w[1].start.raw().value() + 1e-9,
+            w[0].end().raw().value() <= w[1].start().raw().value() + 1e-9,
             "Periods overlap or out of order"
         );
     }
@@ -177,7 +180,7 @@ fn star_vega_above_horizon() {
 
 #[test]
 fn icrs_direction_above_horizon() {
-    let dir = direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716));
+    let dir = direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716)).unwrap();
     let periods = above_threshold(
         &dir,
         &greenwich(),
@@ -296,7 +299,7 @@ fn circumpolar_star_always_above() {
 
 #[test]
 fn never_visible_star_at_north_pole() {
-    let dir = direction::ICRS::new(Degrees::new(100.0), Degrees::new(-60.0));
+    let dir = direction::ICRS::new(Degrees::new(100.0), Degrees::new(-60.0)).unwrap();
     let periods = above_threshold(
         &dir,
         &north_pole(),

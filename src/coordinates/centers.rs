@@ -191,7 +191,7 @@ pub struct SunEarthL5;
 /// use siderust::qtty::*;
 ///
 /// // Topocentric coordinates require a geodetic site
-/// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+/// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
 ///
 /// // The site is stored as Topocentric::Params
 /// assert_eq!(core::mem::size_of::<<Topocentric as ReferenceCenter>::Params>(),
@@ -227,6 +227,7 @@ impl Topocentric {
         distance: T,
     ) -> affn::spherical::Position<Topocentric, super::frames::Horizontal, U> {
         affn::spherical::Position::new_with_params(site, alt, az, distance.into())
+            .expect("valid coordinates")
     }
 }
 
@@ -569,7 +570,7 @@ mod tests {
     #[test]
     fn topocentric_has_geodetic_coord_params() {
         // Verify Topocentric uses Geodetic<ECEF> as Params
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
         let _: <Topocentric as ReferenceCenter>::Params = site;
 
         // Verify non-zero size (stores actual data)
@@ -579,16 +580,16 @@ mod tests {
     #[test]
     fn geodetic_coord_default() {
         let coord = Geodetic::<ECEF>::default();
-        assert_eq!(coord.lon.value(), 0.0);
-        assert_eq!(coord.lat.value(), 0.0);
-        assert_eq!(coord.height.value(), 0.0);
+        assert_eq!(coord.longitude().value(), 0.0);
+        assert_eq!(coord.latitude().value(), 0.0);
+        assert_eq!(coord.ellipsoidal_height().value(), 0.0);
     }
 
     #[test]
     fn geodetic_coord_equality() {
-        let c1 = Geodetic::<ECEF>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M);
-        let c2 = Geodetic::<ECEF>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M);
-        let c3 = Geodetic::<ECEF>::new(10.0 * DEG, 20.0 * DEG, 200.0 * M);
+        let c1 = Geodetic::<ECEF>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M).unwrap();
+        let c2 = Geodetic::<ECEF>::new(10.0 * DEG, 20.0 * DEG, 100.0 * M).unwrap();
+        let c3 = Geodetic::<ECEF>::new(10.0 * DEG, 20.0 * DEG, 200.0 * M).unwrap();
         assert_eq!(c1, c2);
         assert_ne!(c1, c3);
     }

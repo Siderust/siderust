@@ -40,8 +40,8 @@ of this unified surface instead.
 This crate is meant to be built from a workspace checkout where the Rust sources are available:
 
 - `siderust` (Rust implementation) at `..`
-- `affn`, `qtty`, `tempoch` in the sibling workspace crates
-- `tempoch-ffi` 0.11.2 for the shared C time ABI
+- `affn` 0.13, `qtty` 0.10 and `tempoch` 0.12 from crates.io
+- `tempoch-ffi` 0.12.1 for the shared C time ABI
 
 `tempoch-ffi` exposes JD/MJD carriers as raw `double`s, so `siderust-ffi`
 reuses that scalar ABI directly instead of duplicating wrapper structs.
@@ -119,5 +119,5 @@ UTC Julian dates accepted/returned by the TLE API are civil UTC JD coordinates
 (86,400 nominal seconds per day). The propagator retains a time-data snapshot
 for decoding and encoding. Conversion failures return `InvalidArgument` without
 writing output values. Shared time carriers and generic JD/MJD conversion
-functions come directly from tempoch-ffi 0.11.1 (`tempoch_ffi_version() == 1101`);
-include the matching upstream `tempoch_ffi.h`. TT event windows remain TT MJD.
+functions come directly from tempoch-ffi 0.12.1 (`tempoch_ffi_version() == 1201`).
+Include the matching upstream `tempoch_ffi.h`. TT event windows remain TT MJD.

@@ -17,13 +17,11 @@ use siderust::time::{Interval, ModifiedJulianDate};
 pub(crate) fn window_from_c(
     w: TempochPeriodMjd,
 ) -> Result<Interval<ModifiedJulianDate>, SiderustStatus> {
-    if w.start_mjd > w.end_mjd {
-        return Err(SiderustStatus::InvalidPeriod);
-    }
-    Ok(Interval::new(
+    Interval::try_new(
         crate::ffi_utils::mjd_from_f64(w.start_mjd)?,
         crate::ffi_utils::mjd_from_f64(w.end_mjd)?,
-    ))
+    )
+    .map_err(|_| SiderustStatus::InvalidPeriod)
 }
 
 pub(crate) fn periods_to_c(
@@ -57,10 +55,11 @@ pub(crate) fn icrs_from_c(
     if dir.frame != SiderustFrame::ICRS {
         return Err(SiderustStatus::InvalidFrame);
     }
-    Ok(spherical::direction::ICRS::new(
+    spherical::direction::ICRS::new(
         qtty::angular::Degrees::new(dir.azimuth_deg),
         qtty::angular::Degrees::new(dir.polar_deg),
-    ))
+    )
+    .map_err(|_| SiderustStatus::InvalidArgument)
 }
 
 /// Free an array of MJD periods.

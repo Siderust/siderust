@@ -45,7 +45,8 @@ fn main() {
     let polaris = spherical::direction::EquatorialMeanJ2000::new(
         Degrees::new(37.95), // Right Ascension (converted to degrees)
         Degrees::new(89.26), // Declination
-    );
+    )
+    .unwrap();
     println!("Polaris (Geocentric EquatorialMeanJ2000 Direction):");
     println!("  {polaris}\n");
 
@@ -55,7 +56,8 @@ fn main() {
         Degrees::new(88.79), // RA
         Degrees::new(7.41),  // Dec
         betelgeuse_distance,
-    );
+    )
+    .unwrap();
     println!("Betelgeuse (Barycentric ICRS Position):");
     println!("  {betelgeuse}\n");
 
@@ -70,7 +72,8 @@ fn main() {
     let zenith = spherical::direction::Horizontal::new(
         Degrees::new(90.0), // Altitude (straight up)
         Degrees::new(0.0),  // Azimuth (North - doesn't matter for zenith)
-    );
+    )
+    .unwrap();
     println!("Zenith direction (Horizontal frame):");
     println!("  {zenith}\n");
 
@@ -78,9 +81,9 @@ fn main() {
     // Using Geocentric since it has simple Params = ()
     let cloud_distance = 5000.0 * KM;
     use siderust::coordinates::centers::Geocentric;
-    let cloud = zenith.position::<Geocentric, _>(cloud_distance);
+    let cloud = zenith.position::<Geocentric, _>(cloud_distance).unwrap();
     println!("Cloud at zenith, 5 km altitude (relative to geocenter):");
-    println!("  Distance = {:.1}\n", cloud.distance);
+    println!("  Distance = {:.1}\n", cloud.radial_distance());
 
     // =========================================================================
     // 4. Cartesian <-> Spherical Conversion
@@ -96,13 +99,15 @@ fn main() {
 
     // Convert to spherical
     let sph_pos =
-        spherical::position::EquatorialMeanJ2000::<AstronomicalUnit>::from_cartesian(&cart_pos);
+        spherical::position::EquatorialMeanJ2000::<AstronomicalUnit>::from_cartesian(&cart_pos)
+            .unwrap();
     println!("\nConverted to Spherical:");
     println!("  {sph_pos}");
 
     // Convert back to cartesian
     let cart_pos_back =
-        cartesian::position::EquatorialMeanJ2000::<AstronomicalUnit>::from_spherical(&sph_pos);
+        cartesian::position::EquatorialMeanJ2000::<AstronomicalUnit>::from_spherical(&sph_pos)
+            .unwrap();
     println!("\nConverted back to Cartesian:");
     println!("  {cart_pos_back}\n");
 
@@ -125,7 +130,7 @@ fn main() {
     // But operations within the same type are allowed
     let pos1 = cartesian::position::EclipticMeanJ2000::<AstronomicalUnit>::new(1.0, 0.0, 0.0);
     let pos2 = cartesian::position::EclipticMeanJ2000::<AstronomicalUnit>::new(1.5, 0.0, 0.0);
-    let distance = pos1.distance_to(&pos2);
+    let distance = pos1.try_distance_to(&pos2).unwrap();
     println!("Distance between two Heliocentric EclipticMeanJ2000 positions:");
     println!("  {:.3} AU\n", distance);
 

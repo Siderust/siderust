@@ -53,7 +53,7 @@ fn aberrate_direction_lorentz<F: frames::ReferenceFrame>(
     u: direction::Direction<F>,
     beta: Velocity<F, Ratio>,
 ) -> direction::Direction<F> {
-    let beta_raw = affn::cartesian::XYZ::from_array(*beta.as_array()).to_raw();
+    let beta_raw = affn::cartesian::XYZ::from_array(beta.as_array().map(Quantity::value));
     let beta2 = beta_raw.magnitude_squared();
     if beta2 == 0.0 {
         return u;
@@ -67,11 +67,8 @@ fn aberrate_direction_lorentz<F: frames::ReferenceFrame>(
         + beta.scale(1.0 + (gamma / (gamma + 1.0)) * beta_dot_u))
         / Quantity::<Ratio>::new(1.0 + beta_dot_u);
 
-    direction::Direction::from_array(
-        affn::cartesian::XYZ::from_array(*result.as_array())
-            .to_raw()
-            .into_array(),
-    )
+    direction::Direction::from_array(result.as_array().map(Quantity::value))
+        .expect("finite nonzero direction")
 }
 
 /// Apply aberration to a unit direction in [`frames::EquatorialMeanJ2000`] using an explicit observer velocity.
@@ -151,7 +148,9 @@ pub fn apply_aberration<U: LengthUnit>(
     let dir = mean
         .direction()
         .expect("non-zero position should have a direction");
-    apply_aberration_to_direction(dir, jd).position(mean.distance())
+    apply_aberration_to_direction(dir, jd)
+        .position(mean.distance())
+        .expect("valid coordinates")
 }
 
 /// Remove **annual aberration** from a position vector, preserving its
@@ -175,7 +174,9 @@ pub fn remove_aberration<U: LengthUnit>(
     let dir = app
         .direction()
         .expect("non-zero position should have a direction");
-    remove_aberration_from_direction(dir, jd).position(app.distance())
+    remove_aberration_from_direction(dir, jd)
+        .position(app.distance())
+        .expect("valid coordinates")
 }
 
 #[cfg(test)]
@@ -189,22 +190,27 @@ mod tests {
         mean: &position::EquatorialMeanJ2000<U>,
         jd: JulianDate,
     ) -> position::EquatorialMeanJ2000<U> {
-        spherical::Position::from_cartesian(&apply_aberration(mean.to_cartesian(), jd))
+        spherical::Position::from_cartesian(&apply_aberration(
+            mean.to_cartesian().expect("valid coordinates"),
+            jd,
+        ))
+        .expect("valid coordinates")
     }
 
     #[test]
     fn test_aberration_preserva_distance_and_epoch() {
         let jd = crate::time::JulianDate::new(2451545.0); // J2000.0
         let mean =
-            position::EquatorialMeanJ2000::<Au>::new(Degrees::new(10.0), Degrees::new(20.0), 1.23);
+            position::EquatorialMeanJ2000::<Au>::new(Degrees::new(10.0), Degrees::new(20.0), 1.23)
+                .unwrap();
         let out = apply_aberration_sph(&mean, jd);
 
         // Distance should be preserved to within floating-point rounding
         assert!(
-            (out.distance - mean.distance).abs() < AstronomicalUnits::new(1e-12),
+            (out.radial_distance() - mean.radial_distance()).abs() < AstronomicalUnits::new(1e-12),
             "Distance should be preserved: got {:?}, expected {:?}",
-            out.distance,
-            mean.distance
+            out.radial_distance(),
+            mean.radial_distance()
         );
     }
 
@@ -215,7 +221,8 @@ mod tests {
             Degrees::new(0.0), // RA = 0°
             Degrees::new(0.0), // Dec = 0°
             1.0,
-        );
+        )
+        .unwrap();
         let out = apply_aberration_sph(&mean, jd);
 
         let delta_ra = out.ra().abs_separation(mean.ra());
@@ -237,7 +244,8 @@ mod tests {
             Degrees::new(123.4), // dummy RA
             Degrees::new(90.0),  // Dec = +90°
             1.0,
-        );
+        )
+        .unwrap();
         let out = apply_aberration_sph(&mean, jd);
 
         assert!(
@@ -271,12 +279,12 @@ mod tests {
         ];
 
         for u in directions {
-            let mean = direction::EquatorialMeanJ2000::from_array(u);
+            let mean = direction::EquatorialMeanJ2000::from_array(u).unwrap();
             let app = apply_aberration_to_direction_with_velocity(mean, &velocity);
             let rec = remove_aberration_from_direction_with_velocity(app, &velocity);
 
-            let dot = mean.x() * rec.x() + mean.y() * rec.y() + mean.z() * rec.z();
-            let ang = dot.clamp(-1.0, 1.0).acos();
+            // atan2(cross, dot) retains first-order sensitivity near coincidence.
+            let ang = mean.angular_separation(&rec).value();
             assert!(ang < 5e-15, "roundtrip angle too large: {}", ang);
         }
     }

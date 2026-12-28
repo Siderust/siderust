@@ -49,11 +49,12 @@ fn full_gcrs_to_itrs_chain() {
 
     // Step 5: CIRS → TIRS (apply ERA as R₃(-ERA))
     let (s_era, c_era) = (-era.value()).sin_cos();
-    let r3_era = affn::Rotation3::from_matrix_unchecked([
+    let r3_era = affn::Rotation3::try_from_matrix([
         [c_era, -s_era, 0.0],
         [s_era, c_era, 0.0],
         [0.0, 0.0, 1.0],
-    ]);
+    ])
+    .unwrap();
 
     // Step 6: Polar motion (TIRS → ITRS)
     let sp = tio_locator_sp(jd_tt);
@@ -217,7 +218,8 @@ fn light_deflection_roundtrip_accuracy() {
         star_arr[0] / mag,
         star_arr[1] / mag,
         star_arr[2] / mag,
-    );
+    )
+    .unwrap();
 
     let earth_sun = Displacement::<EMJ2000, AstronomicalUnit>::new(
         AstronomicalUnits::new(0.9),

@@ -115,7 +115,7 @@ fn main() {
     // 4. PreparedOrbit
     let prepared = PreparedOrbit::try_from(kepler).expect("valid prepared orbit");
     let prepared_pos = prepared.position_at(jd);
-    let delta = kepler_pos.distance_to(&prepared_pos);
+    let delta = kepler_pos.try_distance_to(&prepared_pos).unwrap();
     println!("4. PreparedOrbit");
     println!("   prepared radius = {:.12}", prepared_pos.distance());
     println!("   chord delta vs direct Keplerian = {:.3e}", delta);

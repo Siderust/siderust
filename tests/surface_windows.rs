@@ -99,7 +99,7 @@ fn region(v: Vec<Vertex>) -> SurfaceRegion {
 fn check(w: &[Query], expected: &[(f64, f64)]) {
     assert_eq!(w.len(), expected.len(), "{w:?}");
     for (window, (a, b)) in w.iter().zip(expected) {
-        for (t, want) in [(window.start, a), (window.end, b)] {
+        for (t, want) in [(window.start(), a), (window.end(), b)] {
             // 1 ms search tolerance + 50 microseconds for JD rounding.
             assert!(
                 (seconds(t) - want).abs() <= 0.00105,
@@ -125,12 +125,12 @@ fn holes_islands_and_clipping() {
     let ctx = Context::default();
     let result = overflight_windows(&TRACK, &area, &ctx, q, search(1.)).unwrap();
     check(&result, &[(15., 20.), (25., 35.), (40., 45.)]);
-    assert_eq!(result[0].start, q.start);
-    assert_eq!(result[2].end, q.end);
+    assert_eq!(result[0].start(), q.start());
+    assert_eq!(result[2].end(), q.end());
     let coverage = coverage_windows(&TRACK, &area, cone(10.), &ctx, q, search(1.)).unwrap();
     assert_eq!(coverage.len(), 3);
     for (a, b) in result.iter().zip(coverage) {
-        assert!(b.start <= a.start && b.end >= a.end);
+        assert!(b.start() <= a.start() && b.end() >= a.end());
     }
     // A wide cap contains the entire region at mid-query.
     check(
@@ -214,10 +214,7 @@ fn rejected_inputs_and_late_errors() {
     let area = region(strip(-5., 5.));
     let ctx = Context::default();
     let run = |q, step| overflight_windows(&TRACK, &area, &ctx, q, search(step));
-    assert!(matches!(
-        run(query(2., 1.), 1.),
-        Err(SearchError::InvalidDomain)
-    ));
+    assert!(Query::try_new(origin() + Seconds::new(2.), origin()).is_err());
     assert!(matches!(
         run(query(0., 60.), 0.),
         Err(SearchError::InvalidStep)

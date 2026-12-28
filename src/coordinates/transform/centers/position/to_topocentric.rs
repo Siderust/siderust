@@ -63,7 +63,7 @@ fn observer_site_equatorial_mean_j2000_with_ctx<
 where
     Quantity<U>: From<Quantity<Meter>>,
 {
-    let site_itrf: Position<Geocentric, ECEF, U> = site.to_cartesian();
+    let site_itrf: Position<Geocentric, ECEF, U> = site.to_cartesian().expect("valid coordinates");
     let rot = itrs_to_equatorial_mean_j2000_rotation::<Eph, Eop, Nut>(jd, ctx);
     let [x_eq, y_eq, z_eq] = rot * [site_itrf.x(), site_itrf.y(), site_itrf.z()];
     Position::<Geocentric, EquatorialMeanJ2000, U>::new_with_params((), x_eq, y_eq, z_eq)
@@ -221,8 +221,9 @@ mod tests {
 
     #[test]
     fn test_observer_site_geocentric_position() {
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
-        let pos: Position<Geocentric, ECEF, Kilometer> = site.to_cartesian();
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
+        let pos: Position<Geocentric, ECEF, Kilometer> =
+            site.to_cartesian().expect("valid Cartesian projection");
 
         assert!(
             (pos.x() - Kilometers::new(3980.0)).abs() < Kilometers::new(100.0),
@@ -249,7 +250,7 @@ mod tests {
         let moon_geo =
             position::EquatorialMeanJ2000::<Kilometer, Geocentric>::new(384_400.0, 0.0, 0.0);
 
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
         let jd = crate::J2000;
 
         let moon_topo: position::EquatorialMeanJ2000<Kilometer, Topocentric> =
@@ -269,7 +270,7 @@ mod tests {
             100_000.0, 50_000.0, 25_000.0,
         );
 
-        let site = Geodetic::<ECEF>::new(10.0 * DEG, 45.0 * DEG, 100.0 * M);
+        let site = Geodetic::<ECEF>::new(10.0 * DEG, 45.0 * DEG, 100.0 * M).unwrap();
         let jd = crate::J2000;
 
         let topo: position::EquatorialMeanJ2000<Kilometer, Topocentric> = geo.to_center((site, jd));
@@ -300,13 +301,17 @@ mod tests {
     fn test_distant_object_small_parallax() {
         let star_geo = position::EquatorialMeanJ2000::<Au, Geocentric>::new(206265.0, 0.0, 0.0);
 
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
         let jd = crate::J2000;
 
         let star_topo: position::EquatorialMeanJ2000<Au, Topocentric> =
             star_geo.to_center((site, jd));
 
         let rel_diff = (star_geo.x() - star_topo.x()).abs() / star_geo.x();
-        assert!(rel_diff < 1e-6, "Relative parallax too large: {}", rel_diff);
+        assert!(
+            rel_diff.value() < 1e-6,
+            "Relative parallax too large: {}",
+            rel_diff
+        );
     }
 }

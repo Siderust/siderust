@@ -32,12 +32,15 @@ impl LocalFrame {
     /// Compute the east, north, and up unit-direction vectors for this local frame.
     pub(in crate::mission::geometry) fn basis<F: ReferenceFrame>(
         &self,
-    ) -> (Direction<F>, Direction<F>, Direction<F>) {
+    ) -> Result<[Direction<F>; 3], affn::NumericalError> {
+        if self.lat.value().abs() > core::f64::consts::FRAC_PI_2 {
+            return Err(affn::NumericalError::InvalidCoordinates);
+        }
         let (sp, cp) = self.lat.sin_cos();
         let (sl, cl) = self.lon.sin_cos();
-        let east = Direction::new_unchecked(-sl, cl, 0.0);
-        let north = Direction::new_unchecked(-sp * cl, -sp * sl, cp);
-        let up = Direction::new_unchecked(cp * cl, cp * sl, sp);
-        (east, north, up)
+        let east = Direction::new(-sl, cl, 0.0)?;
+        let north = Direction::new(-sp * cl, -sp * sl, cp)?;
+        let up = Direction::new(cp * cl, cp * sl, sp)?;
+        Ok([east, north, up])
     }
 }

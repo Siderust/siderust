@@ -27,7 +27,8 @@ fn main() -> Result<(), EphemerisError> {
         Degrees::new(-0.1275),
         Degrees::new(51.507222),
         Meters::new(20.0),
-    );
+    )
+    .unwrap();
     // Explicit offline approximation: UT1 = UTC, zero polar motion.
     let ctx = AstroContext::<CompactEphemeris, NullEop>::default();
     let model = ctx.with_model::<Iau2000B>();
@@ -56,13 +57,16 @@ fn main() -> Result<(), EphemerisError> {
         .to_center_with(site, jd, &model);
     let moon = moon
         .to_frame_with::<EquatorialTrueOfDate, _>(&jd, &model)
-        .to_spherical();
+        .to_spherical()
+        .unwrap();
     let sun = sun
         .to_frame_with::<EquatorialTrueOfDate, _>(&jd, &model)
-        .to_spherical();
+        .to_spherical()
+        .unwrap();
     let mars = mars
         .to_frame_with::<EquatorialTrueOfDate, _>(&jd, &model)
-        .to_spherical();
+        .to_spherical()
+        .unwrap();
     let moon_horizon = project_position_with(&moon, jd, &model);
     let mars_horizon = project_position_with(&mars, jd, &model);
     let phase = moon_phase_from_topocentric(&moon, &sun);

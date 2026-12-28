@@ -38,7 +38,7 @@ fn observatory_expression(record: &ObservatoryDto) -> String {
         .reference_relative_humidity
         .map_or_else(|| "None".into(), |value| format!("Some({value:?})"));
     format!(
-        "Observatory {{\n        name: Cow::Borrowed({name:?}),\n        geodetic: Geodetic::new_raw(Degrees::new({lon:?}), Degrees::new({lat:?}), Meters::new({height:?})),\n        reference_pressure: Hectopascals::new({pressure:?}),\n        reference_temperature: {temperature},\n        reference_relative_humidity: {humidity},\n    }}",
+        "Observatory {{\n        name: Cow::Borrowed({name:?}),\n        geodetic: match Geodetic::from_canonical(Degrees::new({lon:?}), Degrees::new({lat:?}), Meters::new({height:?})) {{ Ok(site) => site, Err(_) => panic!(\"invalid observatory coordinates\") }},\n        reference_pressure: Hectopascals::new({pressure:?}),\n        reference_temperature: {temperature},\n        reference_relative_humidity: {humidity},\n    }}",
         name = record.name,
         lon = record.longitude_deg,
         lat = record.latitude_deg,

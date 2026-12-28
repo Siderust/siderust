@@ -156,7 +156,9 @@ impl<F: ReferenceFrame> PointedCone<F> {
             return Err(FootprintError::OutOfRange);
         }
         Ok(SphericalFootprint {
-            center: nadir.negate().position(sphere_radius),
+            center: (-nadir)
+                .position(sphere_radius)
+                .map_err(|_| FootprintError::OutOfRange)?,
             sphere_radius,
             angular_radius: Radians::new(angle),
             horizon_clipped: a > limb,
@@ -289,7 +291,10 @@ mod tests {
             (FRAC_PI_2, FootprintError::NoIntersection),
         ] {
             let pointed = fov
-                .point(Direction::new(-offset.cos(), offset.sin(), 0.))
+                .point(
+                    Direction::new(-offset.cos(), offset.sin(), 0.)
+                        .expect("finite nonzero direction"),
+                )
                 .unwrap();
             assert_eq!(pointed.spherical_footprint(&p, radius).unwrap_err(), error);
         }

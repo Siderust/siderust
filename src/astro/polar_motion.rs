@@ -70,7 +70,9 @@ pub fn tio_locator_sp(jd_tt: JulianDate) -> Radians {
 /// * IERS Conventions (2010), §5.4.2
 /// * SOFA routine `iauPom00`
 pub fn polar_motion_matrix(xp: Radians, yp: Radians, sp: Radians) -> Rotation3 {
-    Rotation3::rz(-sp) * Rotation3::ry(xp) * Rotation3::rx(yp)
+    Rotation3::rz(-sp).expect("finite rotation angles")
+        * Rotation3::ry(xp).expect("finite rotation angles")
+        * Rotation3::rx(yp).expect("finite rotation angles")
 }
 
 /// Convenience: compute W from pole coordinates as [`Arcseconds`] and Julian Date.

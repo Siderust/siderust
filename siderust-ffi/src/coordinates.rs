@@ -34,7 +34,7 @@ use siderust::ephemeris::{Ephemeris, Vsop87Ephemeris};
 /// Helper: extract (polar_deg, azimuth_deg) from a spherical Direction.
 #[inline]
 fn sph_to_pair<F: ReferenceFrame>(d: &spherical::Direction<F>) -> (f64, f64) {
-    (d.polar.value(), d.azimuth.value())
+    (d.polar_angle().value(), d.azimuth_angle().value())
 }
 
 #[inline]
@@ -148,7 +148,9 @@ macro_rules! spherical_dir_to_horizontal_from {
     ($dir:expr, $jd:expr, $site:expr) => {{
         let icrs = SphericalDirectionAstroExt::to_frame::<ICRS>(&$dir, $jd);
         let eq_tod = SphericalDirectionAstroExt::to_frame::<EquatorialTrueOfDate>(&icrs, $jd);
-        let cart = eq_tod.to_cartesian();
+        let cart = ffi_try!(eq_tod
+            .to_cartesian()
+            .map_err(|_| SiderustStatus::InvalidArgument));
         let hz = DirectionAstroExt::to_horizontal(&cart, $jd, $site);
         let hz_sph = spherical::Direction::from_cartesian(&hz);
         sph_to_pair(&hz_sph)
@@ -159,7 +161,9 @@ macro_rules! spherical_dir_to_horizontal_precise_from {
     ($dir:expr, $jd_tt:expr, $jd_ut1:expr, $site:expr) => {{
         let icrs = SphericalDirectionAstroExt::to_frame::<ICRS>(&$dir, $jd_tt);
         let eq_tod = SphericalDirectionAstroExt::to_frame::<EquatorialTrueOfDate>(&icrs, $jd_tt);
-        let cart = eq_tod.to_cartesian();
+        let cart = ffi_try!(eq_tod
+            .to_cartesian()
+            .map_err(|_| SiderustStatus::InvalidArgument));
         let hz = DirectionAstroExt::to_horizontal_precise(&cart, $jd_tt, $jd_ut1, $site);
         let hz_sph = spherical::Direction::from_cartesian(&hz);
         sph_to_pair(&hz_sph)
@@ -171,7 +175,9 @@ macro_rules! spherical_dir_to_horizontal_precise_from_model {
         with_model_ctx!($model, |ctx| {
             let icrs = $dir.to_frame_with::<ICRS, _>($jd_tt, &ctx);
             let eq_tod = icrs.to_frame_with::<EquatorialTrueOfDate, _>($jd_tt, &ctx);
-            let cart = eq_tod.to_cartesian();
+            let cart = ffi_try!(eq_tod
+                .to_cartesian()
+                .map_err(|_| SiderustStatus::InvalidArgument));
             let hz = cart.to_horizontal_precise($jd_tt, $jd_ut1, $site);
             let hz_sph = spherical::Direction::from_cartesian(&hz);
             sph_to_pair(&hz_sph)
@@ -183,38 +189,43 @@ macro_rules! with_spherical_dir_in_frame {
     ($frame:expr, $polar_deg:expr, $azimuth_deg:expr, |$dir:ident| $body:expr) => {{
         match $frame {
             SiderustFrame::ICRS => {
-                let $dir = spherical::Direction::<ICRS>::new(
+                let $dir = ffi_try!(spherical::Direction::<ICRS>::new(
                     Degrees::new($azimuth_deg),
                     Degrees::new($polar_deg),
-                );
+                )
+                .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EclipticMeanJ2000 => {
-                let $dir = spherical::Direction::<EclipticMeanJ2000>::new(
+                let $dir = ffi_try!(spherical::Direction::<EclipticMeanJ2000>::new(
                     Degrees::new($azimuth_deg),
                     Degrees::new($polar_deg),
-                );
+                )
+                .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EquatorialMeanJ2000 => {
-                let $dir = spherical::Direction::<EquatorialMeanJ2000>::new(
+                let $dir = ffi_try!(spherical::Direction::<EquatorialMeanJ2000>::new(
                     Degrees::new($azimuth_deg),
                     Degrees::new($polar_deg),
-                );
+                )
+                .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EquatorialMeanOfDate => {
-                let $dir = spherical::Direction::<EquatorialMeanOfDate>::new(
+                let $dir = ffi_try!(spherical::Direction::<EquatorialMeanOfDate>::new(
                     Degrees::new($azimuth_deg),
                     Degrees::new($polar_deg),
-                );
+                )
+                .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EquatorialTrueOfDate => {
-                let $dir = spherical::Direction::<EquatorialTrueOfDate>::new(
+                let $dir = ffi_try!(spherical::Direction::<EquatorialTrueOfDate>::new(
                     Degrees::new($azimuth_deg),
                     Degrees::new($polar_deg),
-                );
+                )
+                .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             _ => Err(SiderustStatus::InvalidFrame),
@@ -332,7 +343,7 @@ pub extern "C" fn siderust_spherical_dir_to_horizontal(
             return SiderustStatus::NullPointer;
         }
 
-        let site = observer.to_rust();
+        let site = ffi_try!(observer.try_to_rust());
         let (az, alt) = match with_spherical_dir_in_frame!(
             src_frame,
             polar_deg,
@@ -372,7 +383,7 @@ pub extern "C" fn siderust_spherical_dir_to_horizontal_precise(
             return SiderustStatus::NullPointer;
         }
 
-        let site = observer.to_rust();
+        let site = ffi_try!(observer.try_to_rust());
         let (az, alt) = match with_spherical_dir_in_frame!(
             src_frame,
             polar_deg,
@@ -422,7 +433,7 @@ pub extern "C" fn siderust_spherical_dir_to_horizontal_precise_with_context(
             Err(status) => return status,
         };
 
-        let site = observer.to_rust();
+        let site = ffi_try!(observer.try_to_rust());
         let (az, alt) = match with_spherical_dir_in_frame!(
             src_frame,
             polar_deg,
@@ -536,23 +547,32 @@ macro_rules! with_cartesian_dir_in_frame {
     ($frame:expr, $x:expr, $y:expr, $z:expr, |$dir:ident| $body:expr) => {{
         match $frame {
             SiderustFrame::ICRS => {
-                let $dir = cartesian::Direction::<ICRS>::new_unchecked($x, $y, $z);
+                let $dir = ffi_try!(cartesian::Direction::<ICRS>::new($x, $y, $z)
+                    .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EclipticMeanJ2000 => {
-                let $dir = cartesian::Direction::<EclipticMeanJ2000>::new_unchecked($x, $y, $z);
+                let $dir = ffi_try!(cartesian::Direction::<EclipticMeanJ2000>::new($x, $y, $z)
+                    .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EquatorialMeanJ2000 => {
-                let $dir = cartesian::Direction::<EquatorialMeanJ2000>::new_unchecked($x, $y, $z);
+                let $dir = ffi_try!(cartesian::Direction::<EquatorialMeanJ2000>::new($x, $y, $z)
+                    .map_err(|_| SiderustStatus::InvalidArgument));
                 Ok($body)
             }
             SiderustFrame::EquatorialMeanOfDate => {
-                let $dir = cartesian::Direction::<EquatorialMeanOfDate>::new_unchecked($x, $y, $z);
+                let $dir = ffi_try!(
+                    cartesian::Direction::<EquatorialMeanOfDate>::new($x, $y, $z)
+                        .map_err(|_| SiderustStatus::InvalidArgument)
+                );
                 Ok($body)
             }
             SiderustFrame::EquatorialTrueOfDate => {
-                let $dir = cartesian::Direction::<EquatorialTrueOfDate>::new_unchecked($x, $y, $z);
+                let $dir = ffi_try!(
+                    cartesian::Direction::<EquatorialTrueOfDate>::new($x, $y, $z)
+                        .map_err(|_| SiderustStatus::InvalidArgument)
+                );
                 Ok($body)
             }
             _ => Err(SiderustStatus::InvalidFrame),
@@ -917,8 +937,8 @@ pub extern "C" fn siderust_geodetic_to_cartesian_ecef(
         if out.is_null() {
             return SiderustStatus::NullPointer;
         }
-        let g = geodetic.to_rust();
-        let cart = g.to_cartesian::<Meter>();
+        let g = ffi_try!(geodetic.try_to_rust());
+        let cart = ffi_try!(g.to_cartesian::<Meter>().map_err(|_| SiderustStatus::InvalidArgument));
 
         // SAFETY: raw-pointer use follows this function's C ABI preconditions.
         unsafe {
@@ -1783,6 +1803,35 @@ mod tests {
     }
 
     // ── Geodetic to ECEF ─────────────────────────────────────────────────
+
+    #[test]
+    fn invalid_coordinates_leave_output_untouched() {
+        let mut out = empty_cart();
+        out.x = 42.0;
+        let site = SiderustGeodetict {
+            lon_deg: 0.0,
+            lat_deg: f64::NAN,
+            height_m: 0.0,
+        };
+        assert_eq!(
+            siderust_geodetic_to_cartesian_ecef(site, &mut out),
+            SiderustStatus::InvalidArgument
+        );
+        assert_eq!(out.x, 42.0);
+        assert_eq!(
+            siderust_cartesian_dir_transform_frame(
+                0.0,
+                0.0,
+                0.0,
+                SiderustFrame::ICRS,
+                SiderustFrame::ICRS,
+                J2000,
+                &mut out
+            ),
+            SiderustStatus::InvalidArgument
+        );
+        assert_eq!(out.x, 42.0);
+    }
 
     #[test]
     fn geodetic_to_ecef_greenwich() {

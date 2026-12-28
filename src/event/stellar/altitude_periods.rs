@@ -136,11 +136,11 @@ fn find_crossings_analytical(
     let signal = |t: Mjd| f(t).sin();
     let threshold_sin = thr.sin();
 
-    if period.end <= period.start {
+    if period.end() <= period.start() {
         return (Vec::new(), false);
     }
 
-    let start_above = signal(period.start) > threshold_sin;
+    let start_above = signal(period.start()) > threshold_sin;
 
     let generic = || {
         let (crossings, _, _) = crate::event::search::crossings::find_labelled_crossings(
@@ -158,11 +158,12 @@ fn find_crossings_analytical(
     }
 
     // Build analytical model at the period midpoint
-    let start_jd: JulianDate = period.start.to::<crate::JD>();
-    let end_jd: JulianDate = period.end.to::<crate::JD>();
+    let start_jd: JulianDate = period.start().to::<crate::JD>();
+    let end_jd: JulianDate = period.end().to::<crate::JD>();
     let mid_jd = crate::time::JulianDate::new(((start_jd.raw() + end_jd.raw()) / 2.0).value());
     let equatorial_j2000 =
-        crate::coordinates::spherical::direction::EquatorialMeanJ2000::new(ra_j2000, dec_j2000);
+        crate::coordinates::spherical::direction::EquatorialMeanJ2000::new(ra_j2000, dec_j2000)
+            .expect("finite stellar coordinates");
     let params = StarAltitudeParams::from_j2000(equatorial_j2000, site, mid_jd);
 
     match params.threshold_ha(thr) {
@@ -174,8 +175,8 @@ fn find_crossings_analytical(
             // Predict across a guarded window so crossings shifted across a
             // query boundary by the approximate model are still considered.
             let guarded = Interval::new(
-                ModifiedJulianDate::new((period.start.raw() - PREDICTION_GUARD).value()),
-                ModifiedJulianDate::new((period.end.raw() + PREDICTION_GUARD).value()),
+                ModifiedJulianDate::new((period.start().raw() - PREDICTION_GUARD).value()),
+                ModifiedJulianDate::new((period.end().raw() + PREDICTION_GUARD).value()),
             );
             let predicted = params.predict_crossings(guarded, h0);
 
@@ -197,19 +198,19 @@ fn find_crossings_analytical(
             for (t_pred, predicted_direction) in &predicted {
                 let lo_raw = t_pred.raw() - BRACKET_HALF;
                 let lo = crate::time::ModifiedJulianDate::new(
-                    (if lo_raw >= period.start.raw() {
+                    (if lo_raw >= period.start().raw() {
                         lo_raw
                     } else {
-                        period.start.raw()
+                        period.start().raw()
                     })
                     .value(),
                 );
                 let hi_raw = t_pred.raw() + BRACKET_HALF;
                 let hi = crate::time::ModifiedJulianDate::new(
-                    (if hi_raw <= period.end.raw() {
+                    (if hi_raw <= period.end().raw() {
                         hi_raw
                     } else {
-                        period.end.raw()
+                        period.end().raw()
                     })
                     .value(),
                 );
@@ -239,7 +240,7 @@ fn find_crossings_analytical(
                     return generic();
                 };
                 let root = ModifiedJulianDate::new(root_days);
-                if root >= period.start && root <= period.end {
+                if root >= period.start() && root <= period.end() {
                     let direction = if g_lo <= residual_tol && g_hi > residual_tol {
                         1
                     } else if g_lo > residual_tol && g_hi <= residual_tol {
@@ -419,6 +420,7 @@ mod tests {
             Degrees::new(51.4769),
             Quantity::<crate::qtty::Meter>::new(0.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn roque() -> Geodetic<ECEF> {
@@ -427,6 +429,7 @@ mod tests {
             Degrees::new(28.762),
             Quantity::<crate::qtty::Meter>::new(2396.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn period_7d() -> Interval<ModifiedJulianDate> {
@@ -443,8 +446,8 @@ mod tests {
     ) {
         assert_eq!(actual.len(), expected.len(), "{actual:?} != {expected:?}");
         for (actual, expected) in actual.iter().zip(expected) {
-            assert!((actual.start.raw() - expected.start.raw()).abs() <= tolerance);
-            assert!((actual.end.raw() - expected.end.raw()).abs() <= tolerance);
+            assert!((actual.start().raw() - expected.start().raw()).abs() <= tolerance);
+            assert!((actual.end().raw() - expected.end().raw()).abs() <= tolerance);
         }
     }
 
@@ -471,7 +474,7 @@ mod tests {
             InternalSearchConfig::default(),
         );
         assert_eq!(periods.len(), 1, "Polaris should be continuously above");
-        let dur = periods[0].end.raw() - periods[0].start.raw();
+        let dur = periods[0].end().raw() - periods[0].start().raw();
         assert!(
             (dur - Days::new(7.0)).abs() < Days::new(0.01),
             "should span full 7 days, got {}",
@@ -542,8 +545,8 @@ mod tests {
             InternalSearchConfig::default(),
         );
 
-        let total_above: Days = above.iter().map(|p| p.end.raw() - p.start.raw()).sum();
-        let total_below: Days = below.iter().map(|p| p.end.raw() - p.start.raw()).sum();
+        let total_above: Days = above.iter().map(|p| p.end().raw() - p.start().raw()).sum();
+        let total_below: Days = below.iter().map(|p| p.end().raw() - p.start().raw()).sum();
         assert!(
             (total_above + total_below - Days::new(7.0)).abs() < Days::new(0.01),
             "above + below should cover 7 days, got {}",
@@ -597,14 +600,14 @@ mod tests {
         let tolerance = Minutes::new(1.0).to::<Day>();
         for (a, s) in analytical.iter().zip(scan.iter()) {
             assert!(
-                (a.start.raw() - s.start.raw()).abs() < tolerance,
+                (a.start().raw() - s.start().raw()).abs() < tolerance,
                 "start times differ by {} d",
-                (a.start.raw() - s.start.raw()).abs()
+                (a.start().raw() - s.start().raw()).abs()
             );
             assert!(
-                (a.end.raw() - s.end.raw()).abs() < tolerance,
+                (a.end().raw() - s.end().raw()).abs() < tolerance,
                 "end times differ by {} d",
-                (a.end.raw() - s.end.raw()).abs()
+                (a.end().raw() - s.end().raw()).abs()
             );
         }
     }
@@ -708,7 +711,8 @@ mod tests {
                 ),
             ),
             (
-                Geodetic::<ECEF>::new(Degrees::new(15.0), Degrees::new(78.0), Meters::new(20.0)),
+                Geodetic::<ECEF>::new(Degrees::new(15.0), Degrees::new(78.0), Meters::new(20.0))
+                    .expect("valid geodetic coordinates"),
                 Interval::new(
                     ModifiedJulianDate::new(60300.0),
                     ModifiedJulianDate::new(60330.0),

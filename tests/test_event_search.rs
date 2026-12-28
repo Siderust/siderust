@@ -20,6 +20,7 @@ fn roque() -> Geodetic<ECEF> {
         Degrees::new(28.762),
         Meters::new(2396.0),
     )
+    .expect("valid geodetic coordinates")
 }
 
 fn window_days(start: f64, len: f64) -> Interval<ModifiedJulianDate> {
@@ -38,12 +39,12 @@ fn assert_periods_in_window(
     window: Interval<ModifiedJulianDate>,
 ) {
     for p in periods {
-        assert!(p.start >= window.start, "period starts before window");
-        assert!(p.end <= window.end, "period ends after window");
-        assert!(p.end > p.start, "non-positive period");
+        assert!(p.start() >= window.start(), "period starts before window");
+        assert!(p.end() <= window.end(), "period ends after window");
+        assert!(p.end() > p.start(), "non-positive period");
     }
     for pair in periods.windows(2) {
-        assert!(pair[0].end <= pair[1].start, "overlapping periods");
+        assert!(pair[0].end() <= pair[1].start(), "overlapping periods");
     }
 }
 
@@ -53,8 +54,8 @@ fn assert_period_lists_close(
 ) {
     assert_eq!(actual.len(), expected.len(), "period count mismatch");
     for (a, e) in actual.iter().zip(expected.iter()) {
-        assert!((a.start.raw() - e.start.raw()).abs() < Days::new(1e-5));
-        assert!((a.end.raw() - e.end.raw()).abs() < Days::new(1e-5));
+        assert!((a.start().raw() - e.start().raw()).abs() < Days::new(1e-5));
+        assert!((a.end().raw() - e.end().raw()).abs() < Days::new(1e-5));
     }
 }
 
@@ -215,7 +216,7 @@ fn direct_moon_altitude(mjd: ModifiedJulianDate, site: Geodetic<ECEF>) -> Radian
 
 #[test]
 fn cached_lunar_crossings_match_direct_altitude() {
-    let shallow_site = Geodetic::<ECEF>::new(18.95 * DEG, 69.65 * DEG, 0.0 * M);
+    let shallow_site = Geodetic::<ECEF>::new(18.95 * DEG, 69.65 * DEG, 0.0 * M).unwrap();
     // At the high-latitude site the Moon barely dips below the horizon.
     for (site, start, end) in [
         (ROQUE_DE_LOS_MUCHACHOS.geodetic(), 60_310.0, 60_311.0),
@@ -258,7 +259,7 @@ fn cached_lunar_crossings_match_direct_altitude() {
 fn cached_lunar_altitude_matches_direct_across_segment_boundary() {
     let start = ModifiedJulianDate::new(60_310.0);
     let end = ModifiedJulianDate::new(60_340.0);
-    let polar = Geodetic::<ECEF>::new(18.95 * DEG, 69.65 * DEG, 0.0 * M);
+    let polar = Geodetic::<ECEF>::new(18.95 * DEG, 69.65 * DEG, 0.0 * M).unwrap();
     // A one-metre vector error at a conservative 300,000 km
     // topocentric range bounds the angular error for this fixture.
     let bound = Radians::new(1.0 / 300_000_000.0);

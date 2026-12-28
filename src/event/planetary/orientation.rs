@@ -701,7 +701,8 @@ where
     let pole_icrs = spherical::Direction::<ICRS>::new(
         params.alpha0(*emission_epoch),
         params.delta0(*emission_epoch),
-    );
+    )
+    .expect("finite pole coordinates");
     F::direction_from_icrs(&pole_icrs, jd_reception, ctx)
 }
 
@@ -737,8 +738,10 @@ where
     C2: ReferenceCenter,
     F: ReferenceFrame,
 {
-    let from_dir = spherical::Position::from_cartesian(from).direction();
-    let toward_dir = spherical::Position::from_cartesian(toward).direction();
+    let from_dir = spherical::Position::from_cartesian(from).ok()?.direction();
+    let toward_dir = spherical::Position::from_cartesian(toward)
+        .ok()?
+        .direction();
     from_dir.position_angle_to(&toward_dir)
 }
 
@@ -750,7 +753,7 @@ where
     C: ReferenceCenter,
     F: ReferenceFrame,
 {
-    let from_dir = spherical::Position::from_cartesian(from).direction();
+    let from_dir = spherical::Position::from_cartesian(from).ok()?.direction();
     from_dir.position_angle_to(pole)
 }
 
@@ -762,8 +765,8 @@ where
     C: ReferenceCenter,
     F: ReferenceFrame,
 {
-    let dir = planet.direction()?;
-    let pole_cart = pole.to_cartesian();
+    let dir = planet.direction().ok()?;
+    let pole_cart = pole.to_cartesian().expect("valid Cartesian projection");
     // Planetocentric latitude of the observer: asin(n̂ · (−r̂)).
     let sin_b = -(pole_cart.dot(&dir));
     Some(Radians::new(clamp_unit(sin_b).asin()))
@@ -800,7 +803,9 @@ mod tests {
             Degrees::new(dec),
             crate::qtty::Quantity::<U>::new(1.0),
         )
-        .to_cartesian();
+        .unwrap()
+        .to_cartesian()
+        .expect("valid Cartesian projection");
         let mean = true_pos.to_frame_with::<EquatorialMeanJ2000, _>(
             &jd,
             &AstroContext::<DefaultEphemeris>::default(),
@@ -969,9 +974,11 @@ mod tests {
         let jd = JulianDate::new(2_448_935.500_683);
         let geo = Mars::orientation(jd);
         let greenwich =
-            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0))
+                .unwrap();
         let paranal =
-            Geodetic::<ECEF>::new(Degrees::new(-70.4), Degrees::new(-24.6), Meters::new(0.0));
+            Geodetic::<ECEF>::new(Degrees::new(-70.4), Degrees::new(-24.6), Meters::new(0.0))
+                .unwrap();
         let topo_g = Mars::orientation_at::<Topocentric, EquatorialTrueOfDate>((jd, greenwich));
         let topo_p = Mars::orientation_at::<Topocentric, EquatorialTrueOfDate>((jd, paranal));
         let g = geo.north_pole_position_angle.unwrap();
@@ -1050,7 +1057,8 @@ mod tests {
         let pole = spherical::Direction::<EquatorialTrueOfDate>::new(
             Degrees::new(0.0),
             Degrees::new(90.0),
-        );
+        )
+        .unwrap();
         let zero = cartesian::Position::<Geocentric, EquatorialTrueOfDate, AstronomicalUnit>::new(
             0.0, 0.0, 0.0,
         );
@@ -1083,12 +1091,14 @@ mod tests {
     #[test]
     fn angle_normalization_and_undefined_geometry() {
         let origin =
-            spherical::Direction::<EquatorialTrueOfDate>::new(Degrees::new(0.0), Degrees::new(0.0));
+            spherical::Direction::<EquatorialTrueOfDate>::new(Degrees::new(0.0), Degrees::new(0.0))
+                .unwrap();
         assert_eq!(origin.position_angle_to(&origin), None);
         let pole = spherical::Direction::<EquatorialTrueOfDate>::new(
             Degrees::new(0.0),
             Degrees::new(90.0),
-        );
+        )
+        .unwrap();
         assert_eq!(pole.position_angle_to(&origin), None);
     }
 

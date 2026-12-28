@@ -33,7 +33,7 @@ pub const P0: Pascals = Pascals::new(4.560e-6);
 /// Canonical Earth J2 coefficient used by the built-in low-degree field.
 pub const EARTH_J2: f64 = 1.082_626_68e-3;
 /// Astronomical unit in km.
-pub const AU_IN_KM: f64 = AstronomicalUnit::RATIO / Kilometer::RATIO;
+pub const AU_IN_KM: f64 = AstronomicalUnit::FACTOR.as_f64() / Kilometer::FACTOR.as_f64();
 
 #[cfg(test)]
 mod tests {

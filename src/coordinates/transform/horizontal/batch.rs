@@ -30,8 +30,8 @@
 //!
 //! // Explicit demonstration model: UT1 = UTC and zero pole offsets.
 //! let ctx = AstroContext::<DefaultEphemeris, NullEop>::default();
-//! let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M);
-//! let stars = [45., 93.].map(|ra| Direction::<EquatorialMeanJ2000>::new(ra * DEG, 20. * DEG));
+//! let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M).unwrap();
+//! let stars = [45., 93.].map(|ra| Direction::<EquatorialMeanJ2000>::new(ra * DEG, 20. * DEG).unwrap());
 //! let mut out: Vec<_> = at_epoch(&stars, &site, J2000, &ctx).collect();
 //! let first = out[0].as_ref().unwrap().az();
 //! out.clear();
@@ -105,22 +105,26 @@ pub fn over_epochs<'a>(
 }
 
 fn observer(site: &Geodetic<ECEF>) -> Result<EnuBasis, ProjectionError> {
-    if !site.lon.value().is_finite()
-        || !(-90.0..=90.0).contains(&site.lat.value())
-        || !site.height.value().is_finite()
+    if !site.longitude().value().is_finite()
+        || !(-90.0..=90.0).contains(&site.latitude().value())
+        || !site.ellipsoidal_height().value().is_finite()
     {
         return Err(ProjectionError::InvalidSite);
     }
-    Ok(EnuBasis::geodetic(site.lon, site.lat))
+    Ok(EnuBasis::geodetic(site.longitude(), site.latitude()))
 }
 
 fn sightline(
     target: &Direction<EquatorialMeanJ2000>,
 ) -> Result<cartesian::Direction<EquatorialMeanJ2000>, ProjectionError> {
-    if !target.azimuth.value().is_finite() || !(-90.0..=90.0).contains(&target.polar.value()) {
+    if !target.azimuth_angle().value().is_finite()
+        || !(-90.0..=90.0).contains(&target.polar_angle().value())
+    {
         return Err(ProjectionError::InvalidDirection);
     }
-    Ok(target.to_cartesian())
+    target
+        .to_cartesian()
+        .map_err(|_| ProjectionError::InvalidDirection)
 }
 
 #[derive(Clone, Copy)]
@@ -184,8 +188,7 @@ impl Epoch {
         ray: cartesian::Direction<EquatorialMeanJ2000>,
         basis: EnuBasis,
     ) -> Direction<Horizontal> {
-        let [x, y, z] = self.to_date.apply_array(ray.as_array());
-        let of_date = Direction::from_cartesian(&cartesian::Direction::new_unchecked(x, y, z));
+        let of_date = Direction::from_cartesian(&(self.to_date * ray).relabel_frame_unchecked());
         project_with_basis(&of_date, basis, self.to_fixed)
     }
 }
@@ -230,12 +233,12 @@ mod tests {
     }
 
     fn site() -> Geodetic<ECEF> {
-        Geodetic::new(-17.9 * DEG, 28.8 * DEG, 2300. * M)
+        Geodetic::new(-17.9 * DEG, 28.8 * DEG, 2300. * M).expect("valid geodetic coordinates")
     }
 
     fn stars() -> [Direction<EquatorialMeanJ2000>; 3] {
         [(359.9, -80.), (0., 90.), (131., 28.)]
-            .map(|(ra, dec)| Direction::<EquatorialMeanJ2000>::new(ra * DEG, dec * DEG))
+            .map(|(ra, dec)| Direction::<EquatorialMeanJ2000>::new(ra * DEG, dec * DEG).unwrap())
     }
 
     fn same_angles(actual: Direction<Horizontal>, expected: Direction<Horizontal>) {
@@ -316,21 +319,8 @@ mod tests {
     }
 
     #[test]
-    fn invalid_inputs_do_not_shift_results() {
-        let ctx = AstroContext::<DefaultEphemeris, Measured>::default();
-        let mut stars = stars();
-        stars[1].polar = Degrees::new(f64::NAN);
-        let mut results = at_epoch(&stars, &site(), J2000, &ctx);
-        assert!(results.next().unwrap().is_ok());
-        assert!(matches!(
-            results.next(),
-            Some(Err(ProjectionError::InvalidDirection))
-        ));
-        assert!(results.next().unwrap().is_ok());
-        let mut invalid = site();
-        invalid.lat = Degrees::new(91.);
-        assert!(at_epoch(&stars, &invalid, J2000, &ctx)
-            .all(|x| matches!(x, Err(ProjectionError::InvalidSite))));
-        assert_eq!(ctx.eop().0.get(), 1);
+    fn invalid_inputs_are_rejected_before_projection() {
+        assert!(Direction::<EquatorialMeanJ2000>::new(0. * DEG, Degrees::new(f64::NAN)).is_err());
+        assert!(Geodetic::<ECEF>::from_canonical(0. * DEG, 91. * DEG, 0. * M).is_err());
     }
 }

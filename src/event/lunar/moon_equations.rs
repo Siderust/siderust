@@ -88,17 +88,19 @@ impl Moon {
             moon_geo_eq_j2000.to_center_with(site, jd, &ctx);
         let topo_sph_km = relative
             .to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx)
-            .to_spherical();
+            .to_spherical()
+            .expect("finite ephemeris position");
 
         // 6) Convert from Kilometer to target unit U
-        let dist_u: Quantity<U> = topo_sph_km.distance.into();
+        let dist_u: Quantity<U> = topo_sph_km.radial_distance().into();
 
-        affn::spherical::Position::<Topocentric, frames::EquatorialTrueOfDate, U>::new_unchecked_with_params(
+        affn::spherical::Position::<Topocentric, frames::EquatorialTrueOfDate, U>::new_with_params(
             *topo_sph_km.center_params(),
-            topo_sph_km.polar,
-            topo_sph_km.azimuth,
+            topo_sph_km.polar_angle(),
+            topo_sph_km.azimuth_angle(),
             dist_u,
         )
+        .expect("finite spherical coordinates")
     }
 
     /// Projects the geometric topocentric position onto the observer's
@@ -114,7 +116,7 @@ impl Moon {
     /// use siderust::qtty::{Kilometer, DEG, M};
     /// use siderust::time::{ModifiedJulianDate, JD};
     ///
-    /// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M);
+    /// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 0.0 * M).unwrap();
     /// let tt = ModifiedJulianDate::new(60_310.0);
     /// let moon = Moon::get_horizontal::<Kilometer>(tt.to::<JD>(), site);
     /// assert_eq!(moon.center_params(), &site);
@@ -161,7 +163,7 @@ impl Moon {
     /// use siderust::coordinates::{centers::{Geocentric, Geodetic, Topocentric}, frames::ECEF};
     /// use siderust::qtty::{Degrees, Meters};
     /// let jd = siderust::JulianDate::new(2_460_310.5);
-    /// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+    /// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
     /// assert!(Moon::bright_limb_position_angle::<Geocentric>(jd).is_some());
     /// assert!(Moon::bright_limb_position_angle::<Topocentric>((jd, site)).is_some());
     /// ```
@@ -221,7 +223,7 @@ impl Moon {
     /// use siderust::time::JulianDate;
     /// use siderust::qtty::*;
     ///
-    /// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.48 * DEG, 0.0 * M);
+    /// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.48 * DEG, 0.0 * M).unwrap();
     /// let geom = Moon::phase_topocentric(siderust::JulianDate::new(2_460_310.5), site);
     /// println!("Illuminated: {:.1} %", geom.illuminated_fraction.value() * 100.0);
     /// ```
@@ -366,7 +368,7 @@ mod tests {
     use crate::time::ModifiedJulianDate;
 
     fn greenwich() -> Geodetic<ECEF> {
-        Geodetic::<ECEF>::new(0.0 * DEG, 51.48 * DEG, 0.0 * M)
+        Geodetic::<ECEF>::new(0.0 * DEG, 51.48 * DEG, 0.0 * M).expect("valid geodetic coordinates")
     }
 
     fn one_month() -> Interval<ModifiedJulianDate> {

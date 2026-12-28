@@ -89,8 +89,8 @@ where
     let g = |t: Mjd| -> Quantity<V> { f(t) - threshold };
 
     let step_v = step;
-    let t_start_v = period.start;
-    let t_end_v = period.end;
+    let t_start_v = period.start();
+    let t_end_v = period.end();
     let zero = Quantity::<V>::new(0.0);
 
     let mut crossings = Vec::new();
@@ -143,8 +143,8 @@ where
     let g = |t: Mjd| -> Quantity<V> { f(t) - threshold };
 
     let step_v = step;
-    let t_start_v = period.start;
-    let t_end_v = period.end;
+    let t_start_v = period.start();
+    let t_end_v = period.end();
     let zero = Quantity::<V>::new(0.0);
 
     let mut crossings = Vec::new();
@@ -205,8 +205,8 @@ where
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
     let g = |t: Mjd| -> Quantity<V> { f(t) - threshold };
-    let t_start_v = period.start;
-    let t_end_v = period.end;
+    let t_start_v = period.start();
+    let t_end_v = period.end();
     let zero = Quantity::<V>::new(0.0);
 
     let mut crossings = Vec::new();
@@ -307,8 +307,8 @@ where
     V: Unit,
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
-    let t_start = period.start;
-    let t_end = period.end;
+    let t_start = period.start();
+    let t_end = period.end();
     let is_above = |v: Quantity<V>| v > threshold;
     let mut periods = Vec::new();
 
@@ -328,7 +328,7 @@ where
             (t_start.raw() + (exit_t.raw() - t_start.raw()) * 0.5).value(),
         );
         if is_above(f(mid_v)) {
-            periods.push(Interval::new(period.start, exit_t));
+            periods.push(Interval::new(period.start(), exit_t));
         }
         i = 1;
     }
@@ -370,8 +370,8 @@ pub fn build_above_periods_directed(
     period: Interval<ModifiedJulianDate>,
     start_above: bool,
 ) -> Vec<Interval<ModifiedJulianDate>> {
-    let t_start = period.start;
-    let t_end = period.end;
+    let t_start = period.start();
+    let t_end = period.end();
     let mut periods = Vec::new();
 
     if labeled.is_empty() {
@@ -433,7 +433,7 @@ where
 {
     let mut crossings = find_crossings(period, step, f, threshold);
     let labeled = label_crossings(&mut crossings, f, threshold);
-    let start_above = f(period.start) > threshold;
+    let start_above = f(period.start()) > threshold;
     build_above_periods(&labeled, period, start_above, f, threshold)
 }
 
@@ -470,7 +470,7 @@ where
 {
     let mut crossings = find_crossings_in_segments(key_times, f, threshold, period);
     let labeled = label_crossings(&mut crossings, f, threshold);
-    let start_above = f(period.start) > threshold;
+    let start_above = f(period.start()) > threshold;
     build_above_periods(&labeled, period, start_above, f, threshold)
 }
 
@@ -587,11 +587,11 @@ mod tests {
         );
         for (a, e) in actual.iter().zip(expected.iter()) {
             assert!(
-                (a.start.raw() - e.start.raw()).abs() < Days::new(1e-8),
+                (a.start().raw() - e.start().raw()).abs() < Days::new(1e-8),
                 "start mismatch: actual={a:?} expected={e:?}"
             );
             assert!(
-                (a.end.raw() - e.end.raw()).abs() < Days::new(1e-8),
+                (a.end().raw() - e.end().raw()).abs() < Days::new(1e-8),
                 "end mismatch: actual={a:?} expected={e:?}"
             );
         }
@@ -622,7 +622,7 @@ mod tests {
         assert!(!periods.is_empty(), "got {:?}", periods);
         // Total above duration should be roughly 0.5
         let total = periods.iter().fold(Days::new(0.0), |sum, p| {
-            sum + ((p).end.raw() - (p).start.raw())
+            sum + ((p).end().raw() - (p).start().raw())
         });
         assert!(
             (total - Days::new(0.5)).abs() < Days::new(0.05),
@@ -669,7 +669,7 @@ mod tests {
         assert!(!periods.is_empty(), "should find some in-range periods");
 
         let total = periods.iter().fold(Days::new(0.0), |sum, p| {
-            sum + ((p).end.raw() - (p).start.raw())
+            sum + ((p).end().raw() - (p).start().raw())
         });
         // Analytically, sin(x) ∈ (-0.5, 0.5) for 1/3 of each full cycle ≈ 0.333
         assert!(
@@ -694,7 +694,7 @@ mod tests {
         let gaps = complement(period(0.0, 10.0), &[]);
         assert_eq!(gaps.len(), 1);
         assert!(
-            (((gaps[0]).end.raw() - (gaps[0]).start.raw()) - Days::new(10.0)).abs()
+            (((gaps[0]).end().raw() - (gaps[0]).start().raw()) - Days::new(10.0)).abs()
                 < Days::new(1e-10)
         );
     }
@@ -755,8 +755,8 @@ mod tests {
             "scan={scan:?} seg={segmented:?}"
         );
         for (s, g) in scan.iter().zip(segmented.iter()) {
-            assert!((s.start.raw() - g.start.raw()).abs() < Days::new(0.05));
-            assert!((s.end.raw() - g.end.raw()).abs() < Days::new(0.05));
+            assert!((s.start().raw() - g.start().raw()).abs() < Days::new(0.05));
+            assert!((s.end().raw() - g.end().raw()).abs() < Days::new(0.05));
         }
     }
 

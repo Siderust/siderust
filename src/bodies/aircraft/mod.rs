@@ -45,7 +45,7 @@
 //!         Degrees::new(-6.270),
 //!         Degrees::new(53.421),
 //!         Meters::new(10_668.0),
-//!     ),
+//!     ).unwrap(),
 //!     Degrees::new(275.0),
 //! );
 //!

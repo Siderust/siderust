@@ -81,27 +81,32 @@ fn icrs_direction_from_spherical_dir(
         SiderustFrame::ICRS => Ok(spherical::Direction::<ICRS>::new(
             Degrees::new(dir.azimuth_deg),
             Degrees::new(dir.polar_deg),
-        )),
-        SiderustFrame::ICRF => Ok(spherical::Direction::<ICRF>::new_unchecked(
-            Degrees::new(dir.azimuth_deg),
-            Degrees::new(dir.polar_deg),
         )
+        .map_err(|_| SiderustStatus::InvalidArgument)?),
+        SiderustFrame::ICRF => Ok(spherical::Direction::<ICRF>::try_new(
+            Degrees::new(dir.polar_deg),
+            Degrees::new(dir.azimuth_deg),
+        )
+        .map_err(|_| SiderustStatus::InvalidArgument)?
         .to_frame::<ICRS>(&jd)),
         SiderustFrame::EclipticMeanJ2000 => Ok(spherical::Direction::<EclipticMeanJ2000>::new(
             Degrees::new(dir.azimuth_deg),
             Degrees::new(dir.polar_deg),
         )
+        .map_err(|_| SiderustStatus::InvalidArgument)?
         .to_frame::<ICRS>(&jd)),
         SiderustFrame::EquatorialMeanJ2000 => Ok(spherical::Direction::<EquatorialMeanJ2000>::new(
             Degrees::new(dir.azimuth_deg),
             Degrees::new(dir.polar_deg),
         )
+        .map_err(|_| SiderustStatus::InvalidArgument)?
         .to_frame::<ICRS>(&jd)),
         SiderustFrame::EquatorialMeanOfDate => {
             Ok(spherical::Direction::<EquatorialMeanOfDate>::new(
                 Degrees::new(dir.azimuth_deg),
                 Degrees::new(dir.polar_deg),
             )
+            .map_err(|_| SiderustStatus::InvalidArgument)?
             .to_frame::<ICRS>(&jd))
         }
         SiderustFrame::EquatorialTrueOfDate => {
@@ -109,6 +114,7 @@ fn icrs_direction_from_spherical_dir(
                 Degrees::new(dir.azimuth_deg),
                 Degrees::new(dir.polar_deg),
             )
+            .map_err(|_| SiderustStatus::InvalidArgument)?
             .to_frame::<ICRS>(&jd))
         }
         _ => Err(SiderustStatus::InvalidFrame),
@@ -312,6 +318,28 @@ pub extern "C" fn siderust_generic_target_epoch_jd(
 mod tests {
     use super::*;
     use std::ptr;
+
+    #[test]
+    fn icrf_direction_preserves_longitude_and_latitude() {
+        let dir = SiderustSphericalDir {
+            frame: SiderustFrame::ICRF,
+            azimuth_deg: 127.0,
+            polar_deg: -21.0,
+        };
+        let result = icrs_direction_from_spherical_dir(dir, siderust::J2000).unwrap();
+        assert!((result.azimuth_angle().value() - 127.0).abs() < 1e-10);
+        assert!((result.polar_angle().value() + 21.0).abs() < 1e-10);
+        assert!(matches!(
+            icrs_direction_from_spherical_dir(
+                SiderustSphericalDir {
+                    polar_deg: f64::NAN,
+                    ..dir
+                },
+                siderust::J2000
+            ),
+            Err(SiderustStatus::InvalidArgument)
+        ));
+    }
 
     fn dummy_target_data() -> SiderustGenericTargetData {
         SiderustGenericTargetData {

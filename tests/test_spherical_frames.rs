@@ -16,7 +16,7 @@ fn ecef_normalization_and_altitude() {
     // new(lon, lat) normalizes lat via wrap_quarter_fold to [-90, 90]
     // and lon via normalize to [0, 360)
     // Note: IAU convention - lon first, lat second
-    let dir = direction::EcefDir::new(190.0 * DEG, 95.0 * DEG);
+    let dir = direction::EcefDir::new(190.0 * DEG, 95.0 * DEG).unwrap();
     // 95° lat wraps over the pole via wrap_quarter_fold: lat → 85°,
     // longitude flips by 180° (190° + 180° = 370° → 10°).
     assert!(
@@ -30,25 +30,25 @@ fn ecef_normalization_and_altitude() {
         dir.lon().value()
     );
 
-    // Geodetic::<ECEF>::new() normalises longitude to [-180, 180).
+    // Geodetic::<ECEF>::new().unwrap() normalises longitude to [-180, 180).
     // 190° wraps to -170°.
-    let coord = Geodetic::<ECEF>::new(190.0 * DEG, 85.0 * DEG, 10_000.0 * M);
+    let coord = Geodetic::<ECEF>::new(190.0 * DEG, 85.0 * DEG, 10_000.0 * M).unwrap();
     assert!(
-        (coord.lat.value() - 85.0).abs() < EPS,
+        (coord.latitude().value() - 85.0).abs() < EPS,
         "geodetic lat mismatch: {}",
-        coord.lat.value()
+        coord.latitude().value()
     );
     assert!(
-        (coord.lon.value() - (-170.0)).abs() < EPS,
+        (coord.longitude().value() - (-170.0)).abs() < EPS,
         "geodetic lon mismatch: {}",
-        coord.lon.value()
+        coord.longitude().value()
     );
 }
 
 #[test]
 fn ecliptic_normalization() {
-    // Direction::new(lon, lat) normalizes both
-    let dir = direction::EclipticMeanJ2000::new(120.0 * DEG, -45.0 * DEG);
+    // Direction::new(lon, lat).unwrap() normalizes both
+    let dir = direction::EclipticMeanJ2000::new(120.0 * DEG, -45.0 * DEG).unwrap();
     // After normalization: lat = -45° (in [-90, 90]), lon = 120° (in [0, 360))
     assert!(
         (dir.lon().value() - 120.0).abs() < EPS,
@@ -63,7 +63,8 @@ fn ecliptic_normalization() {
 
     // Position::new(lon, lat, distance) also normalizes
     let pos =
-        position::EclipticMeanJ2000::<AstronomicalUnit>::new(120.0 * DEG, -45.0 * DEG, 2.0 * AU);
+        position::EclipticMeanJ2000::<AstronomicalUnit>::new(120.0 * DEG, -45.0 * DEG, 2.0 * AU)
+            .unwrap();
     assert!(
         (pos.lon().value() - 120.0).abs() < EPS,
         "pos lon mismatch: {}",
@@ -74,14 +75,14 @@ fn ecliptic_normalization() {
         "pos lat mismatch: {}",
         pos.lat().value()
     );
-    assert!((pos.distance - 2.0 * AU).abs() < EPS * AU);
+    assert!((pos.radial_distance() - 2.0 * AU).abs() < EPS * AU);
 }
 
 #[test]
 fn horizontal_normalization() {
     // Direction is now frame-only (no site parameter)
     // Note: new(alt, az) - IAU Alt-Az convention (altitude first)
-    let dir = direction::Horizontal::new(120.0 * DEG, -30.0 * DEG);
+    let dir = direction::Horizontal::new(120.0 * DEG, -30.0 * DEG).unwrap();
     // Altitude 120° wraps over the zenith via wrap_quarter_fold: alt → 60°,
     // azimuth flips by 180° (-30° + 180° = 150°).
     assert!((dir.alt().value() - 60.0).abs() < EPS, "alt={}", dir.alt());
@@ -106,5 +107,5 @@ fn horizontal_normalization() {
         "pos az={}",
         pos.az()
     );
-    assert!((pos.distance - 2.0 * AU).abs() < EPS * AU);
+    assert!((pos.radial_distance() - 2.0 * AU).abs() < EPS * AU);
 }

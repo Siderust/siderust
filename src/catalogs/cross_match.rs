@@ -358,6 +358,7 @@ fn evaluate(
         },
         // The angles are already canonical. Avoid wrapping declination via
         // addition/subtraction of 180°, which rounds away tiny differences.
-        direction: ICRS::new_unchecked(dec.to::<Degree>(), ra.to::<Degree>().normalize()),
+        direction: ICRS::try_new(dec.to::<Degree>(), ra.to::<Degree>().normalize())
+            .expect("finite spherical angles"),
     }))
 }

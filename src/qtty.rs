@@ -143,8 +143,10 @@ pub use crate::ext_qtty::dimensionless::{
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct CipCoordinate;
 
+impl crate::ext_qtty::QuantityKind for CipCoordinate {}
 impl Unit for CipCoordinate {
-    const RATIO: f64 = 1.0;
+    type Kind = Self;
+    const FACTOR: crate::ext_qtty::ConversionFactor = crate::ext_qtty::ConversionFactor::unity();
     type Dim = Dimensionless;
     const SYMBOL: &'static str = "";
 }

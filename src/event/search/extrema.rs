@@ -118,8 +118,8 @@ where
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
     let mut p = period;
-    let mut x1 = p.end - p.length() * PHI;
-    let mut x2 = p.start + p.length() * PHI;
+    let mut x1 = p.end() - p.length() * PHI;
+    let mut x2 = p.start() + p.length() * PHI;
     let mut f1: Quantity<V> = f(x1);
     let mut f2: Quantity<V> = f(x2);
 
@@ -128,21 +128,21 @@ where
             break;
         }
         if f1 < f2 {
-            p.end = x2;
+            p = Interval::new(p.start(), x2);
             x2 = x1;
             f2 = f1;
-            x1 = crate::time::ModifiedJulianDate::new((p.end.raw() - PHI * p.length()).value());
+            x1 = crate::time::ModifiedJulianDate::new((p.end().raw() - PHI * p.length()).value());
             f1 = f(x1);
         } else {
-            p.start = x1;
+            p = Interval::new(x1, p.end());
             x1 = x2;
             f1 = f2;
-            x2 = crate::time::ModifiedJulianDate::new((p.start.raw() + PHI * p.length()).value());
+            x2 = crate::time::ModifiedJulianDate::new((p.start().raw() + PHI * p.length()).value());
             f2 = f(x2);
         }
     }
 
-    let t = crate::time::ModifiedJulianDate::new(((p.start.raw() + p.end.raw()) / 2.0).value());
+    let t = crate::time::ModifiedJulianDate::new(((p.start().raw() + p.end().raw()) / 2.0).value());
     (t, f(t))
 }
 
@@ -238,8 +238,8 @@ where
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
     let step_v = step;
-    let t_start_v = period.start;
-    let t_end_v = period.end;
+    let t_start_v = period.start();
+    let t_end_v = period.end();
 
     let mut result = Vec::new();
     if step_v <= Days::new(0.0) || t_start_v >= t_end_v {
@@ -322,8 +322,8 @@ where
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
     let step_v = step;
-    let t_start_v = period.start;
-    let t_end_v = period.end;
+    let t_start_v = period.start();
+    let t_end_v = period.end();
     let fd_v = fd_step;
 
     let deriv = |t: Mjd| -> Quantity<V> {

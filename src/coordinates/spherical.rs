@@ -197,7 +197,7 @@ pub mod position {
     // NOTE: The `Geographic` spherical-position alias has been removed.
     // The old definition `Geographic = Position<Geocentric, ECEF, Kilometer>`
     // was a correctness footgun: in a spherical position `distance` is radial
-    // distance, not ellipsoidal height, so `.to_cartesian()` produced
+    // distance, not ellipsoidal height, so `.to_cartesian().expect("valid Cartesian projection")` produced
     // geometrically wrong results for geodetic coordinates.
     //
     // Use `affn::ellipsoidal::Position` for geodetic (lon/lat/h) constants

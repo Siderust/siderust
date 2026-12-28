@@ -103,6 +103,8 @@ impl fmt::Display for ProperMotion {
 /// Error type for proper-motion propagation failures.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProperMotionError {
+    /// A propagated coordinate is outside the representable domain.
+    InvalidCoordinates,
     /// Conversion from `µα⋆` to `µα` is unstable near the poles (`cos(dec)≈0`).
     RightAscensionUndefinedAtPole {
         /// Declination at which the instability occurred.
@@ -113,6 +115,7 @@ pub enum ProperMotionError {
 impl fmt::Display for ProperMotionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ProperMotionError::InvalidCoordinates => f.write_str("invalid propagated coordinates"),
             ProperMotionError::RightAscensionUndefinedAtPole { dec } => write!(
                 f,
                 "right-ascension proper motion is undefined near the poles (dec={})",
@@ -197,11 +200,12 @@ fn set_proper_motion_since_epoch<U: LengthUnit>(
     let t: JulianYears = JulianYears::new((jd.raw() - epoch_jd.raw()).value() / 365.25);
     let ra_rate = proper_motion.ra_rate_at_epoch(mean_position.dec())?;
     // Linearly apply proper motion in RA and DEC
-    Ok(position::EquatorialMeanJ2000::<U>::new(
+    position::EquatorialMeanJ2000::<U>::new(
         mean_position.ra() + (ra_rate * t).to(),
         mean_position.dec() + (proper_motion.pm_dec * t).to(),
-        mean_position.distance,
-    ))
+        mean_position.radial_distance(),
+    )
+    .map_err(|_| ProperMotionError::InvalidCoordinates)
 }
 
 /// Applies proper motion from the standard epoch J2000.0.
@@ -369,11 +373,12 @@ pub fn propagate_space_motion(
     let new_dec = (p[2] / r_new).asin();
     let new_ra = p[1].atan2(p[0]).rem_euclid(core::f64::consts::TAU);
 
-    Ok(position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
+    position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
         Degrees::new(new_ra.to_degrees()),
         Degrees::new(new_dec.to_degrees()),
         r_new,
-    ))
+    )
+    .map_err(|_| ProperMotionError::InvalidCoordinates)
 }
 
 /// Apply full 6D space-motion since J2000.0.
@@ -405,7 +410,8 @@ mod tests {
             Degrees::new(10.0), // RA = 10°
             Degrees::new(20.0), // DEC = 20°
             1.0,                // arbitrary distance
-        );
+        )
+        .unwrap();
 
         // Proper motion: 0.01°/year in RA, -0.005°/year in DEC
         let mu = ProperMotion::from_mu_alpha::<DegreePerJulianYear>(
@@ -446,7 +452,8 @@ mod tests {
             Degrees::new(10.0), // RA = 10°
             Degrees::new(60.0), // DEC = 60° => cos(dec) = 0.5
             1.0,
-        );
+        )
+        .unwrap();
 
         // µα = 0.01 deg/yr, so µα⋆ = µα cos(dec) = 0.005 deg/yr.
         let mu = ProperMotion::from_mu_alpha_star::<DegreePerJulianYear>(
@@ -474,7 +481,8 @@ mod tests {
             Degrees::new(30.0),
             Degrees::new(90.0),
             1.0,
-        );
+        )
+        .unwrap();
         let mu = ProperMotion::from_mu_alpha_star::<DegreePerJulianYear>(
             DegreesPerJulianYear::new(0.01),
             DegreesPerJulianYear::new(0.0),
@@ -497,7 +505,8 @@ mod tests {
             Degrees::new(45.0),
             Degrees::new(30.0),
             1.0,
-        );
+        )
+        .unwrap();
         let motion = StarSpaceMotion {
             pm_ra_cos_dec: crate::qtty::angular_rate::AngularRate::new(0.0),
             pm_dec: crate::qtty::angular_rate::AngularRate::new(0.0),
@@ -520,7 +529,8 @@ mod tests {
             Degrees::new(120.0),
             Degrees::new(0.0),
             1.0,
-        );
+        )
+        .unwrap();
         let motion = StarSpaceMotion {
             pm_ra_cos_dec: crate::qtty::angular_rate::AngularRate::new(100.0),
             pm_dec: crate::qtty::angular_rate::AngularRate::new(0.0),
@@ -554,7 +564,8 @@ mod tests {
             Degrees::new(269.45),
             Degrees::new(4.66),
             1.0,
-        );
+        )
+        .unwrap();
         let motion = StarSpaceMotion {
             pm_ra_cos_dec: crate::qtty::angular_rate::AngularRate::new(0.0),
             pm_dec: crate::qtty::angular_rate::AngularRate::new(10_000.0),
@@ -597,7 +608,8 @@ mod tests {
             Degrees::new(0.0),
             Degrees::new(0.0),
             1.0,
-        );
+        )
+        .unwrap();
         let motion = StarSpaceMotion {
             pm_ra_cos_dec: crate::qtty::angular_rate::AngularRate::new(0.0),
             pm_dec: crate::qtty::angular_rate::AngularRate::new(0.0),

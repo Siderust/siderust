@@ -75,7 +75,7 @@ impl MoonPositionCache {
         let pad = Days::new(1.0); // 1-day padding on each side
         let t0 = crate::time::ModifiedJulianDate::new((mjd_start.raw() - pad).value());
         let span = mjd_end.raw() + pad - t0.raw();
-        let num_segments = ((span / SEGMENT_DAYS).ceil() as usize).max(1);
+        let num_segments = ((span / SEGMENT_DAYS).value().ceil() as usize).max(1);
 
         let nodes: [f64; CHEB_NODES] = sinum::nodes();
         let mut cx = Vec::with_capacity(num_segments);
@@ -138,7 +138,7 @@ impl MoonPositionCache {
             return direct_position(mjd);
         }
 
-        let seg_idx = (offset / SEGMENT_DAYS) as usize;
+        let seg_idx = (offset / SEGMENT_DAYS).value() as usize;
 
         if seg_idx >= self.num_segments {
             return direct_position(mjd);
@@ -150,7 +150,7 @@ impl MoonPositionCache {
         );
         let seg_mid =
             crate::time::ModifiedJulianDate::new((seg_start.raw() + SEGMENT_DAYS * 0.5).value());
-        let x = (mjd.raw() - seg_mid.raw()) / (SEGMENT_DAYS * 0.5);
+        let x = ((mjd.raw() - seg_mid.raw()) / (SEGMENT_DAYS * 0.5)).value();
         let px = Kilometers::new(sinum::evaluate(&self.cx[seg_idx], x));
         let py = Kilometers::new(sinum::evaluate(&self.cy[seg_idx], x));
         let pz = Kilometers::new(sinum::evaluate(&self.cz[seg_idx], x));
@@ -179,8 +179,11 @@ impl MoonAltitudeContext {
     ) -> Self {
         Self {
             pos_cache: MoonPositionCache::new(mjd_start, mjd_end),
-            site_ecef_km: *site.to_cartesian::<Kilometer>().as_array(),
-            basis: EnuBasis::geodetic(site.lon, site.lat),
+            site_ecef_km: *site
+                .to_cartesian::<Kilometer>()
+                .expect("valid Cartesian projection")
+                .as_array(),
+            basis: EnuBasis::geodetic(site.longitude(), site.latitude()),
         }
     }
 
@@ -250,8 +253,8 @@ where
 {
     let g = |t: Mjd| -> crate::qtty::Quantity<V> { f(t) - threshold };
 
-    let t_start = period.start;
-    let t_end = period.end;
+    let t_start = period.start();
+    let t_end = period.end();
 
     let start_val = g(t_start);
     let start_above = start_val > crate::qtty::Quantity::<V>::new(0.0);

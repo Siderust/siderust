@@ -107,16 +107,18 @@ mod demo {
                 centers::Heliocentric,
                 frames::EclipticMeanJ2000,
                 AstronomicalUnit,
-            >::new_unchecked(
+            >::from_canonical(
                 Degrees::new(5.0),   // lat
                 Degrees::new(120.0), // lon
                 AstronomicalUnits::new(1.2),
-            ),
+            )
+            .unwrap(),
             observer_site: centers::Geodetic::<frames::ECEF>::new(
                 Degrees::new(-17.8947), // lon
                 Degrees::new(28.7636),  // lat
                 Meters::new(2396.0),    // height
-            ),
+            )
+            .expect("valid geodetic coordinates"),
         };
         println!("{}", pretty_json(&coords));
 
@@ -124,7 +126,7 @@ mod demo {
         println!(
             "Roundtrip check: x={:.1}, lon={:.4}\n",
             recovered_coords.geo_icrs_cart.x(),
-            recovered_coords.observer_site.lon
+            recovered_coords.observer_site.longitude()
         );
 
         // =========================================================================

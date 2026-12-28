@@ -110,7 +110,8 @@ impl TryFrom<GaiaDr3RawSourceRow> for GaiaDr3Source {
                     crate::coordinates::frames::ICRS,
                 >::new(
                     Degrees::new(row.ra_deg), Degrees::new(row.dec_deg)
-                ),
+                )
+                .expect("valid coordinates"),
                 epoch: julian_year_epoch("ref_epoch_jyr", row.ref_epoch_jyr)?,
                 proper_motion,
                 parallax: validate_optional_finite("parallax_mas", row.parallax_mas)?

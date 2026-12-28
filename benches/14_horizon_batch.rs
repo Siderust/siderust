@@ -21,7 +21,7 @@ use siderust::{JulianDate, J2000};
 use std::hint::black_box;
 
 fn horizon(c: &mut Criterion) {
-    let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M);
+    let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M).unwrap();
     let ctx = AstroContext::<DefaultEphemeris, NullEop>::default();
     let stars: Vec<_> = (0..128)
         .map(|i| {
@@ -29,6 +29,7 @@ fn horizon(c: &mut Criterion) {
                 (i as f64 * 2.8) * DEG,
                 ((i * 37 % 160) as f64 - 80.) * DEG,
             )
+            .unwrap()
         })
         .collect();
     let epochs: Vec<_> = (0..128)

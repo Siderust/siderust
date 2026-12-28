@@ -47,8 +47,8 @@
 //!
 //! let jd = siderust::J2000;
 //! let context: AstroContext = AstroContext::default();
-//! let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M);
-//! let geometric = Direction::<EquatorialMeanJ2000>::new(45.0 * DEG, 20.0 * DEG);
+//! let site = Geodetic::<ECEF>::new(-17.9 * DEG, 28.8 * DEG, 2300.0 * M).unwrap();
+//! let geometric = Direction::<EquatorialMeanJ2000>::new(45.0 * DEG, 20.0 * DEG).unwrap();
 //! let observer = ObserverState::topocentric(&site, jd);
 //! let apparent = Astrometric::new(geometric).to_apparent(&observer);
 //!

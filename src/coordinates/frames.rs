@@ -88,7 +88,7 @@ pub mod planetary {
     ///
     /// ```compile_fail
     /// use siderust::coordinates::{cartesian::Direction, frames::{MoonIauMeanEarth, MoonPrincipalAxes}};
-    /// let analytical = Direction::<MoonIauMeanEarth>::new_unchecked(1.0, 0.0, 0.0);
+    /// let analytical = Direction::<MoonIauMeanEarth>::new(1.0, 0.0, 0.0).expect("nonzero finite direction");
     /// let principal_axes: Direction<MoonPrincipalAxes> = analytical;
     /// ```
     #[derive(Debug, Copy, Clone, PartialEq, Eq, Default, affn::prelude::ReferenceFrame)]

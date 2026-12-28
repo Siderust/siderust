@@ -92,10 +92,10 @@ pub(crate) fn __assert_spherical_eq<C, F, U>(
     U: LengthUnit,
     Quantity<U>: core::cmp::PartialOrd + core::fmt::Display,
 {
-    let d1 = a.distance;
-    let d2 = b.distance;
-    let dp = (a.polar - b.polar).abs();
-    let da = (a.azimuth - b.azimuth).abs();
+    let d1 = a.radial_distance();
+    let d2 = b.radial_distance();
+    let dp = (a.polar_angle() - b.polar_angle()).abs();
+    let da = (a.azimuth_angle() - b.azimuth_angle()).abs();
     if (d1 - d2).abs() >= Quantity::<U>::new(epsilon)
         || dp >= Degrees::new(epsilon)
         || da >= Degrees::new(epsilon)
@@ -121,8 +121,8 @@ pub(crate) fn __assert_spherical_eq<C, F, U>(
 /// use siderust::qtty::{AstronomicalUnit, AU};
 /// use siderust::assert_cartesian_eq;
 ///
-/// let a = cartesian::position::ICRS::<AstronomicalUnit>::new(1.0 * AU, 0.0 * AU, 0.0 * AU);
-/// let b = cartesian::position::ICRS::<AstronomicalUnit>::new(1.0 * AU, 0.0 * AU, 0.0 * AU);
+/// let a = cartesian::position::ICRS::<AstronomicalUnit>::new(1.0 * AU, 0.0 * AU, 0.0 * AU).unwrap();
+/// let b = cartesian::position::ICRS::<AstronomicalUnit>::new(1.0 * AU, 0.0 * AU, 0.0 * AU).unwrap();
 /// assert_cartesian_eq!(a, b, 1e-12);
 /// ```
 #[macro_export]
@@ -156,10 +156,10 @@ macro_rules! assert_cartesian_eq {
 ///
 /// let a = spherical::position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
 ///     Degrees::new(0.0), Degrees::new(0.0), 1.0,
-/// );
+/// ).unwrap();
 /// let b = spherical::position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
 ///     Degrees::new(0.0), Degrees::new(0.0), 1.0,
-/// );
+/// ).unwrap();
 /// assert_spherical_eq!(a, b, 1e-12);
 /// ```
 #[macro_export]
@@ -214,12 +214,14 @@ mod tests {
             Degrees::new(0.0),
             Degrees::new(0.0),
             1.0,
-        );
+        )
+        .unwrap();
         let b = spherical::position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
             Degrees::new(10.0),
             Degrees::new(0.0),
             1.0,
-        );
+        )
+        .unwrap();
         assert_spherical_eq!(a, b, 1e-6);
     }
 
@@ -230,12 +232,14 @@ mod tests {
             Degrees::new(0.0),
             Degrees::new(0.0),
             1.0,
-        );
+        )
+        .unwrap();
         let b = spherical::position::EquatorialMeanJ2000::<AstronomicalUnit>::new(
             Degrees::new(0.0),
             Degrees::new(20.0),
             1.0,
-        );
+        )
+        .unwrap();
         assert_spherical_eq!(a, b, 1e-6, "custom spherical message");
     }
 }

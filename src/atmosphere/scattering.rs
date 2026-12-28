@@ -45,8 +45,10 @@ use crate::qtty::{Real, Scalar};
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct ScatteringFactor;
 
+impl crate::ext_qtty::QuantityKind for ScatteringFactor {}
 impl Unit for ScatteringFactor {
-    const RATIO: f64 = 1.0;
+    type Kind = Self;
+    const FACTOR: crate::ext_qtty::ConversionFactor = crate::ext_qtty::ConversionFactor::unity();
     type Dim = Dimensionless;
     const SYMBOL: &'static str = "";
 }

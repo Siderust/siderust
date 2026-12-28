@@ -24,7 +24,7 @@
 //! let ra  = Degrees::new(101.287);   // Sirius RA  (J2000)
 //! let dec = Degrees::new(-16.716);   // Sirius Dec (J2000)
 //!
-//! let target = direction::ICRS::new(ra, dec);
+//! let target = direction::ICRS::new(ra, dec).unwrap();
 //! let periods = above_threshold(
 //!     &target,
 //!     &site,
