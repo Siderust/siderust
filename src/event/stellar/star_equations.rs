@@ -136,13 +136,13 @@ impl StarAltitudeParams {
         let dec = Radians::new(z_t.asin());
 
         // Precompute trig constants
-        let lat_rad = site.lat.to::<Radian>();
+        let lat_rad = site.latitude().to::<Radian>();
 
         Self {
             a: dec.sin() * lat_rad.sin(),
             b: dec.cos() * lat_rad.cos(),
             ra_corrected,
-            lon: site.lon,
+            lon: site.longitude(),
         }
     }
 
@@ -206,7 +206,7 @@ impl StarAltitudeParams {
         let h0_deg = h0.to::<Degree>();
 
         // HA at the start of the period
-        let ha_start = self.hour_angle(period.start);
+        let ha_start = self.hour_angle(period.start());
 
         let mut crossings = Vec::new();
 
@@ -219,13 +219,13 @@ impl StarAltitudeParams {
             let dt_first: Days = (SIDEREAL_DAY_DAYS * phase).to::<Day>();
 
             let mut dt = dt_first;
-            while (period.start.raw() + dt) <= (period.end.raw() + CROSSING_EDGE_EPS) {
+            while (period.start().raw() + dt) <= (period.end().raw() + CROSSING_EDGE_EPS) {
                 let t_unclamped =
-                    crate::time::ModifiedJulianDate::new((period.start.raw() + dt).value());
-                let t_cross = if t_unclamped.raw() >= period.end.raw() {
-                    period.end
-                } else if t_unclamped.raw() <= period.start.raw() {
-                    period.start
+                    crate::time::ModifiedJulianDate::new((period.start().raw() + dt).value());
+                let t_cross = if t_unclamped.raw() >= period.end().raw() {
+                    period.end()
+                } else if t_unclamped.raw() <= period.start().raw() {
+                    period.start()
                 } else {
                     t_unclamped
                 };
@@ -248,7 +248,7 @@ mod tests {
     use super::*;
 
     fn equatorial_j2000(ra: Degrees, dec: Degrees) -> spherical::direction::EquatorialMeanJ2000 {
-        spherical::direction::EquatorialMeanJ2000::new(ra, dec)
+        spherical::direction::EquatorialMeanJ2000::new(ra, dec).expect("valid coordinates")
     }
 
     fn greenwich() -> Geodetic<ECEF> {
@@ -257,6 +257,7 @@ mod tests {
             Degrees::new(51.4769),
             Quantity::<Meter>::new(0.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     #[test]
@@ -337,8 +338,8 @@ mod tests {
 
             // All crossing times should be within the period
             for (t, _) in &crossings {
-                assert!(t.raw() >= period.start.raw() - Days::new(1e-10));
-                assert!(t.raw() <= period.end.raw() + Days::new(1e-10));
+                assert!(t.raw() >= period.start().raw() - Days::new(1e-10));
+                assert!(t.raw() <= period.end().raw() + Days::new(1e-10));
             }
 
             // Crossings should alternate rise/set (roughly)

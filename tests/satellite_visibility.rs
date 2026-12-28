@@ -55,6 +55,7 @@ fn site(case: &RefCase) -> Geodetic<ECEF> {
         Degrees::new(case.lat_deg),
         Meters::new(case.height_m),
     )
+    .expect("valid geodetic coordinates")
 }
 
 fn window(case: &RefCase) -> Interval<ModifiedJulianDate> {
@@ -89,7 +90,7 @@ fn passes_match_skyfield_reference() {
             case.name
         );
         for (got, want) in passes.iter().zip(case.passes) {
-            let (s, e) = (got.start.raw().value(), got.end.raw().value());
+            let (s, e) = (got.start().raw().value(), got.end().raw().value());
             if want.clipped_start {
                 assert_eq!(s, case.window_start_mjd_tt, "{} clipped start", case.name);
             } else {
@@ -116,13 +117,13 @@ fn passes_match_skyfield_reference() {
         let mut worst = Seconds::new(0.0);
         for (got, want) in passes.iter().zip(case.passes) {
             if !want.clipped_start {
-                let d = seconds(got.start.raw().value(), want.start_mjd_tt);
+                let d = seconds(got.start().raw().value(), want.start_mjd_tt);
                 if d > worst {
                     worst = d;
                 }
             }
             if !want.clipped_end {
-                let d = seconds(got.end.raw().value(), want.end_mjd_tt);
+                let d = seconds(got.end().raw().value(), want.end_mjd_tt);
                 if d > worst {
                     worst = d;
                 }
@@ -137,7 +138,7 @@ fn passes_match_skyfield_reference() {
         // Sorted and non-overlapping by construction.
         for pair in passes.windows(2) {
             assert!(
-                pair[0].end <= pair[1].start,
+                pair[0].end() <= pair[1].start(),
                 "{} overlapping windows",
                 case.name
             );
@@ -221,13 +222,13 @@ fn range_and_complement_are_consistent_with_above_threshold() {
             .unwrap();
         assert_eq!(above.len(), ranged.len(), "{}", case.name);
         for (a, r) in above.iter().zip(&ranged) {
-            assert!(seconds(a.start.raw().value(), r.start.raw().value()) < Seconds::new(1e-3));
-            assert!(seconds(a.end.raw().value(), r.end.raw().value()) < Seconds::new(1e-3));
+            assert!(seconds(a.start().raw().value(), r.start().raw().value()) < Seconds::new(1e-3));
+            assert!(seconds(a.end().raw().value(), r.end().raw().value()) < Seconds::new(1e-3));
         }
         let total: f64 = above
             .iter()
             .chain(&below)
-            .map(|i| i.end.raw().value() - i.start.raw().value())
+            .map(|i| i.end().raw().value() - i.start().raw().value())
             .sum();
         assert!(
             (total - (case.window_end_mjd_tt - case.window_start_mjd_tt)).abs() < 1e-9,
@@ -256,10 +257,10 @@ fn window_boundaries_clip_passes() {
         )
         .unwrap();
     assert_eq!(got.len(), 2);
-    assert_eq!(got[0].start.raw().value(), mid);
-    assert!(seconds(got[0].end.raw().value(), pass.end_mjd_tt) < CROSSING_TOLERANCE);
-    assert!(seconds(got[1].start.raw().value(), next.start_mjd_tt) < CROSSING_TOLERANCE);
-    assert_eq!(got[1].end.raw().value(), end);
+    assert_eq!(got[0].start().raw().value(), mid);
+    assert!(seconds(got[0].end().raw().value(), pass.end_mjd_tt) < CROSSING_TOLERANCE);
+    assert!(seconds(got[1].start().raw().value(), next.start_mjd_tt) < CROSSING_TOLERANCE);
+    assert_eq!(got[1].end().raw().value(), end);
 }
 
 #[test]
@@ -322,8 +323,8 @@ fn no_visibility_and_continuous_visibility() {
         )
         .unwrap();
     assert_eq!(up.len(), 1);
-    assert_eq!(up[0].start.raw().value(), always.window_start_mjd_tt);
-    assert_eq!(up[0].end.raw().value(), always.window_end_mjd_tt);
+    assert_eq!(up[0].start().raw().value(), always.window_start_mjd_tt);
+    assert_eq!(up[0].end().raw().value(), always.window_end_mjd_tt);
 }
 
 #[test]
@@ -393,7 +394,8 @@ fn propagation_failure_is_an_error_not_an_empty_result() {
         ModifiedJulianDate::new(epoch_mjd),
         ModifiedJulianDate::new(epoch_mjd + 400.0),
     );
-    let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(45.0), Meters::new(0.0));
+    let site =
+        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(45.0), Meters::new(0.0)).unwrap();
     let err = t
         .try_above_threshold(&site, w, Degrees::new(0.0), SearchOpts::default())
         .unwrap_err();
@@ -405,7 +407,7 @@ fn non_finite_window_is_an_error() {
     let case = &CASES[0];
     let t = target(case);
     let w = Interval::new(
-        ModifiedJulianDate::new(f64::INFINITY),
+        ModifiedJulianDate::new(f64::NEG_INFINITY),
         ModifiedJulianDate::new(case.window_end_mjd_tt),
     );
     let err = t

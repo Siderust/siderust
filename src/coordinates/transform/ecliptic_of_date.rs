@@ -44,8 +44,8 @@
 //! use siderust::qtty::*;
 //!
 //! let jd_tt = siderust::JulianDate::new(2_451_545.0);
-//! let equatorial = spherical::Direction::<EquatorialMeanOfDate>::new(45.0 * DEG, 30.0 * DEG)
-//!     .to_cartesian();
+//! let equatorial = spherical::Direction::<EquatorialMeanOfDate>::new(45.0 * DEG, 30.0 * DEG).unwrap()
+//!     .to_cartesian().expect("valid Cartesian projection");
 //!
 //! let ecliptic: Direction<EclipticTrueOfDate> = equatorial.to_ecliptic_of_date(&jd_tt);
 //! ```
@@ -88,8 +88,8 @@ impl ToEclipticTrueOfDate for Direction<EquatorialMeanOfDate> {
     fn to_ecliptic_of_date(&self, jd_tt: &JulianDate) -> Direction<EclipticTrueOfDate> {
         // Extract RA/Dec
         let spherical = self.to_spherical();
-        let ra = Radians::from(spherical.azimuth);
-        let dec = Radians::from(spherical.polar);
+        let ra = Radians::from(spherical.azimuth_angle());
+        let dec = Radians::from(spherical.polar_angle());
 
         // Convert to Cartesian
         let (sin_dec, cos_dec) = dec.sin_cos();
@@ -104,11 +104,14 @@ impl ToEclipticTrueOfDate for Direction<EquatorialMeanOfDate> {
         let lon = v_ecl[1].atan2(v_ecl[0]).rem_euclid(TAU);
         let lat = v_ecl[2].clamp(-1.0, 1.0).asin();
 
-        let spherical_ecl = affn::spherical::Direction::<EclipticTrueOfDate>::new_unchecked(
+        let spherical_ecl = affn::spherical::Direction::<EclipticTrueOfDate>::try_new(
             Degrees::new(lat.to_degrees()),
             Degrees::new(lon.to_degrees()),
-        );
-        spherical_ecl.to_cartesian()
+        )
+        .expect("finite spherical angles");
+        spherical_ecl
+            .to_cartesian()
+            .expect("finite nonzero direction")
     }
 }
 
@@ -117,8 +120,8 @@ impl ToEclipticTrueOfDate for Direction<ICRS> {
     fn to_ecliptic_of_date(&self, jd_tt: &JulianDate) -> Direction<EclipticTrueOfDate> {
         // Extract RA/Dec
         let spherical = self.to_spherical();
-        let ra = Radians::from(spherical.azimuth);
-        let dec = Radians::from(spherical.polar);
+        let ra = Radians::from(spherical.azimuth_angle());
+        let dec = Radians::from(spherical.polar_angle());
 
         // Convert to Cartesian
         let (sin_dec, cos_dec) = dec.sin_cos();
@@ -133,11 +136,14 @@ impl ToEclipticTrueOfDate for Direction<ICRS> {
         let lon = v_ecl[1].atan2(v_ecl[0]).rem_euclid(TAU);
         let lat = v_ecl[2].clamp(-1.0, 1.0).asin();
 
-        let spherical_ecl = affn::spherical::Direction::<EclipticTrueOfDate>::new_unchecked(
+        let spherical_ecl = affn::spherical::Direction::<EclipticTrueOfDate>::try_new(
             Degrees::new(lat.to_degrees()),
             Degrees::new(lon.to_degrees()),
-        );
-        spherical_ecl.to_cartesian()
+        )
+        .expect("finite spherical angles");
+        spherical_ecl
+            .to_cartesian()
+            .expect("finite nonzero direction")
     }
 }
 
@@ -146,8 +152,8 @@ impl ToEclipticTrueOfDate for Direction<GCRS> {
     fn to_ecliptic_of_date(&self, jd_tt: &JulianDate) -> Direction<EclipticTrueOfDate> {
         // Extract RA/Dec
         let spherical = self.to_spherical();
-        let ra = Radians::from(spherical.azimuth);
-        let dec = Radians::from(spherical.polar);
+        let ra = Radians::from(spherical.azimuth_angle());
+        let dec = Radians::from(spherical.polar_angle());
 
         // Convert to Cartesian
         let (sin_dec, cos_dec) = dec.sin_cos();
@@ -162,11 +168,14 @@ impl ToEclipticTrueOfDate for Direction<GCRS> {
         let lon = v_ecl[1].atan2(v_ecl[0]).rem_euclid(TAU);
         let lat = v_ecl[2].clamp(-1.0, 1.0).asin();
 
-        let spherical_ecl = affn::spherical::Direction::<EclipticTrueOfDate>::new_unchecked(
+        let spherical_ecl = affn::spherical::Direction::<EclipticTrueOfDate>::try_new(
             Degrees::new(lat.to_degrees()),
             Degrees::new(lon.to_degrees()),
-        );
-        spherical_ecl.to_cartesian()
+        )
+        .expect("finite spherical angles");
+        spherical_ecl
+            .to_cartesian()
+            .expect("finite nonzero direction")
     }
 }
 
@@ -211,8 +220,8 @@ impl FromEclipticTrueOfDate for Direction<EclipticTrueOfDate> {
     fn to_equatorial_mean_of_date(&self, jd_tt: &JulianDate) -> Direction<EquatorialMeanOfDate> {
         // Extract lon/lat
         let spherical = self.to_spherical();
-        let lon = Radians::from(spherical.azimuth);
-        let lat = Radians::from(spherical.polar);
+        let lon = Radians::from(spherical.azimuth_angle());
+        let lat = Radians::from(spherical.polar_angle());
 
         // Convert to Cartesian
         let (sin_lat, cos_lat) = lat.sin_cos();
@@ -227,19 +236,22 @@ impl FromEclipticTrueOfDate for Direction<EclipticTrueOfDate> {
         let ra = v_eq[1].atan2(v_eq[0]).rem_euclid(TAU);
         let dec = v_eq[2].clamp(-1.0, 1.0).asin();
 
-        let spherical_equ = affn::spherical::Direction::<EquatorialMeanOfDate>::new_unchecked(
+        let spherical_equ = affn::spherical::Direction::<EquatorialMeanOfDate>::try_new(
             Degrees::new(dec.to_degrees()),
             Degrees::new(ra.to_degrees()),
-        );
-        spherical_equ.to_cartesian()
+        )
+        .expect("finite spherical angles");
+        spherical_equ
+            .to_cartesian()
+            .expect("finite nonzero direction")
     }
 
     #[inline]
     fn to_icrs(&self, jd_tt: &JulianDate) -> Direction<ICRS> {
         // Extract lon/lat
         let spherical = self.to_spherical();
-        let lon = Radians::from(spherical.azimuth);
-        let lat = Radians::from(spherical.polar);
+        let lon = Radians::from(spherical.azimuth_angle());
+        let lat = Radians::from(spherical.polar_angle());
 
         // Convert to Cartesian
         let (sin_lat, cos_lat) = lat.sin_cos();
@@ -254,11 +266,14 @@ impl FromEclipticTrueOfDate for Direction<EclipticTrueOfDate> {
         let ra = v_eq[1].atan2(v_eq[0]).rem_euclid(TAU);
         let dec = v_eq[2].clamp(-1.0, 1.0).asin();
 
-        let spherical_equ = affn::spherical::Direction::<ICRS>::new_unchecked(
+        let spherical_equ = affn::spherical::Direction::<ICRS>::try_new(
             Degrees::new(dec.to_degrees()),
             Degrees::new(ra.to_degrees()),
-        );
-        spherical_equ.to_cartesian()
+        )
+        .expect("finite spherical angles");
+        spherical_equ
+            .to_cartesian()
+            .expect("finite nonzero direction")
     }
 }
 
@@ -274,23 +289,27 @@ mod tests {
         let ra = 1.0 * RAD;
         let dec = 0.5 * RAD;
 
-        let spherical_equ = affn::spherical::Direction::<EquatorialMeanOfDate>::new_unchecked(
+        let spherical_equ = affn::spherical::Direction::<EquatorialMeanOfDate>::try_new(
             Degrees::new(dec.value().to_degrees()),
             Degrees::new(ra.value().to_degrees()),
-        );
-        let equatorial = spherical_equ.to_cartesian();
+        )
+        .expect("finite spherical angles");
+        let equatorial = spherical_equ
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         let ecliptic = equatorial.to_ecliptic_of_date(&jd_tt);
         let back = ecliptic.to_equatorial_mean_of_date(&jd_tt);
 
         let orig_sph = equatorial.to_spherical();
         let back_sph = back.to_spherical();
 
-        let dra = (Radians::from(back_sph.azimuth).value()
-            - Radians::from(orig_sph.azimuth).value())
+        let dra = (Radians::from(back_sph.azimuth_angle()).value()
+            - Radians::from(orig_sph.azimuth_angle()).value())
         .abs();
         let dra = dra.min(TAU - dra);
-        let ddec =
-            (Radians::from(back_sph.polar).value() - Radians::from(orig_sph.polar).value()).abs();
+        let ddec = (Radians::from(back_sph.polar_angle()).value()
+            - Radians::from(orig_sph.polar_angle()).value())
+        .abs();
 
         assert!(dra < 1e-12, "RA roundtrip error too large: {dra}");
         assert!(ddec < 1e-12, "Dec roundtrip error too large: {ddec}");
@@ -303,23 +322,27 @@ mod tests {
         let ra = 1.0 * RAD;
         let dec = 0.5 * RAD;
 
-        let spherical_icrs = affn::spherical::Direction::<ICRS>::new_unchecked(
+        let spherical_icrs = affn::spherical::Direction::<ICRS>::try_new(
             Degrees::new(dec.value().to_degrees()),
             Degrees::new(ra.value().to_degrees()),
-        );
-        let icrs = spherical_icrs.to_cartesian();
+        )
+        .expect("finite spherical angles");
+        let icrs = spherical_icrs
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         let ecliptic = icrs.to_ecliptic_of_date(&jd_tt);
         let back = ecliptic.to_icrs(&jd_tt);
 
         let orig_sph = icrs.to_spherical();
         let back_sph = back.to_spherical();
 
-        let dra = (Radians::from(back_sph.azimuth).value()
-            - Radians::from(orig_sph.azimuth).value())
+        let dra = (Radians::from(back_sph.azimuth_angle()).value()
+            - Radians::from(orig_sph.azimuth_angle()).value())
         .abs();
         let dra = dra.min(TAU - dra);
-        let ddec =
-            (Radians::from(back_sph.polar).value() - Radians::from(orig_sph.polar).value()).abs();
+        let ddec = (Radians::from(back_sph.polar_angle()).value()
+            - Radians::from(orig_sph.polar_angle()).value())
+        .abs();
 
         assert!(dra < 1e-12, "RA roundtrip error too large: {dra}");
         assert!(ddec < 1e-12, "Dec roundtrip error too large: {ddec}");
@@ -332,23 +355,27 @@ mod tests {
 
         // A point on the equatorial equator (RA = 0°, Dec = 0°) should be on the ecliptic
         let spherical_equ =
-            affn::spherical::Direction::<EquatorialMeanOfDate>::new_unchecked(0.0 * DEG, 0.0 * DEG);
-        let equatorial = spherical_equ.to_cartesian();
+            affn::spherical::Direction::<EquatorialMeanOfDate>::try_new(0.0 * DEG, 0.0 * DEG)
+                .expect("finite spherical angles");
+        let equatorial = spherical_equ
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         let ecliptic = equatorial.to_ecliptic_of_date(&jd_tt);
 
         let sph = ecliptic.to_spherical();
         // Should be at ecliptic longitude ~0°, latitude ~0°
         assert!(
-            Radians::from(sph.polar).abs() < 1e-10 * RAD,
+            Radians::from(sph.polar_angle()).abs() < 1e-10 * RAD,
             "Expected ecliptic latitude near 0"
         );
 
         // A point at the north celestial pole (Dec = 90°) should be at the ecliptic pole
-        let spherical_north = affn::spherical::Direction::<EquatorialMeanOfDate>::new_unchecked(
-            90.0 * DEG,
-            0.0 * DEG,
-        );
-        let north_pole = spherical_north.to_cartesian();
+        let spherical_north =
+            affn::spherical::Direction::<EquatorialMeanOfDate>::try_new(90.0 * DEG, 0.0 * DEG)
+                .expect("finite spherical angles");
+        let north_pole = spherical_north
+            .to_cartesian()
+            .expect("valid Cartesian projection");
         let ecl_north = north_pole.to_ecliptic_of_date(&jd_tt);
 
         let sph_north = ecl_north.to_spherical();
@@ -357,7 +384,7 @@ mod tests {
         let expected_lat = core::f64::consts::FRAC_PI_2 - obliquity_rad;
 
         assert!(
-            (Radians::from(sph_north.polar).value() - expected_lat).abs() < 1e-6,
+            (Radians::from(sph_north.polar_angle()).value() - expected_lat).abs() < 1e-6,
             "EclipticMeanJ2000 latitude mismatch at north pole"
         );
     }

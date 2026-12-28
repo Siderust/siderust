@@ -97,9 +97,11 @@ where
                 &orig
                     .position
                     .to_cartesian()
+                    .expect("valid Cartesian projection")
                     .transform(orig.time)
                     .transform(orig.time),
-            ),
+            )
+            .expect("valid coordinates"),
             orig.time,
             orig.proper_motion.clone(),
         )

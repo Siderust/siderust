@@ -65,7 +65,10 @@ pub(super) fn sun_geocentric(
             })?;
     let d_ecl: Displacement<EclipticMeanJ2000, AstronomicalUnit> = sun_b - earth_b;
     let rot = ecliptic_of_date_to_mean_equatorial_matrix(JulianDate::JD_EPOCH_J2000_0);
-    Ok(rot.apply_vec(d_ecl).to_unit::<Kilometer>())
+    Ok(rot
+        .apply_vec(d_ecl)
+        .relabel_frame_unchecked::<GCRS>()
+        .to_unit::<Kilometer>())
 }
 
 pub(super) fn moon_geocentric(
@@ -84,7 +87,7 @@ pub(super) fn moon_geocentric(
         m.z().value(),
     );
     let rot = ecliptic_of_date_to_mean_equatorial_matrix(JulianDate::JD_EPOCH_J2000_0);
-    Ok(rot.apply_vec(m_ecl))
+    Ok(rot.apply_vec(m_ecl).relabel_frame_unchecked::<GCRS>())
 }
 
 /// Trait for objects that provide the position and gravitational parameter of a

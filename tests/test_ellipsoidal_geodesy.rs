@@ -61,8 +61,8 @@ const TOL_M: f64 = 1.0;
 
 #[test]
 fn to_ecef_greenwich() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M);
-    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian();
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M).unwrap();
+    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian().expect("valid coordinates");
     assert!(
         (pos.x().value() - 3_980_700.035).abs() < TOL_M,
         "X={}",
@@ -78,8 +78,8 @@ fn to_ecef_greenwich() {
 
 #[test]
 fn to_ecef_equator_prime_meridian() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian();
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
+    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian().expect("valid coordinates");
     assert!((pos.x().value() - Wgs84::A).abs() < TOL_M);
     assert!(pos.y().value().abs() < TOL_M);
     assert!(pos.z().value().abs() < TOL_M);
@@ -87,8 +87,8 @@ fn to_ecef_equator_prime_meridian() {
 
 #[test]
 fn to_ecef_north_pole() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M);
-    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian();
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M).unwrap();
+    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian().expect("valid coordinates");
     assert!(pos.x().value().abs() < TOL_M);
     assert!(pos.y().value().abs() < TOL_M);
     assert!((pos.z().value() - Wgs84::b()).abs() < TOL_M);
@@ -96,8 +96,9 @@ fn to_ecef_north_pole() {
 
 #[test]
 fn to_ecef_with_kilometer_output() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let pos: Position<Geocentric, ECEF, Kilometer> = coord.to_cartesian();
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
+    let pos: Position<Geocentric, ECEF, Kilometer> =
+        coord.to_cartesian().expect("valid coordinates");
     assert!((pos.x().value() - Wgs84::A / 1000.0).abs() < 0.001);
 }
 
@@ -107,18 +108,22 @@ fn to_ecef_with_kilometer_output() {
 
 #[test]
 fn geodetic_coord_generic_kilometer_height() {
-    let coord = Geodetic::<ECEF, Kilometer>::new(0.0 * DEG, 0.0 * DEG, Kilometers::new(10.0));
-    assert_eq!(coord.height.value(), 10.0);
+    let coord =
+        Geodetic::<ECEF, Kilometer>::new(0.0 * DEG, 0.0 * DEG, Kilometers::new(10.0)).unwrap();
+    assert_eq!(coord.ellipsoidal_height().value(), 10.0);
 }
 
 #[test]
 fn to_ecef_from_kilometer_height() {
     // Geodetic::<ECEF> with height in km should produce the same ECEF as one in metres
-    let coord_m = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, Meters::new(1000.0));
-    let coord_km = Geodetic::<ECEF, Kilometer>::new(0.0 * DEG, 45.0 * DEG, Kilometers::new(1.0));
+    let coord_m = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, Meters::new(1000.0)).unwrap();
+    let coord_km =
+        Geodetic::<ECEF, Kilometer>::new(0.0 * DEG, 45.0 * DEG, Kilometers::new(1.0)).unwrap();
 
-    let pos_m: Position<Geocentric, ECEF, Meter> = coord_m.to_cartesian();
-    let pos_km: Position<Geocentric, ECEF, Meter> = coord_km.to_cartesian();
+    let pos_m: Position<Geocentric, ECEF, Meter> =
+        coord_m.to_cartesian().expect("valid coordinates");
+    let pos_km: Position<Geocentric, ECEF, Meter> =
+        coord_km.to_cartesian().expect("valid coordinates");
 
     assert!((pos_m.x().value() - pos_km.x().value()).abs() < 0.01);
     assert!((pos_m.y().value() - pos_km.y().value()).abs() < 0.01);
@@ -139,30 +144,32 @@ fn check_round_trip(lon_deg: f64, lat_deg: f64, h_m: f64) {
         Degrees::new(lon_deg),
         Degrees::new(lat_deg),
         Meters::new(h_m),
-    );
-    let ecef: Position<Geocentric, ECEF, Meter> = original.to_cartesian();
-    let back = Geodetic::<ECEF>::from_cartesian::<Meter>(&ecef);
+    )
+    .unwrap();
+    let ecef: Position<Geocentric, ECEF, Meter> =
+        original.to_cartesian().expect("valid coordinates");
+    let back = Geodetic::<ECEF>::from_cartesian::<Meter>(&ecef).unwrap();
 
     assert!(
-        (back.lon.value() - original.lon.value()).abs() < ANG_TOL_DEG,
+        (back.longitude().value() - original.longitude().value()).abs() < ANG_TOL_DEG,
         "lon: expected {} got {} (diff {})",
-        original.lon.value(),
-        back.lon.value(),
-        (back.lon.value() - original.lon.value()).abs(),
+        original.longitude().value(),
+        back.longitude().value(),
+        (back.longitude().value() - original.longitude().value()).abs(),
     );
     assert!(
-        (back.lat.value() - original.lat.value()).abs() < ANG_TOL_DEG,
+        (back.latitude().value() - original.latitude().value()).abs() < ANG_TOL_DEG,
         "lat: expected {} got {} (diff {})",
-        original.lat.value(),
-        back.lat.value(),
-        (back.lat.value() - original.lat.value()).abs(),
+        original.latitude().value(),
+        back.latitude().value(),
+        (back.latitude().value() - original.latitude().value()).abs(),
     );
     assert!(
-        (back.height.value() - original.height.value()).abs() < H_TOL_M,
+        (back.ellipsoidal_height().value() - original.ellipsoidal_height().value()).abs() < H_TOL_M,
         "height: expected {} got {} (diff {})",
-        original.height.value(),
-        back.height.value(),
-        (back.height.value() - original.height.value()).abs(),
+        original.ellipsoidal_height().value(),
+        back.ellipsoidal_height().value(),
+        (back.ellipsoidal_height().value() - original.ellipsoidal_height().value()).abs(),
     );
 }
 
@@ -219,8 +226,8 @@ fn round_trip_date_line() {
 #[test]
 fn to_ecef_itrf_uses_grs80() {
     // ITRF has GRS80 ellipsoid, at equator, X should equal GRS80's a
-    let coord = Geodetic::<ITRF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let pos: Position<Geocentric, ITRF, Meter> = coord.to_cartesian();
+    let coord = Geodetic::<ITRF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
+    let pos: Position<Geocentric, ITRF, Meter> = coord.to_cartesian().expect("valid coordinates");
     assert!((pos.x().value() - Grs80::A).abs() < TOL_M);
     assert!(pos.y().value().abs() < TOL_M);
     assert!(pos.z().value().abs() < TOL_M);
@@ -229,11 +236,13 @@ fn to_ecef_itrf_uses_grs80() {
 #[test]
 fn itrf_vs_ecef_equator_differ_due_to_ellipsoid() {
     // The difference between WGS84 and GRS80 is tiny but nonzero
-    let coord_ecef = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 1000.0 * M);
-    let coord_itrf = Geodetic::<ITRF>::new(0.0 * DEG, 45.0 * DEG, 1000.0 * M);
+    let coord_ecef = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 1000.0 * M).unwrap();
+    let coord_itrf = Geodetic::<ITRF>::new(0.0 * DEG, 45.0 * DEG, 1000.0 * M).unwrap();
 
-    let pos_ecef: Position<Geocentric, ECEF, Meter> = coord_ecef.to_cartesian();
-    let pos_itrf: Position<Geocentric, ITRF, Meter> = coord_itrf.to_cartesian();
+    let pos_ecef: Position<Geocentric, ECEF, Meter> =
+        coord_ecef.to_cartesian().expect("valid coordinates");
+    let pos_itrf: Position<Geocentric, ITRF, Meter> =
+        coord_itrf.to_cartesian().expect("valid coordinates");
 
     // At 45° latitude, the difference should be in the sub-metre range
     let diff_x = (pos_ecef.x().value() - pos_itrf.x().value()).abs();

@@ -14,7 +14,8 @@ fn bench_cartesian_spherical_converters(c: &mut Criterion) {
         Degrees::new(10.0),
         Degrees::new(20.0),
         30.0,
-    );
+    )
+    .unwrap();
 
     // Create a benchmark group so we can tweak settings just for these benchmarks
     let mut group = c.benchmark_group("converters");
@@ -31,7 +32,7 @@ fn bench_cartesian_spherical_converters(c: &mut Criterion) {
             // black_box prevents the compiler from optimizing the value away
             let cart = black_box(&icrs_cartesian);
             let res = cart.to_spherical();
-            black_box(res); // keep the result “alive”
+            black_box(res.unwrap()); // keep the result “alive”
         });
     });
 
@@ -39,7 +40,7 @@ fn bench_cartesian_spherical_converters(c: &mut Criterion) {
     group.bench_function("to_cartesian (ICRS)", |b| {
         b.iter(|| {
             let sph = black_box(&icrs_spherical);
-            let res = sph.to_cartesian();
+            let res = sph.to_cartesian().unwrap();
             black_box(res);
         });
     });

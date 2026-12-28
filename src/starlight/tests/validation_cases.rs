@@ -22,7 +22,7 @@ where
             StellarSurfaceBrightness {
                 integrated_ph_cm2_ns_sr: 0.0,
                 b_s10: 0.0,
-                v_s10: brightness(center.azimuth.value(), center.polar.value()),
+                v_s10: brightness(center.azimuth_angle().value(), center.polar_angle().value()),
             }
         })
         .collect();

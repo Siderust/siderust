@@ -443,7 +443,8 @@ fn fallible_optica_medium_binds_origin_and_datum_explicitly() {
         siderust::qtty::Degrees::new(0.),
         siderust::qtty::Degrees::new(0.),
         Meters::new(25.),
-    );
+    )
+    .unwrap();
     // Explicit absolute datum: the 25-m ellipsoidal site height is NOT substituted
     // for the caller's 100-m column origin. Local z=50 means absolute z=150.
     let medium = column
@@ -476,7 +477,8 @@ fn fallible_optica_medium_binds_origin_and_datum_explicitly() {
         siderust::qtty::Degrees::new(1.),
         siderust::qtty::Degrees::new(0.),
         Meters::new(25.),
-    );
+    )
+    .unwrap();
     let p = Position::new_with_params(other, 0., 0., 50.);
     assert_eq!(
         medium

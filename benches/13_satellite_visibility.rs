@@ -88,7 +88,8 @@ fn build(s: &Scenario) -> (Target, Geodetic<ECEF>, Interval<ModifiedJulianDate>)
         Degrees::new(s.site.1),
         Degrees::new(s.site.0),
         Meters::new(s.site.2),
-    );
+    )
+    .unwrap();
     let start = (Days::new(s.start_utc) + TT_MINUS_UTC.to::<Day>()).value();
     let window = Interval::new(
         ModifiedJulianDate::new(start),
@@ -106,8 +107,8 @@ fn reference(
     threshold_deg: f64,
 ) -> (Vec<(f64, f64)>, usize) {
     let thr = threshold_deg.to_radians();
-    let start = window.start.raw().value();
-    let end = window.end.raw().value();
+    let start = window.start().raw().value();
+    let end = window.end().raw().value();
     let mut evals = 0usize;
     let mut f = |t: f64| -> f64 {
         evals += 1;
@@ -168,12 +169,12 @@ fn report(s: &Scenario) {
     for (a, (rs, re)) in found.iter().zip(&reference) {
         worst_s = worst_s
             .max(
-                Days::new((a.start.raw().value() - rs).abs())
+                Days::new((a.start().raw().value() - rs).abs())
                     .to::<Second>()
                     .value(),
             )
             .max(
-                Days::new((a.end.raw().value() - re).abs())
+                Days::new((a.end().raw().value() - re).abs())
                     .to::<Second>()
                     .value(),
             );

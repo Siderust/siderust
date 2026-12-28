@@ -33,8 +33,8 @@ impl SiderustSkyGridCell {
     #[inline]
     fn ffi_from(cell: &SkyGridCell) -> Self {
         Self {
-            altitude_deg: cell.direction.polar.value(),
-            azimuth_deg: cell.direction.azimuth.value(),
+            altitude_deg: cell.direction.polar_angle().value(),
+            azimuth_deg: cell.direction.azimuth_angle().value(),
             solid_angle_sr: cell.solid_angle.value(),
         }
     }

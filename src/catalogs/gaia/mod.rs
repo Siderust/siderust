@@ -98,8 +98,8 @@ mod tests {
     fn degrees_are_converted_into_spherical_icrs_direction() {
         let source = GaiaDr3Source::try_from(raw_row()).expect("typed source");
 
-        assert!((source.astrometry.direction.azimuth.value() - 120.0).abs() < 1e-12);
-        assert!((source.astrometry.direction.polar.value() + 30.0).abs() < 1e-12);
+        assert!((source.astrometry.direction.azimuth_angle().value() - 120.0).abs() < 1e-12);
+        assert!((source.astrometry.direction.polar_angle().value() + 30.0).abs() < 1e-12);
     }
 
     #[test]

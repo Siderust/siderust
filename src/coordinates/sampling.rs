@@ -70,8 +70,8 @@
 //! let grid = SkyGrid::uniform(5.0 * DEG);
 //! for dir in &grid {
 //!     // dir: Direction<Horizontal>
-//!     let _ = dir.polar;     // altitude
-//!     let _ = dir.azimuth;   // azimuth (north-clockwise)
+//!     let _ = dir.polar_angle();     // altitude
+//!     let _ = dir.azimuth_angle();   // azimuth (north-clockwise)
 //! }
 //! ```
 
@@ -94,8 +94,8 @@ use crate::qtty::{Degrees, Radian, Steradians};
 pub struct SkyGridCell {
     /// Sky direction (altitude = polar, azimuth) in the siderust Horizontal frame.
     ///
-    /// - `direction.polar`   — altitude above the horizon, in `[-90°, +90°]`
-    /// - `direction.azimuth` — azimuth from North (clockwise), in `[0°, 360°)`
+    /// - `direction.polar_angle()`   — altitude above the horizon, in `[-90°, +90°]`
+    /// - `direction.azimuth_angle()` — azimuth from North (clockwise), in `[0°, 360°)`
     pub direction: spherical::direction::Horizontal,
 
     /// Approximate solid angle subtended by this cell.
@@ -215,14 +215,16 @@ impl SkyGrid {
         if self.alt_max <= self.alt_min || self.alt_step <= Degrees::new(0.0) {
             return 0;
         }
-        ((self.alt_max - self.alt_min) / self.alt_step).round() as usize
+        ((self.alt_max - self.alt_min) / self.alt_step)
+            .value()
+            .round() as usize
     }
 
     fn n_az_uniform(&self) -> usize {
         if self.az_step <= Degrees::new(0.0) {
             return 0;
         }
-        (Degrees::new(360.0) / self.az_step).round() as usize
+        (Degrees::new(360.0) / self.az_step).value().round() as usize
     }
 
     fn n_az_equal_area(&self, alt_center: Degrees) -> usize {
@@ -311,7 +313,8 @@ impl SkyGrid {
             (0..n_az).map(move |j| {
                 let az: Degrees = (j as f64 + 0.5) * az_step;
                 SkyGridCell {
-                    direction: spherical::Direction::<frames::Horizontal>::new_unchecked(alt, az),
+                    direction: spherical::Direction::<frames::Horizontal>::try_new(alt, az)
+                        .expect("finite spherical angles"),
                     solid_angle,
                 }
             })
@@ -395,8 +398,8 @@ mod tests {
     fn all_directions_inside_ranges() {
         let grid = SkyGrid::uniform(5.0 * DEG);
         for dir in grid.iter() {
-            let alt = dir.polar.value();
-            let az = dir.azimuth.value();
+            let alt = dir.polar_angle().value();
+            let az = dir.azimuth_angle().value();
             assert!((0.0..=90.0).contains(&alt), "alt {alt} out of [0, 90]");
             assert!((0.0..360.0).contains(&az), "az {az} out of [0, 360)");
         }
@@ -410,24 +413,24 @@ mod tests {
         let cells: Vec<_> = grid.iter().collect();
 
         let first = cells.first().expect("non-empty");
-        assert!((first.polar.value() - 5.0).abs() < 1e-9);
-        assert!((first.azimuth.value() - 5.0).abs() < 1e-9);
+        assert!((first.polar_angle().value() - 5.0).abs() < 1e-9);
+        assert!((first.azimuth_angle().value() - 5.0).abs() < 1e-9);
 
         let last = cells.last().expect("non-empty");
         // Last alt row centre is 85°, last azimuth centre is 355°.
-        assert!((last.polar.value() - 85.0).abs() < 1e-9);
-        assert!((last.azimuth.value() - 355.0).abs() < 1e-9);
+        assert!((last.polar_angle().value() - 85.0).abs() < 1e-9);
+        assert!((last.azimuth_angle().value() - 355.0).abs() < 1e-9);
 
         // No two cells share both coordinates.
         for (i, a) in cells.iter().enumerate() {
             for b in &cells[i + 1..] {
-                let dup = (a.polar.value() - b.polar.value()).abs() < 1e-12
-                    && (a.azimuth.value() - b.azimuth.value()).abs() < 1e-12;
+                let dup = (a.polar_angle().value() - b.polar_angle().value()).abs() < 1e-12
+                    && (a.azimuth_angle().value() - b.azimuth_angle().value()).abs() < 1e-12;
                 assert!(
                     !dup,
                     "duplicate cell at ({}, {})",
-                    a.polar.value(),
-                    a.azimuth.value()
+                    a.polar_angle().value(),
+                    a.azimuth_angle().value()
                 );
             }
         }
@@ -445,14 +448,14 @@ mod tests {
         let expected_top = (((2.0 * PI * cos_top) / 10.0_f64.to_radians()).round() as usize).max(1);
         let top_count = cells
             .iter()
-            .filter(|c| (c.polar.value() - 85.0).abs() < 1e-9)
+            .filter(|c| (c.polar_angle().value() - 85.0).abs() < 1e-9)
             .count();
         assert_eq!(top_count, expected_top);
 
         // All cells in canonical ranges.
         for c in &cells {
-            assert!((0.0..=90.0).contains(&c.polar.value()));
-            assert!((0.0..360.0).contains(&c.azimuth.value()));
+            assert!((0.0..=90.0).contains(&c.polar_angle().value()));
+            assert!((0.0..360.0).contains(&c.azimuth_angle().value()));
         }
     }
 
@@ -462,7 +465,7 @@ mod tests {
         let grid = SkyGrid::uniform(10.0 * DEG).with_alt_range(30.0 * DEG, 60.0 * DEG);
         assert_eq!(grid.len(), 3 * 36);
         for dir in grid.iter() {
-            assert!(dir.polar.value() >= 30.0 && dir.polar.value() <= 60.0);
+            assert!(dir.polar_angle().value() >= 30.0 && dir.polar_angle().value() <= 60.0);
         }
     }
 

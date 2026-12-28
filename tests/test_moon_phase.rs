@@ -178,15 +178,16 @@ fn l5_topocentric_parallax_bound() {
 
     let sites = [
         // Greenwich
-        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)),
+        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap(),
         // Roque de los Muchachos (high elevation)
         Geodetic::<ECEF>::new(
             Degrees::new(-17.892),
             Degrees::new(28.762),
             Meters::new(2396.0),
-        ),
+        )
+        .unwrap(),
         // Equatorial site
-        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)),
+        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)).unwrap(),
     ];
 
     for (s, site) in sites.iter().enumerate() {
@@ -311,7 +312,8 @@ fn series_topocentric_works() {
     use siderust::coordinates::centers::Geodetic;
     use siderust::coordinates::frames::ECEF;
 
-    let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+    let site =
+        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
     let start = siderust::J2000.to::<tempoch::MJD>();
     let end = start + Days::new(5.0);
     let step = Days::new(1.0);

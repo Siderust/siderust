@@ -22,25 +22,30 @@ type MeterPerSecond = Per<Meter, Second>;
 ///
 /// Returns a signed angle in `[-π/2, π/2]`. Positive values mean the Sun
 /// lies on the angular-momentum side of the orbit plane.
+///
+/// # Errors
+/// Zero, non-finite or collinear state vectors cannot define an orbital plane.
 pub fn beta_angle<C, F>(
     sat_pos: &Position<C, F, Meter>,
     sat_vel: &Velocity<F, MeterPerSecond>,
     sun_dir: &Direction<F>,
-) -> Radians
+) -> Result<Radians, affn::NumericalError>
 where
     C: ReferenceCenter,
     F: ReferenceFrame,
 {
-    let r_hat = sat_pos.direction_unchecked();
+    let r_hat = sat_pos.direction()?;
     let v_hat = Direction::<F>::new(
         sat_vel.x().value(),
         sat_vel.y().value(),
         sat_vel.z().value(),
-    );
-    let h = r_hat.cross(&v_hat).expect("non-degenerate orbit");
+    )?;
+    let h = r_hat
+        .cross(&v_hat)
+        .ok_or(affn::NumericalError::InvalidCoordinates)?;
     // Beta = π/2 − angle(h, s)  ⇒  sin(beta) = h · s
     let sb = h.dot(sun_dir).clamp(-1.0, 1.0);
-    Quantity::new(sb.asin())
+    Ok(Quantity::new(sb.asin()))
 }
 
 /// Local apparent solar time at a sub-satellite longitude, in hours `[0, 24)`.
@@ -102,12 +107,20 @@ mod tests {
     }
 
     #[test]
+    fn beta_angle_rejects_undefined_orbit_plane() {
+        let s = Direction::<F>::new(0.0, 0.0, 1.0).unwrap();
+        for speed in [0.0, 7500.0] {
+            assert!(beta_angle(&pos(7e6, 0.0, 0.0), &vel(speed, 0.0, 0.0), &s).is_err());
+        }
+    }
+
+    #[test]
     fn beta_angle_in_plane_is_zero() {
         // Satellite orbit in XY plane, Sun in XY plane → β = 0.
         let r = pos(7e6, 0.0, 0.0);
         let v = vel(0.0, 7500.0, 0.0);
-        let s = Direction::<F>::new(1.0, 0.0, 0.0);
-        let beta = beta_angle(&r, &v, &s);
+        let s = Direction::<F>::new(1.0, 0.0, 0.0).unwrap();
+        let beta = beta_angle(&r, &v, &s).unwrap();
         assert_abs_diff_eq!(beta.value(), 0.0, epsilon = 1e-12);
     }
 
@@ -115,8 +128,8 @@ mod tests {
     fn beta_angle_perpendicular_is_pi_over_2() {
         let r = pos(7e6, 0.0, 0.0);
         let v = vel(0.0, 7500.0, 0.0);
-        let s = Direction::<F>::new(0.0, 0.0, 1.0);
-        let beta = beta_angle(&r, &v, &s);
+        let s = Direction::<F>::new(0.0, 0.0, 1.0).unwrap();
+        let beta = beta_angle(&r, &v, &s).unwrap();
         assert_abs_diff_eq!(beta.value(), PI / 2.0, epsilon = 1e-12);
     }
 

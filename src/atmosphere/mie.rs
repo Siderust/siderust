@@ -198,7 +198,7 @@ impl MieParams {
 /// Returns a typed [`OpticalDepths`].
 #[inline]
 pub fn mie_optical_depth(params: &MieParams, wavelength: Nanometers) -> OpticalDepths {
-    let ratio: f64 = wavelength / params.lambda_ref;
+    let ratio: f64 = (wavelength / params.lambda_ref).value();
     params.tau0 * ratio.powf(params.alpha)
 }
 

@@ -28,8 +28,8 @@ fn print_periods(label: &str, periods: &[Interval<ModifiedJulianDate>]) {
     println!("\n{label}: {} period(s)", periods.len());
     for p in periods {
         let dur_h = p.length().to::<siderust::qtty::Hour>();
-        let s = p.start.to_chrono().expect("valid UTC");
-        let e = p.end.to_chrono().expect("valid UTC");
+        let s = p.start().to_chrono().expect("valid UTC");
+        let e = p.end().to_chrono().expect("valid UTC");
         println!(
             "  - {} -> {} ({dur_h})",
             s.format("%Y-%m-%d %H:%M UTC"),
@@ -63,7 +63,8 @@ fn main() {
         Degrees::new(lon),
         Degrees::new(lat),
         Quantity::<Meter>::new(h_m),
-    );
+    )
+    .unwrap();
 
     let midnight = NaiveDateTime::new(
         start_date,

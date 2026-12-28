@@ -177,7 +177,7 @@ pub fn validate_no_longitude_wrap_artifact(
 fn pixel_lon_lat_rad(grid: HealpixGrid, index: HealpixIndex) -> Result<(f64, f64)> {
     let direction = grid.pixel_center_spherical::<Galactic>(index)?;
     Ok((
-        direction.azimuth.to::<Radian>().value(),
-        direction.polar.to::<Radian>().value(),
+        direction.azimuth_angle().to::<Radian>().value(),
+        direction.polar_angle().to::<Radian>().value(),
     ))
 }

@@ -155,10 +155,10 @@ pub enum WakeCategory {
 ///         Degrees::new(-6.270),
 ///         Degrees::new(53.421),
 ///         Meters::new(10_668.0),
-///     ),
+///     ).unwrap(),
 ///     Degrees::new(275.0),
 /// );
-/// assert!(state.position.height.value() > 0.0);
+/// assert!(state.position.ellipsoidal_height().value() > 0.0);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct AircraftState {
@@ -189,7 +189,7 @@ impl AircraftState {
     /// use siderust::qtty::{Degrees, Meters};
     ///
     /// let s = AircraftState::new(
-    ///     Geodetic::<ECEF>::new(Degrees::new(2.35), Degrees::new(48.86), Meters::new(1_000.0)),
+    ///     Geodetic::<ECEF>::new(Degrees::new(2.35), Degrees::new(48.86), Meters::new(1_000.0)).unwrap(),
     ///     Degrees::new(90.0),
     /// );
     /// assert_eq!(s.vertical_rate.value(), 0.0);
@@ -222,14 +222,14 @@ impl AircraftState {
     /// use siderust::qtty::{Degrees, Meters};
     ///
     /// let s = AircraftState::new(
-    ///     Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(5_000.0)),
+    ///     Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(5_000.0)).unwrap(),
     ///     Degrees::new(0.0),
     /// );
     /// assert_eq!(s.barometric_altitude_m().value(), 5_000.0);
     /// ```
     #[inline]
     pub fn barometric_altitude_m(&self) -> Meters {
-        self.position.height.to()
+        self.position.ellipsoidal_height().to()
     }
 }
 
@@ -265,7 +265,7 @@ impl AircraftState {
 ///         Degrees::new(2.35),
 ///         Degrees::new(48.86),
 ///         Meters::new(10_000.0),
-///     ),
+///     ).unwrap(),
 ///     ground_speed: MetersPerSecond::new(250.0),
 ///     track_angle: Degrees::new(90.0),  // due east
 ///     vertical_rate: MetersPerSecond::new(0.0),
@@ -277,7 +277,7 @@ impl AircraftState {
 /// let t1 = JulianDate::new(2_451_545.0 + 60.0 / 86_400.0);
 /// let s1 = track.track(t1);
 /// // Aircraft moved east at 250 m/s for 60 s = 15 000 m
-/// assert!(s1.position.lon.value() > 2.35);
+/// assert!(s1.position.longitude().value() > 2.35);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct AircraftTrack {
@@ -326,7 +326,7 @@ impl Trackable for AircraftTrack {
         let lat_rad = self
             .state
             .position
-            .lat
+            .latitude()
             .to::<crate::qtty::unit::Radian>()
             .value();
 
@@ -340,10 +340,11 @@ impl Trackable for AircraftTrack {
 
         AircraftState {
             position: Geodetic::<ECEF>::new(
-                Degrees::new(self.state.position.lon.value() + dlon_deg),
-                Degrees::new(self.state.position.lat.value() + dlat_deg),
-                Meters::new(self.state.position.height.value() + dalt_m),
-            ),
+                Degrees::new(self.state.position.longitude().value() + dlon_deg),
+                Degrees::new(self.state.position.latitude().value() + dlat_deg),
+                Meters::new(self.state.position.ellipsoidal_height().value() + dalt_m),
+            )
+            .expect("valid geodetic coordinates"),
             ground_speed: self.state.ground_speed,
             track_angle: self.state.track_angle,
             vertical_rate: self.state.vertical_rate,
@@ -372,7 +373,8 @@ mod tests {
     #[test]
     fn aircraft_state_new_zeroed_kinematics() {
         let state = AircraftState::new(
-            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(10_000.0)),
+            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(10_000.0))
+                .expect("valid geodetic coordinates"),
             Degrees::new(180.0),
         );
         assert_eq!(state.ground_speed.value(), 0.0);
@@ -384,7 +386,8 @@ mod tests {
     fn barometric_altitude_m_returns_ellipsoidal_height() {
         let h = Meters::new(9_144.0);
         let state = AircraftState::new(
-            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), h),
+            Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), h)
+                .expect("valid geodetic coordinates"),
             Degrees::new(0.0),
         );
         assert!((state.barometric_altitude_m().value() - 9_144.0).abs() < 1e-9);
@@ -397,7 +400,8 @@ mod tests {
 
         // Aircraft at equator, 0° lon, heading due east (90°), 100 m/s GS, FL0.
         let state = AircraftState {
-            position: Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)),
+            position: Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0))
+                .expect("valid geodetic coordinates"),
             ground_speed: MetersPerSecond::new(100.0),
             track_angle: Degrees::new(90.0),
             vertical_rate: MetersPerSecond::new(0.0),
@@ -412,16 +416,16 @@ mod tests {
         // Expected lon increment: 6000 / 6_371_000 * (180/PI) ≈ 0.03386°
         let expected_dlon = 6_000.0 / 6_371_000.0 * (180.0 / core::f64::consts::PI);
         assert!(
-            (s1.position.lon.value() - expected_dlon).abs() < 1e-6,
+            (s1.position.longitude().value() - expected_dlon).abs() < 1e-6,
             "lon = {}",
-            s1.position.lon.value()
+            s1.position.longitude().value()
         );
         assert!(
-            s1.position.lat.value().abs() < 1e-9,
+            s1.position.latitude().value().abs() < 1e-9,
             "lat should not change"
         );
         assert!(
-            s1.position.height.value().abs() < 1e-9,
+            s1.position.ellipsoidal_height().value().abs() < 1e-9,
             "alt should not change"
         );
     }
@@ -437,7 +441,8 @@ mod tests {
                 Degrees::new(0.0),
                 Degrees::new(0.0),
                 Meters::new(1_000.0),
-            ),
+            )
+            .expect("valid geodetic coordinates"),
             ground_speed: MetersPerSecond::new(200.0),
             track_angle: Degrees::new(0.0),
             vertical_rate: MetersPerSecond::new(5.0),
@@ -450,12 +455,12 @@ mod tests {
 
         // 200 * 120 = 24 000 m north; 5 * 120 = 600 m climb.
         let expected_dlat = 24_000.0 / 6_371_000.0 * (180.0 / core::f64::consts::PI);
-        assert!((s1.position.lat.value() - expected_dlat).abs() < 1e-6);
-        assert!(s1.position.lon.value().abs() < 1e-9);
+        assert!((s1.position.latitude().value() - expected_dlat).abs() < 1e-6);
+        assert!(s1.position.longitude().value().abs() < 1e-9);
         assert!(
-            (s1.position.height.value() - 1_600.0).abs() < 0.01,
+            (s1.position.ellipsoidal_height().value() - 1_600.0).abs() < 0.01,
             "height = {}",
-            s1.position.height.value()
+            s1.position.ellipsoidal_height().value()
         );
     }
 }

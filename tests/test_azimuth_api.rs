@@ -25,6 +25,7 @@ use siderust::time::{Interval, ModifiedJulianDate};
 
 fn greenwich() -> Geodetic<ECEF> {
     Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+        .expect("valid geodetic coordinates")
 }
 
 fn one_day() -> Interval<ModifiedJulianDate> {
@@ -277,7 +278,7 @@ fn outside_plus_inside_equals_window_sun() {
         .chain(outside.iter())
         .map(|p| p.length().value())
         .sum();
-    let window_len = (window.end.raw() - window.start.raw()).value();
+    let window_len = (window.end().raw() - window.start().raw()).value();
     assert!(
         (total - window_len).abs() < 1e-5,
         "inside ({total:.6}) + outside must equal window ({window_len:.6})"
@@ -309,7 +310,7 @@ fn outside_plus_inside_equals_window_moon() {
         .chain(outside.iter())
         .map(|p| p.length().value())
         .sum();
-    let window_len = (window.end.raw() - window.start.raw()).value();
+    let window_len = (window.end().raw() - window.start().raw()).value();
     assert!(
         (total - window_len).abs() < 1e-5,
         "Moon: inside + outside must equal window"
@@ -346,7 +347,7 @@ fn wrap_range_complement_covers_window() {
         .chain(outside.iter())
         .map(|p| p.length().value())
         .sum();
-    let window_len = (window.end.raw() - window.start.raw()).value();
+    let window_len = (window.end().raw() - window.start().raw()).value();
     assert!(
         (total - window_len).abs() < 1e-5,
         "wrap-around inside + outside must cover the full window"

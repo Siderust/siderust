@@ -11,10 +11,10 @@ use siderust::qtty::*;
 #[test]
 fn direction_position_scales_with_magnitude() {
     // Direction is now frame-only (no center parameter)
-    let dir = Direction::<EclipticMeanJ2000>::normalize(1.0, 2.0, 2.0);
+    let dir = Direction::<EclipticMeanJ2000>::new(1.0, 2.0, 2.0).unwrap();
     let magnitude = 3.5 * AU;
     // position() now requires explicit center type
-    let pos = dir.position::<Heliocentric, _>(magnitude);
+    let pos = dir.position::<Heliocentric, _>(magnitude).unwrap();
     let expected_x = magnitude.value() / 3.0;
     let expected_y = 2.0 * magnitude.value() / 3.0;
     let expected_z = 2.0 * magnitude.value() / 3.0;
@@ -25,7 +25,7 @@ fn direction_position_scales_with_magnitude() {
 
 #[test]
 fn direction_normalize_returns_unit_vector() {
-    let dir = Direction::<EclipticMeanJ2000>::normalize(3.0, 4.0, 0.0);
+    let dir = Direction::<EclipticMeanJ2000>::new(3.0, 4.0, 0.0).unwrap();
     let norm = (dir.x().powi(2) + dir.y().powi(2) + dir.z().powi(2)).sqrt();
     assert!((norm - 1.0).abs() < 1e-12);
     assert!((dir.x() - 0.6).abs() < 1e-12);
@@ -35,8 +35,8 @@ fn direction_normalize_returns_unit_vector() {
 
 #[test]
 fn direction_display_includes_frame_and_components() {
-    let dir = Direction::<EclipticMeanJ2000>::normalize(1.0, 2.0, 2.0);
-    let formatted = dir.display();
+    let dir = Direction::<EclipticMeanJ2000>::new(1.0, 2.0, 2.0).unwrap();
+    let formatted = dir.to_string();
     // Direction no longer has center, only frame
     // Display uses full f64 precision, e.g. 0.3333333333333333
     assert!(formatted.starts_with("Frame: EclipticMeanJ2000"));

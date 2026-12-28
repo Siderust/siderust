@@ -60,21 +60,21 @@ fn quantity_arithmetic_and_simplify() {
     assert!((time_back.value() - time.value()).abs() < 1e-12);
 
     let unitless_ratio = distance / distance;
-    assert!((unitless_ratio.asin() - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    assert!((unitless_ratio.value().asin() - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
 }
 
 #[test]
 fn unitless_from_same_unit_division_and_display() {
     let a = Meters::new(84.0);
     let b = Meters::new(2.0);
-    let ratio: f64 = a / b;
+    let ratio: f64 = (a / b).value();
     assert!((ratio - 42.0).abs() < 1e-12);
     assert_eq!(ratio, 42.0);
 }
 
 #[test]
-fn erase_unit_raw_and_display() {
+fn quantity_value() {
     let meters = Meters::new(42.0);
-    let raw: f64 = meters.erase_unit_raw();
+    let raw: f64 = meters.value();
     assert_eq!(raw, 42.0);
 }

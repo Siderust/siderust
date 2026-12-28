@@ -504,7 +504,7 @@ fn planetocentric_center_shifts_are_nonzero() {
     macro_rules! test_nonzero {
         ($center:ty) => {{
             let s = center_shift::<$center, Barycentric, EclipticMeanJ2000>(jd, &ctx);
-            let norm = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).scalar_sqrt();
+            let norm = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).value().sqrt();
             assert!(
                 norm > 0.01,
                 "{} center shift should be nonzero, got {}",
@@ -589,7 +589,7 @@ fn selenocentric_geocentric_distance_is_reasonable() {
     let jd = siderust::time::J2000;
 
     let s = center_shift::<Geocentric, Selenocentric, EclipticMeanJ2000>(jd, &ctx);
-    let dist_au = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).scalar_sqrt();
+    let dist_au = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).value().sqrt();
 
     // Moon is ~0.00257 AU from Earth
     assert!(
@@ -605,7 +605,7 @@ fn jupiter_distance_is_reasonable() {
     let jd = siderust::time::J2000;
 
     let s = center_shift::<Heliocentric, Jovicentric, EclipticMeanJ2000>(jd, &ctx);
-    let dist_au = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).scalar_sqrt();
+    let dist_au = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).value().sqrt();
 
     // Jupiter is ~5.2 AU from the Sun
     assert!(
@@ -623,16 +623,16 @@ fn jupiter_distance_is_reasonable() {
 fn can_construct_fk4_direction() {
     // FK4B1950 uses new_raw(polar=dec, azimuth=ra)
     let dir =
-        spherical::direction::FK4B1950::new_unchecked(Degrees::new(45.0), Degrees::new(180.0));
-    assert!((dir.polar.value() - 45.0).abs() < LOOSE_EPS);
-    assert!((dir.azimuth.value() - 180.0).abs() < LOOSE_EPS);
+        spherical::direction::FK4B1950::try_new(Degrees::new(45.0), Degrees::new(180.0)).unwrap();
+    assert!((dir.polar_angle().value() - 45.0).abs() < LOOSE_EPS);
+    assert!((dir.azimuth_angle().value() - 180.0).abs() < LOOSE_EPS);
 }
 
 #[test]
 fn can_construct_teme_direction() {
-    let dir = spherical::direction::TEME::new_unchecked(Degrees::new(-30.0), Degrees::new(90.0));
-    assert!((dir.polar.value() - (-30.0)).abs() < LOOSE_EPS);
-    assert!((dir.azimuth.value() - 90.0).abs() < LOOSE_EPS);
+    let dir = spherical::direction::TEME::try_new(Degrees::new(-30.0), Degrees::new(90.0)).unwrap();
+    assert!((dir.polar_angle().value() - (-30.0)).abs() < LOOSE_EPS);
+    assert!((dir.azimuth_angle().value() - 90.0).abs() < LOOSE_EPS);
 }
 
 #[test]
@@ -641,8 +641,9 @@ fn can_construct_galactic_position() {
         Degrees::new(120.0),
         Degrees::new(30.0),
         10.0,
-    );
-    assert!((pos.distance.value() - 10.0).abs() < LOOSE_EPS);
+    )
+    .unwrap();
+    assert!((pos.radial_distance().value() - 10.0).abs() < LOOSE_EPS);
 }
 
 #[test]

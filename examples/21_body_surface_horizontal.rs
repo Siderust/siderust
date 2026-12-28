@@ -121,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let n = (0.1_f64.powi(2) + 0.7_f64.powi(2) + 0.7_f64.powi(2)).sqrt();
-    let star = Direction::<ICRS>::new_unchecked(0.1 / n, 0.7 / n, 0.7 / n);
+    let star = Direction::<ICRS>::new(0.1 / n, 0.7 / n, 0.7 / n).unwrap();
     let mars_hz = direction_to_horizontal(&star, &mars_site, &jd, &ctx)?;
     let mars_sph = mars_hz.to_spherical();
     println!(
@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let back_m: Direction<ICRS> = horizontal_to_direction(&mars_hz, &mars_site, &jd, &ctx)?;
     println!(
         "  inverse check: angular error = {:.3e} rad\n",
-        star.angle_to(&back_m).value()
+        star.angular_separation(&back_m).value()
     );
 
     // ── 3. Earth: same generic API with WGS84 (coexists with Topocentric) ─

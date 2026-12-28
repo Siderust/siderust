@@ -21,24 +21,24 @@ use affn::{ReferenceCenter, Rotation3};
 use spin::Once;
 
 // IMCCE vsop87.doc, REFERENCE SYSTEM: native VSOP87A/E → FK5 J2000.
-const VSOP_TO_FK5: Rotation3 = Rotation3::from_matrix_unchecked([
+const VSOP_TO_FK5: [[f64; 3]; 3] = [
     [1.0, 0.000_000_440_360, -0.000_000_190_919],
     [-0.000_000_479_966, 0.917_482_137_087, -0.397_776_982_902],
     [0.0, 0.397_776_982_902, 0.917_482_137_087],
-]);
+];
 
 // Chapront-Touzé & Chapront, ELP2000-82B notice, §8 p.12:
 // native (after Laskar) → FK5 J2000. Do not substitute the VSOP matrix.
-const ELP_TO_FK5: Rotation3 = Rotation3::from_matrix_unchecked([
+const ELP_TO_FK5: [[f64; 3]; 3] = [
     [1.0, 0.000_000_437_913, -0.000_000_189_859],
     [-0.000_000_477_299, 0.917_482_137_607, -0.397_776_981_701],
     [0.0, 0.397_776_981_701, 0.917_482_137_607],
-]);
+];
 
 // ERFA 2.0.1 eraFk5hip r5h (J2000 orientation only), from the published
 // Mignard & Froeschlé (2000) orientation (-19.9, -9.1, +22.9) mas.
 // This is the FK5 catalogue-to-Hipparcos/ICRS tie, NOT the IAU 2006 bias.
-const FK5_TO_ICRS: Rotation3 = Rotation3::from_matrix_unchecked([
+const FK5_TO_ICRS: [[f64; 3]; 3] = [
     [
         0.999_999_999_999_992_9,
         1.110_223_350_983_549_5e-7,
@@ -54,16 +54,38 @@ const FK5_TO_ICRS: Rotation3 = Rotation3::from_matrix_unchecked([
         9.647_792_009_628_368e-8,
         0.999_999_999_999_994_3,
     ],
-]);
+];
 
-pub(crate) fn vsop_to_canonical() -> Rotation3 {
-    static ROTATION: Once<Rotation3> = Once::new();
-    *ROTATION.call_once(|| bias::icrs_to_ecliptic_j2000() * FK5_TO_ICRS * VSOP_TO_FK5)
+// The published native ties are rounded linear maps. Rotation3 would
+// orthogonalize their columns and change the reference coefficients.
+#[derive(Clone, Copy)]
+pub(super) struct NativeMap([[f64; 3]; 3]);
+
+impl NativeMap {
+    fn new(tie: [[f64; 3]; 3]) -> Self {
+        let fk5 = bias::icrs_to_ecliptic_j2000()
+            * Rotation3::try_from_matrix(FK5_TO_ICRS).expect("proper FK5 orientation");
+        Self(core::array::from_fn(|i| {
+            core::array::from_fn(|j| {
+                let row = fk5.as_matrix()[i];
+                row[0] * tie[0][j] + row[1] * tie[1][j] + row[2] * tie[2][j]
+            })
+        }))
+    }
+
+    pub(super) fn apply_array(&self, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        self.0.map(|[a, b, c]| a * x + b * y + c * z)
+    }
 }
 
-pub(crate) fn elp_to_canonical() -> Rotation3 {
-    static ROTATION: Once<Rotation3> = Once::new();
-    *ROTATION.call_once(|| bias::icrs_to_ecliptic_j2000() * FK5_TO_ICRS * ELP_TO_FK5)
+fn vsop_to_canonical() -> NativeMap {
+    static MAP: Once<NativeMap> = Once::new();
+    *MAP.call_once(|| NativeMap::new(VSOP_TO_FK5))
+}
+
+pub(super) fn elp_to_canonical() -> NativeMap {
+    static MAP: Once<NativeMap> = Once::new();
+    *MAP.call_once(|| NativeMap::new(ELP_TO_FK5))
 }
 
 #[inline]
@@ -146,12 +168,13 @@ mod tests {
                 }
                 // Published IMCCE matrices have only 12 decimals: their
                 // transpose is an inverse to ~1e-12, not machine epsilon.
-                let back = rotation.inverse().apply_array(out);
+                let transpose = NativeMap(core::array::from_fn(|i| rotation.0.map(|row| row[i])));
+                let back = transpose.apply_array(out);
                 for row in 0..3 {
                     assert!((back[row] - basis[row]).abs() < 2e-12);
                 }
             }
-            let m = rotation.as_matrix();
+            let m = rotation.0;
             let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
                 - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
                 + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);

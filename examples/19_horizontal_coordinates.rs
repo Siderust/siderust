@@ -32,8 +32,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Epoch (TT): {jd:.6}");
 
     // Sample topocentric position: mean-of-date ↔ horizontal, using GMST.
-    let equatorial = spherical::direction::EquatorialMeanOfDate::new(ra, dec)
-        .position_with_params::<Topocentric, Kilometer>(site, 384_400.0 * KM);
+    let equatorial = spherical::direction::EquatorialMeanOfDate::new(ra, dec)?
+        .position_with_params::<Topocentric, Kilometer>(site, 384_400.0 * KM)?;
     let horizontal: spherical::Position<Topocentric, Horizontal, Kilometer> =
         equatorial.transform(jd);
     let back: spherical::Position<Topocentric, EquatorialMeanOfDate, Kilometer> =
@@ -43,10 +43,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Round-trip position error: {}",
         equatorial
             .to_cartesian()
-            .try_distance_to(&back.to_cartesian())?
+            .unwrap()
+            .try_distance_to(&back.to_cartesian().unwrap())?
     );
 
-    let equatorial_cart = equatorial.to_cartesian();
+    let equatorial_cart = equatorial.to_cartesian().unwrap();
     let horizontal_cart: Position<Topocentric, Horizontal, Kilometer> =
         equatorial_cart.transform(jd);
     let back_cart: Position<Topocentric, EquatorialMeanOfDate, Kilometer> =
@@ -58,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // Direction transforms use true-of-date coordinates and GAST.
-    let direction = spherical::direction::EquatorialTrueOfDate::new(ra, dec);
+    let direction = spherical::direction::EquatorialTrueOfDate::new(ra, dec).unwrap();
     let horizontal_direction = direction.to_horizontal(&jd, &site);
     let back_direction = horizontal_direction.to_equatorial(&jd, &site);
     println!("\nSpherical direction (GAST): {horizontal_direction:.4}");
@@ -67,13 +68,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         direction.angular_separation(&back_direction)
     );
 
-    let cart_direction = direction.to_cartesian();
+    let cart_direction = direction.to_cartesian().unwrap();
     let horizontal_cart_direction = cart_direction.to_horizontal(&jd, &site);
     let back_cart_direction = horizontal_cart_direction.to_equatorial(&jd, &site);
     println!("\nCartesian direction (GAST): {horizontal_cart_direction:.4}");
     println!(
         "Round-trip angular error: {}",
-        cart_direction.angle_to(&back_cart_direction)
+        cart_direction.angular_separation(&back_cart_direction)
     );
     Ok(())
 }

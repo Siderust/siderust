@@ -16,7 +16,7 @@ use siderust::qtty::{Degree, Radians, DEG, M};
 use siderust::JulianDate;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
+    let site = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
     let minimum = Radians::from(10.0 * DEG);
     for minutes in [0, 10, 20] {
         let epoch = JulianDate::new(2451545.0 + f64::from(minutes) / 1440.);

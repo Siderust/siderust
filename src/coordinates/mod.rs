@@ -44,7 +44,7 @@
 //! **panic** by default on mismatch in all build profiles. Non-panicking alternatives are
 //! available via `checked_sub()` and `try_distance_to()`.
 //!
-//! Use [`Geodetic::<ECEF>::try_new`](affn::ellipsoidal::Position::try_new)
+//! Use [`Geodetic::<ECEF>::from_canonical`](affn::ellipsoidal::Position::from_canonical)
 //! to validate geographic coordinates before constructing topocentric positions.
 //!
 //! ## Module Organization
@@ -94,10 +94,10 @@
 //! // Create an ecliptic spherical direction (frame-only, no center)
 //! let spherical = spherical::Direction::<EclipticMeanJ2000>::new(
 //!     45.0 * DEG, 7.0 * DEG
-//! );
+//! ).unwrap();
 //!
 //! // Convert to cartesian coordinates
-//! let cartesian: cartesian::Direction<EclipticMeanJ2000> = spherical.to_cartesian();
+//! let cartesian: cartesian::Direction<EclipticMeanJ2000> = spherical.to_cartesian().expect("valid Cartesian projection");
 //!
 //! // Convert back to spherical coordinates
 //! let spherical_converted: spherical::Direction<EclipticMeanJ2000> =

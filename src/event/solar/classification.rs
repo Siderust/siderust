@@ -130,7 +130,7 @@ impl core::fmt::Display for TwilightPhase {
 /// ```
 pub fn twilight_classification<U>(sun_altitude: Quantity<U>) -> TwilightPhase
 where
-    U: Unit<Dim = Angular>,
+    U: Unit<Dim = Angular, Kind = Angular>,
 {
     let alt = sun_altitude.to::<Deg>().value();
     if alt > 0.0 {

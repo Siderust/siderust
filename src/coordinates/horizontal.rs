@@ -274,7 +274,7 @@ pub fn convert_azimuth(
 /// use siderust::coordinates::frames::Horizontal;
 /// use siderust::qtty::*;
 ///
-/// let foreign = Direction::<Horizontal>::new(30.0 * DEG, 45.0 * DEG); // alt=30, az=45
+/// let foreign = Direction::<Horizontal>::new(30.0 * DEG, 45.0 * DEG).unwrap(); // alt=30, az=45
 /// let native = direction_to_native(&foreign, &HorizontalConvention::SOUTH_CLOCKWISE);
 /// assert_eq!(native.alt(), 30.0 * DEG);
 /// assert!((native.az().value() - 225.0).abs() < 1e-10);
@@ -284,7 +284,7 @@ pub fn direction_to_native(
     from: &HorizontalConvention,
 ) -> spherical::Direction<Horizontal> {
     let new_az = convert_azimuth(dir.az(), from, &HorizontalConvention::NORTH_CLOCKWISE);
-    spherical::Direction::<Horizontal>::new(dir.alt(), new_az)
+    spherical::Direction::<Horizontal>::new(dir.alt(), new_az).expect("valid coordinates")
 }
 
 /// Convert a `Direction<Horizontal>` **from** siderust's native
@@ -310,7 +310,7 @@ pub fn direction_to_native(
 /// use siderust::coordinates::frames::Horizontal;
 /// use siderust::qtty::*;
 ///
-/// let native = Direction::<Horizontal>::new(30.0 * DEG, 225.0 * DEG);
+/// let native = Direction::<Horizontal>::new(30.0 * DEG, 225.0 * DEG).unwrap();
 /// let foreign = direction_from_native(&native, &HorizontalConvention::SOUTH_CLOCKWISE);
 /// assert_eq!(foreign.alt(), 30.0 * DEG);
 /// assert!((foreign.az().value() - 45.0).abs() < 1e-10);
@@ -320,7 +320,7 @@ pub fn direction_from_native(
     to: &HorizontalConvention,
 ) -> spherical::Direction<Horizontal> {
     let new_az = convert_azimuth(dir.az(), &HorizontalConvention::NORTH_CLOCKWISE, to);
-    spherical::Direction::<Horizontal>::new(dir.alt(), new_az)
+    spherical::Direction::<Horizontal>::new(dir.alt(), new_az).expect("valid coordinates")
 }
 
 /// Convert a `Direction<Horizontal>` between two arbitrary conventions.
@@ -342,7 +342,7 @@ pub fn convert_direction(
     to: &HorizontalConvention,
 ) -> spherical::Direction<Horizontal> {
     let new_az = convert_azimuth(dir.az(), from, to);
-    spherical::Direction::<Horizontal>::new(dir.alt(), new_az)
+    spherical::Direction::<Horizontal>::new(dir.alt(), new_az).expect("valid coordinates")
 }
 
 // =============================================================================
@@ -369,12 +369,13 @@ pub fn position_to_native<U: LengthUnit>(
     from: &HorizontalConvention,
 ) -> spherical::Position<Topocentric, Horizontal, U> {
     let new_az = convert_azimuth(pos.az(), from, &HorizontalConvention::NORTH_CLOCKWISE);
-    spherical::Position::<Topocentric, Horizontal, U>::new_unchecked_with_params(
+    spherical::Position::<Topocentric, Horizontal, U>::new_with_params(
         *pos.center_params(),
         pos.alt(),
         new_az,
-        pos.distance,
+        pos.radial_distance(),
     )
+    .expect("finite spherical coordinates")
 }
 
 /// Convert a `Position<Topocentric, Horizontal, U>` **from**
@@ -397,12 +398,13 @@ pub fn position_from_native<U: LengthUnit>(
     to: &HorizontalConvention,
 ) -> spherical::Position<Topocentric, Horizontal, U> {
     let new_az = convert_azimuth(pos.az(), &HorizontalConvention::NORTH_CLOCKWISE, to);
-    spherical::Position::<Topocentric, Horizontal, U>::new_unchecked_with_params(
+    spherical::Position::<Topocentric, Horizontal, U>::new_with_params(
         *pos.center_params(),
         pos.alt(),
         new_az,
-        pos.distance,
+        pos.radial_distance(),
     )
+    .expect("finite spherical coordinates")
 }
 
 /// Convert a `Position<Topocentric, Horizontal, U>` between two
@@ -427,12 +429,13 @@ pub fn convert_position<U: LengthUnit>(
     to: &HorizontalConvention,
 ) -> spherical::Position<Topocentric, Horizontal, U> {
     let new_az = convert_azimuth(pos.az(), from, to);
-    spherical::Position::<Topocentric, Horizontal, U>::new_unchecked_with_params(
+    spherical::Position::<Topocentric, Horizontal, U>::new_with_params(
         *pos.center_params(),
         pos.alt(),
         new_az,
-        pos.distance,
+        pos.radial_distance(),
     )
+    .expect("finite spherical coordinates")
 }
 
 // =============================================================================
@@ -722,7 +725,7 @@ mod tests {
     #[test]
     fn direction_to_native_south_cw() {
         // A direction with alt=30°, az=45° in South-CW
-        let foreign = spherical::Direction::<Horizontal>::new(30.0 * DEG, 45.0 * DEG);
+        let foreign = spherical::Direction::<Horizontal>::new(30.0 * DEG, 45.0 * DEG).unwrap();
         let native = direction_to_native(&foreign, &HorizontalConvention::SOUTH_CLOCKWISE);
         assert_eq!(native.alt(), 30.0 * DEG);
         assert_az_eq(native.az(), 225.0);
@@ -730,7 +733,7 @@ mod tests {
 
     #[test]
     fn direction_from_native_south_cw() {
-        let native = spherical::Direction::<Horizontal>::new(30.0 * DEG, 225.0 * DEG);
+        let native = spherical::Direction::<Horizontal>::new(30.0 * DEG, 225.0 * DEG).unwrap();
         let foreign = direction_from_native(&native, &HorizontalConvention::SOUTH_CLOCKWISE);
         assert_eq!(foreign.alt(), 30.0 * DEG);
         assert_az_eq(foreign.az(), 45.0);
@@ -738,7 +741,7 @@ mod tests {
 
     #[test]
     fn direction_roundtrip() {
-        let original = spherical::Direction::<Horizontal>::new(60.0 * DEG, 123.0 * DEG);
+        let original = spherical::Direction::<Horizontal>::new(60.0 * DEG, 123.0 * DEG).unwrap();
         let converted = convert_direction(
             &original,
             &HorizontalConvention::NORTH_CLOCKWISE,
@@ -779,13 +782,13 @@ mod tests {
         use crate::coordinates::frames::ECEF;
         use crate::qtty::{AstronomicalUnit, AU, M};
 
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
         let pos =
             Topocentric::horizontal::<AstronomicalUnit, _>(site, 30.0 * DEG, 45.0 * DEG, 1.0 * AU);
         let native = position_to_native(&pos, &HorizontalConvention::SOUTH_CLOCKWISE);
         assert_eq!(native.alt(), 30.0 * DEG);
         assert_az_eq(native.az(), 225.0);
-        assert!((native.distance - pos.distance).abs() < 1e-15 * AU);
+        assert!((native.radial_distance() - pos.radial_distance()).abs() < 1e-15 * AU);
     }
 
     #[test]
@@ -794,13 +797,13 @@ mod tests {
         use crate::coordinates::frames::ECEF;
         use crate::qtty::{AstronomicalUnit, AU, M};
 
-        let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M);
+        let site = Geodetic::<ECEF>::new(0.0 * DEG, 45.0 * DEG, 0.0 * M).unwrap();
         let pos =
             Topocentric::horizontal::<AstronomicalUnit, _>(site, 30.0 * DEG, 225.0 * DEG, 1.0 * AU);
         let foreign = position_from_native(&pos, &HorizontalConvention::SOUTH_CLOCKWISE);
         assert_eq!(foreign.alt(), 30.0 * DEG);
         assert_az_eq(foreign.az(), 45.0);
-        assert!((foreign.distance - pos.distance).abs() < 1e-15 * AU);
+        assert!((foreign.radial_distance() - pos.radial_distance()).abs() < 1e-15 * AU);
     }
 
     #[test]
@@ -809,7 +812,7 @@ mod tests {
         use crate::coordinates::frames::ECEF;
         use crate::qtty::{AstronomicalUnit, AU, M};
 
-        let site = Geodetic::<ECEF>::new(-17.89 * DEG, 28.75 * DEG, 2396.0 * M);
+        let site = Geodetic::<ECEF>::new(-17.89 * DEG, 28.75 * DEG, 2396.0 * M).unwrap();
         let pos =
             Topocentric::horizontal::<AstronomicalUnit, _>(site, 60.0 * DEG, 123.0 * DEG, 2.5 * AU);
 
@@ -826,7 +829,7 @@ mod tests {
 
         assert_eq!(back.alt(), pos.alt());
         assert_az_eq(back.az(), pos.az().value());
-        assert!((back.distance - pos.distance).abs() < 1e-15 * AU);
+        assert!((back.radial_distance() - pos.radial_distance()).abs() < 1e-15 * AU);
     }
 
     #[test]
@@ -835,12 +838,12 @@ mod tests {
         use crate::coordinates::frames::ECEF;
         use crate::qtty::{AstronomicalUnit, AU, M};
 
-        let site = Geodetic::<ECEF>::new(-17.89 * DEG, 28.75 * DEG, 2396.0 * M);
+        let site = Geodetic::<ECEF>::new(-17.89 * DEG, 28.75 * DEG, 2396.0 * M).unwrap();
         let pos =
             Topocentric::horizontal::<AstronomicalUnit, _>(site, 45.0 * DEG, 90.0 * DEG, 1.0 * AU);
 
         let converted = position_to_native(&pos, &HorizontalConvention::SOUTH_CLOCKWISE);
-        assert_eq!(converted.center_params().lat, site.lat);
-        assert_eq!(converted.center_params().lon, site.lon);
+        assert_eq!(converted.center_params().latitude(), site.latitude());
+        assert_eq!(converted.center_params().longitude(), site.longitude());
     }
 }

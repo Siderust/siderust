@@ -73,7 +73,8 @@ mod tests {
             centers::Barycentric,
             frames::EclipticMeanJ2000,
             AstronomicalUnit,
-        >::new(Degrees::new(123.4), Degrees::new(-21.0), 2.7);
+        >::new(Degrees::new(123.4), Degrees::new(-21.0), 2.7)
+        .unwrap();
         let equatorial: Position<
             centers::Barycentric,
             frames::EquatorialMeanJ2000,

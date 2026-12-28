@@ -134,9 +134,9 @@ pub fn gcrs_to_cirs_matrix(x: CipCoordinates, y: CipCoordinates, s: Radians) -> 
     let d = r2.sqrt().atan2((1.0 - r2).max(0.0).sqrt());
 
     // Expand the SOFA rotations using the active Rotation3 convention.
-    Rotation3::rz(s + Radians::new(e))
-        * Rotation3::ry(Radians::new(-d))
-        * Rotation3::rz(Radians::new(-e))
+    Rotation3::rz(s + Radians::new(e)).expect("finite rotation angles")
+        * Rotation3::ry(Radians::new(-d)).expect("finite rotation angles")
+        * Rotation3::rz(Radians::new(-e)).expect("finite rotation angles")
 }
 
 #[cfg(test)]

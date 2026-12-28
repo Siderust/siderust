@@ -44,7 +44,7 @@ fn check_ecef(
     expected_z: f64,
     label: &str,
 ) {
-    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian();
+    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian().expect("valid coordinates");
     let (x, y, z) = (pos.x().value(), pos.y().value(), pos.z().value());
     assert!(
         (x - expected_x).abs() < TOL_M,
@@ -71,7 +71,7 @@ fn check_ecef(
 ///   Z =  4 966 813.011 m
 #[test]
 fn greenwich_ecef() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M);
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 51.4769 * DEG, 65.0 * M).unwrap();
     check_ecef(coord, 3_980_700.035, 0.0, 4_966_813.011, "Greenwich");
 }
 
@@ -83,7 +83,7 @@ fn greenwich_ecef() {
 ///   Z =  3 051 208.060 m
 #[test]
 fn roque_de_los_muchachos_ecef() {
-    let coord = Geodetic::<ECEF>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M);
+    let coord = Geodetic::<ECEF>::new(-17.8925 * DEG, 28.7543 * DEG, 2396.0 * M).unwrap();
     check_ecef(coord, 5_327_336.209, -1_719_912.648, 3_051_208.060, "Roque");
 }
 
@@ -95,7 +95,7 @@ fn roque_de_los_muchachos_ecef() {
 ///   Z =  2 150 459.985 m
 #[test]
 fn mauna_kea_ecef() {
-    let coord = Geodetic::<ECEF>::new(-155.4681 * DEG, 19.8207 * DEG, 4205.0 * M);
+    let coord = Geodetic::<ECEF>::new(-155.4681 * DEG, 19.8207 * DEG, 4205.0 * M).unwrap();
     check_ecef(
         coord,
         -5_464_341.898,
@@ -109,8 +109,8 @@ fn mauna_kea_ecef() {
 /// should have X = a (semi-major axis), Y = 0, Z = 0.
 #[test]
 fn equator_prime_meridian_ecef() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M);
-    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian();
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 0.0 * DEG, 0.0 * M).unwrap();
+    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian().expect("valid coordinates");
     let a = 6_378_137.0_f64; // WGS84 semi-major axis
     assert!(
         (pos.x().value() - a).abs() < TOL_M,
@@ -132,8 +132,8 @@ fn equator_prime_meridian_ecef() {
 /// Sanity check: north pole (lat=90°, h=0) should have X=Y=0, Z≈b (semi-minor axis).
 #[test]
 fn north_pole_ecef() {
-    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M);
-    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian();
+    let coord = Geodetic::<ECEF>::new(0.0 * DEG, 90.0 * DEG, 0.0 * M).unwrap();
+    let pos: Position<Geocentric, ECEF, Meter> = coord.to_cartesian().expect("valid coordinates");
     // b = a*(1-f) = 6 356 752.314 m
     let b = 6_356_752.314_f64;
     assert!(

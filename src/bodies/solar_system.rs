@@ -233,11 +233,14 @@ pub const SUN: super::Star<'static> = super::Star::new_const(
     RSUN,
     L_SUN,
     CoordinateWithPM::<EquatorialMeanJ2000<LightYear>>::new_static(
-        EquatorialMeanJ2000::<LightYear>::new_unchecked(
-            HourAngles::from_hms(-23, 0, 0.0).to_const::<Degree>(), // Dec (polar) Approx at J2000
+        match EquatorialMeanJ2000::<LightYear>::from_canonical(
+            Degrees::new(-23.0), // Dec (polar) Approx at J2000
             HourAngles::from_hms(18, 44, 48.0).to_const::<Degree>(), // RA (azimuth) Approx at J2000
             LightYears::new(1.58125e-5), // 1 AstronomicalUnits in LightYears
-        ),
+        ) {
+            Ok(v) => v,
+            Err(_) => panic!("invalid catalog coordinates"),
+        },
         crate::J2000,
     ),
 );
@@ -315,7 +318,7 @@ pub const EARTH: super::Planet = super::Planet {
         AstronomicalUnits::new(1.00000011),
         0.01671022,
         Degrees::new(0.00005),
-        Degrees::new(-11.26064),
+        Degrees::new(348.73936),
         Degrees::new(114.20783),
         Degrees::new(357.51716),
         crate::J2000,
@@ -721,20 +724,26 @@ pub struct LagrangePoint {
 const SUN_EARTH_L1: LagrangePoint = LagrangePoint {
     name: "Sun–Earth L1",
     parent_system: "Sun–Earth",
-    position: EclipticMeanJ2000::<AstronomicalUnit>::new_unchecked(
+    position: match EclipticMeanJ2000::<AstronomicalUnit>::from_canonical(
         Degrees::new(0.0), // lat (polar)
         Degrees::new(0.0), // lon (azimuth)
         AstronomicalUnits::new(0.99),
-    ),
+    ) {
+        Ok(v) => v,
+        Err(_) => panic!("invalid catalog coordinates"),
+    },
 };
 const SUN_EARTH_L2: LagrangePoint = LagrangePoint {
     name: "Sun–Earth L2",
     parent_system: "Sun–Earth",
-    position: EclipticMeanJ2000::<AstronomicalUnit>::new_unchecked(
+    position: match EclipticMeanJ2000::<AstronomicalUnit>::from_canonical(
         Degrees::new(0.0),   // lat (polar)
         Degrees::new(180.0), // lon (azimuth)
         AstronomicalUnits::new(1.01),
-    ),
+    ) {
+        Ok(v) => v,
+        Err(_) => panic!("invalid catalog coordinates"),
+    },
 };
 
 /// Sun–Earth L1 and L2 restricted-three-body Lagrange points.
@@ -928,6 +937,11 @@ mod trackable_tests {
     }
 
     #[test]
+    fn solar_catalog_declination_is_in_degrees() {
+        assert_eq!(super::SUN.coordinate.position.polar_angle().value(), -23.0);
+    }
+
+    #[test]
     fn sun_produces_barycentric_position() {
         let pos = Sun.track(crate::J2000);
         let dist = pos.position.distance();
@@ -943,7 +957,7 @@ mod trackable_tests {
         let p2 = Earth.track(crate::time::JulianDate::new(
             (crate::J2000.raw() + Days::new(182.625)).value(),
         ));
-        let sep = p1.position.distance_to(&p2.position);
+        let sep = p1.position.try_distance_to(&p2.position).unwrap();
         assert!(
             sep > AstronomicalUnits::new(1.0),
             "Half-year separation should be > 1 AU, got {sep}"

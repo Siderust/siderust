@@ -112,7 +112,8 @@ mod tests {
         let dir = direction::ICRS::new(
             crate::qtty::Degrees::new(101.287),
             crate::qtty::Degrees::new(-16.716),
-        );
+        )
+        .unwrap();
         let at_j2000 = dir.track(crate::J2000);
         let at_j2050 = dir.track(crate::time::JulianDate::new(
             (crate::J2000.raw() + crate::qtty::Days::new(365.25 * 50.0)).value(),
@@ -128,7 +129,8 @@ mod tests {
             crate::qtty::Degrees::new(88.0),
             crate::qtty::Degrees::new(7.0),
             crate::qtty::LightYears::new(548.0),
-        );
+        )
+        .unwrap();
         let sample = CoordinateWithPM::new_static(pos, crate::J2000);
         let result = sample.track(crate::time::JulianDate::new(
             (crate::J2000.raw() + crate::qtty::Days::new(365.25)).value(),
@@ -146,7 +148,8 @@ mod tests {
         let dir = direction::ICRS::new(
             crate::qtty::Degrees::new(45.0),
             crate::qtty::Degrees::new(30.0),
-        );
+        )
+        .unwrap();
         let result = track_anything(&dir, crate::J2000);
         assert_eq!(result.ra(), crate::qtty::Degrees::new(45.0));
         assert_eq!(result.dec(), crate::qtty::Degrees::new(30.0));

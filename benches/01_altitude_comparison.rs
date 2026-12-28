@@ -43,7 +43,7 @@ fn build_period(days: u32) -> Interval<ModifiedJulianDate> {
 }
 
 fn sirius_icrs() -> direction::ICRS {
-    direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716))
+    direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716)).expect("valid coordinates")
 }
 
 // ---------------------------------------------------------------------------

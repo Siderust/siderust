@@ -212,7 +212,7 @@ pub trait AzimuthProvider {
 /// use siderust::time::{ModifiedJulianDate, MJD, Interval};
 /// use siderust::qtty::*;
 ///
-/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+/// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
 /// let window = Interval::new(
 ///     siderust::ModifiedJulianDate::new(60000.0),
 ///     siderust::ModifiedJulianDate::new(60001.0),
@@ -256,7 +256,7 @@ impl AzimuthProvider for solar_system::Sun {
     }
 
     fn azimuth_periods(&self, query: &AzimuthQuery) -> Vec<Interval<ModifiedJulianDate>> {
-        if (query.window.end.raw() - query.window.start.raw()) <= Days::zero() {
+        if (query.window.end().raw() - query.window.start().raw()) <= Days::zero() {
             return Vec::new();
         }
         events::azimuth_range_periods(self, query)
@@ -274,7 +274,7 @@ impl AzimuthProvider for solar_system::Moon {
     }
 
     fn azimuth_periods(&self, query: &AzimuthQuery) -> Vec<Interval<ModifiedJulianDate>> {
-        if (query.window.end.raw() - query.window.start.raw()) <= Days::zero() {
+        if (query.window.end().raw() - query.window.start().raw()) <= Days::zero() {
             return Vec::new();
         }
         events::azimuth_range_periods(self, query)
@@ -321,7 +321,7 @@ impl AzimuthProvider for direction::ICRS {
     }
 
     fn azimuth_periods(&self, query: &AzimuthQuery) -> Vec<Interval<ModifiedJulianDate>> {
-        if (query.window.end.raw() - query.window.start.raw()) <= Days::zero() {
+        if (query.window.end().raw() - query.window.start().raw()) <= Days::zero() {
             return Vec::new();
         }
         events::azimuth_range_periods(self, query)
@@ -355,7 +355,7 @@ where
     let ctx: AstroContext = AstroContext::default();
     let relative: cartesian::Position<Topocentric, _, _> = geo_equ.to_center_with(*site, jd, &ctx);
     let topo = relative.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
-    let horiz = project_position_with(&topo.to_spherical(), jd, &ctx);
+    let horiz = project_position_with(&topo.to_spherical().expect("valid coordinates"), jd, &ctx);
     horiz.az().to::<Radian>()
 }
 
@@ -375,7 +375,7 @@ macro_rules! impl_azimuth_provider_vsop87 {
                 }
 
                 fn azimuth_periods(&self, query: &AzimuthQuery) -> Vec<Interval<ModifiedJulianDate>> {
-                    if (query.window.end.raw() - query.window.start.raw()) <= Days::zero() {
+                    if (query.window.end().raw() - query.window.start().raw()) <= Days::zero() {
                         return Vec::new();
                     }
                     events::azimuth_range_periods(self, query)
@@ -403,6 +403,7 @@ mod tests {
 
     fn greenwich() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     fn one_day_window() -> Interval<ModifiedJulianDate> {
@@ -490,7 +491,7 @@ mod tests {
         // Total covered should be the full window
         let total_inside: f64 = inside.iter().map(|p| p.length().value()).sum();
         let total_outside: f64 = outside.iter().map(|p| p.length().value()).sum();
-        let window_len = (window.end.raw() - window.start.raw()).value();
+        let window_len = (window.end().raw() - window.start().raw()).value();
         assert!(
             (total_inside + total_outside - window_len).abs() < 1e-6,
             "inside + outside should equal the full window"

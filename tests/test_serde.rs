@@ -17,7 +17,7 @@ use siderust::qtty::{self, *};
 
 #[test]
 fn test_cartesian_direction_roundtrip() {
-    let dir = cartesian::Direction::<frames::ICRS>::new(1.0, 2.0, 2.0);
+    let dir = cartesian::Direction::<frames::ICRS>::new(1.0, 2.0, 2.0).unwrap();
 
     let json = serde_json::to_string(&dir).expect("serialize direction");
     let recovered: cartesian::Direction<frames::ICRS> =
@@ -101,7 +101,7 @@ fn test_cartesian_velocity_roundtrip() {
 
 #[test]
 fn test_spherical_direction_icrs_roundtrip() {
-    let dir = spherical::Direction::<frames::ICRS>::new(120.0 * DEG, 45.0 * DEG);
+    let dir = spherical::Direction::<frames::ICRS>::new(120.0 * DEG, 45.0 * DEG).unwrap();
 
     let json = serde_json::to_string(&dir).expect("serialize spherical direction");
     let recovered: spherical::Direction<frames::ICRS> =
@@ -113,14 +113,15 @@ fn test_spherical_direction_icrs_roundtrip() {
 
 #[test]
 fn test_spherical_direction_ecliptic_roundtrip() {
-    let dir = spherical::Direction::<frames::EclipticMeanJ2000>::new(45.0 * DEG, 7.0 * DEG);
+    let dir =
+        spherical::Direction::<frames::EclipticMeanJ2000>::new(45.0 * DEG, 7.0 * DEG).unwrap();
 
     let json = serde_json::to_string(&dir).expect("serialize spherical direction");
     let recovered: spherical::Direction<frames::EclipticMeanJ2000> =
         serde_json::from_str(&json).expect("deserialize spherical direction");
 
-    assert!((dir.polar.value() - recovered.polar.value()).abs() < 1e-12);
-    assert!((dir.azimuth.value() - recovered.azimuth.value()).abs() < 1e-12);
+    assert!((dir.polar_angle().value() - recovered.polar_angle().value()).abs() < 1e-12);
+    assert!((dir.azimuth_angle().value() - recovered.azimuth_angle().value()).abs() < 1e-12);
 }
 
 // =============================================================================
@@ -133,11 +134,12 @@ fn test_spherical_position_heliocentric_roundtrip() {
         centers::Heliocentric,
         frames::EclipticMeanJ2000,
         AstronomicalUnit,
-    >::new_unchecked(
+    >::from_canonical(
         7.0 * DEG,   // latitude
         120.0 * DEG, // longitude
         1.5 * AU,    // distance
-    );
+    )
+    .unwrap();
 
     let json = serde_json::to_string(&pos).expect("serialize spherical position");
     let recovered: spherical::Position<
@@ -146,9 +148,9 @@ fn test_spherical_position_heliocentric_roundtrip() {
         AstronomicalUnit,
     > = serde_json::from_str(&json).expect("deserialize spherical position");
 
-    assert!((pos.polar.value() - recovered.polar.value()).abs() < 1e-12);
-    assert!((pos.azimuth.value() - recovered.azimuth.value()).abs() < 1e-12);
-    assert!((pos.distance.value() - recovered.distance.value()).abs() < 1e-12);
+    assert!((pos.polar_angle().value() - recovered.polar_angle().value()).abs() < 1e-12);
+    assert!((pos.azimuth_angle().value() - recovered.azimuth_angle().value()).abs() < 1e-12);
+    assert!((pos.radial_distance().value() - recovered.radial_distance().value()).abs() < 1e-12);
 }
 
 // =============================================================================
@@ -161,15 +163,18 @@ fn test_observer_site_roundtrip() {
         -17.8947 * DEG, // longitude (La Palma)
         28.7636 * DEG,  // latitude
         2396.0 * M,     // height
-    );
+    )
+    .unwrap();
 
     let json = serde_json::to_string(&site).expect("serialize observer site");
     let recovered: centers::Geodetic<ECEF> =
         serde_json::from_str(&json).expect("deserialize observer site");
 
-    assert!((site.lon.value() - recovered.lon.value()).abs() < 1e-12);
-    assert!((site.lat.value() - recovered.lat.value()).abs() < 1e-12);
-    assert!((site.height.value() - recovered.height.value()).abs() < 1e-12);
+    assert!((site.longitude().value() - recovered.longitude().value()).abs() < 1e-12);
+    assert!((site.latitude().value() - recovered.latitude().value()).abs() < 1e-12);
+    assert!(
+        (site.ellipsoidal_height().value() - recovered.ellipsoidal_height().value()).abs() < 1e-12
+    );
 }
 
 #[test]

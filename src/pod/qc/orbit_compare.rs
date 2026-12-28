@@ -33,6 +33,7 @@ use crate::qtty::{Real, Scalar};
 use affn::cartesian::Displacement;
 use affn::frames::GCRS;
 use alloc::vec::Vec;
+use principia::PrincipiaError;
 use qtty::unit::Kilometer;
 
 /// Per-epoch RTN difference between an estimated and reference state.
@@ -72,7 +73,14 @@ pub struct RtnSummary {
 
 /// Pairwise RTN difference between estimated and reference states; epochs are
 /// matched by index (caller is responsible for alignment and time-tag check).
-pub fn rtn_diff(estimated: &[OrbitState], reference: &[OrbitState]) -> Vec<RtnDiff> {
+///
+/// # Errors
+/// Returns an error if the reference state does not define an RTN frame
+/// or the displacement cannot be projected into that frame.
+pub fn rtn_diff(
+    estimated: &[OrbitState],
+    reference: &[OrbitState],
+) -> Result<Vec<RtnDiff>, PrincipiaError> {
     let n = estimated.len().min(reference.len());
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -80,9 +88,12 @@ pub fn rtn_diff(estimated: &[OrbitState], reference: &[OrbitState]) -> Vec<RtnDi
         let r = reference[i];
         // Position difference in GCRS (typed Displacement<GCRS, Km>).
         let d_gcrs: Displacement<GCRS, Kilometer> = e.position - r.position;
-        let frame = crate::astro::dynamics::frames::LocalOrbitalFrame::<RTN>::try_from_state(&r)
-            .expect("RTN frame from reference state");
-        let d_rtn = frame.to_local(d_gcrs);
+        let frame = crate::astro::dynamics::frames::LocalOrbitalFrame::<RTN>::try_from_state(&r)?;
+        let d_rtn = frame
+            .to_local(d_gcrs)
+            .map_err(|_| PrincipiaError::NonFiniteValue {
+                context: "RTN displacement",
+            })?;
         out.push(RtnDiff {
             jd_tt: e.epoch.to::<tempoch::JD>().value(),
             r_m: d_rtn.x().value() * 1000.0,
@@ -90,7 +101,7 @@ pub fn rtn_diff(estimated: &[OrbitState], reference: &[OrbitState]) -> Vec<RtnDi
             n_m: d_rtn.z().value() * 1000.0,
         });
     }
-    out
+    Ok(out)
 }
 
 /// Aggregate RMS statistics over a list of RTN differences.
@@ -133,13 +144,23 @@ mod tests {
     use crate::time::JulianDate;
 
     #[test]
+    fn radial_motion_has_no_rtn_frame() {
+        let s = OrbitState::new(
+            JulianDate::new(2_451_545.0).to_j2000s(),
+            Position::new(7000.0, 0.0, 0.0),
+            Velocity::new(7.5, 0.0, 0.0),
+        );
+        assert!(rtn_diff(&[s], &[s]).is_err());
+    }
+
+    #[test]
     fn rtn_zero_for_identical_orbits() {
         let s = OrbitState::new(
             JulianDate::new(2_451_545.0).to_j2000s(),
             Position::new(7000.0, 0.0, 0.0),
             Velocity::new(0.0, 7.5, 0.0),
         );
-        let d = rtn_diff(&[s], &[s]);
+        let d = rtn_diff(&[s], &[s]).unwrap();
         assert_eq!(d.len(), 1);
         assert!(d[0].r_m.abs() < 1e-9);
         let summary = rtn_summary(&d);
@@ -159,7 +180,7 @@ mod tests {
             Position::new(7000.001, 0.0, 0.0),
             Velocity::new(0.0, 7.5, 0.0),
         );
-        let d = rtn_diff(&[e], &[r]);
+        let d = rtn_diff(&[e], &[r]).unwrap();
         assert!((d[0].r_m - 1.0).abs() < 1e-9);
         assert!(d[0].t_m.abs() < 1e-9);
         assert!(d[0].n_m.abs() < 1e-9);

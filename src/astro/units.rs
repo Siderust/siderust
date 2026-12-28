@@ -23,7 +23,7 @@
 //! ## Technical scope
 //!
 //! The unit is implemented as a zero-sized `GaussianYear` type implementing
-//! the [`Unit`] trait of [`qtty`], with `RATIO = 365.256 898 326 × 86 400`
+//! the [`Unit`] trait of [`qtty`], with `FACTOR = 365.256 898 326 × 86 400`
 //! seconds and dimension [`Time`]. The corresponding quantity alias
 //! [`GaussianYears`] supports the standard `qtty` conversion machinery
 //! (`.to::<Day>()`, `.to::<Second>()`, …) and is interoperable with every
@@ -67,7 +67,9 @@ pub(crate) const GAUSSIAN_YEAR_SECONDS: f64 = 365.256_898_326 * 86_400.0;
 
 impl Unit for GaussianYear {
     /// Conversion factor to the canonical time unit (seconds).
-    const RATIO: f64 = GAUSSIAN_YEAR_SECONDS;
+    const FACTOR: crate::ext_qtty::ConversionFactor =
+        crate::ext_qtty::ConversionFactor::approximate(GAUSSIAN_YEAR_SECONDS);
+    type Kind = Time;
     type Dim = Time;
     const SYMBOL: &'static str = "gyr";
 }

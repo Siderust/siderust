@@ -135,13 +135,13 @@ pub fn horizontal(
     {
         return Err(Error::InvalidGeometry);
     }
-    let (east, north, up) = frame.basis::<ECEF>();
+    let [east, north, up] = frame.basis::<ECEF>().map_err(|_| Error::InvalidGeometry)?;
     let axes = [north, east, up].map(|d| [d.x(), d.y(), d.z()]);
     let (_, matrix) = project(observer, target, covariance, axes)?;
     let op = observer.position.to_unit();
     let tp = target.position.to_unit();
     // Check the metre representation used by the deterministic solver too.
-    if (tp - op).normalize().is_none() {
+    if (tp - op).normalize().is_err() {
         return Err(Error::Singular);
     }
     let nominal = azimuth_elevation_range(
@@ -150,11 +150,12 @@ pub fn horizontal(
         &tp,
         &target.velocity.to_unit(),
         frame,
-    );
+    )
+    .map_err(|_| Error::InvalidGeometry)?;
     if !nominal.range.value().is_finite()
         || !nominal.range_rate.value().is_finite()
-        || !nominal.pointing.polar.value().is_finite()
-        || !nominal.pointing.azimuth.value().is_finite()
+        || !nominal.pointing.polar_angle().value().is_finite()
+        || !nominal.pointing.azimuth_angle().value().is_finite()
     {
         return Err(Error::InvalidGeometry);
     }
@@ -182,7 +183,7 @@ fn project<F: ReferenceFrame, O: ReferenceFrame>(
     if !range.is_finite() || !velocity.iter().all(|x| x.is_finite()) {
         return Err(Error::InvalidGeometry);
     }
-    let dir = r.normalize().ok_or(Error::Singular)?;
+    let dir = r.normalize().map_err(|_| Error::Singular)?;
     let u = [dir.x(), dir.y(), dir.z()];
     let dot = |a: [f64; 3]| a[0] * u[0] + a[1] * u[1] + a[2] * u[2];
     let [x, y, z] = axes.map(dot);

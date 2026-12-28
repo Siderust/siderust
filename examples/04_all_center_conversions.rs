@@ -186,7 +186,7 @@ fn main() {
     println!("\n── Topocentric – Barcelona (lon=2.17°, lat=41.39°, h=12 m) ───────────");
     // Topocentric is geocentric-relative: shift Bary/Helio to Geocentric first,
     // then apply the parallax correction.
-    let site = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), 12.0 * M);
+    let site = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), 12.0 * M).unwrap();
 
     let p_geo_from_bary: Position<Geocentric, F, U> = p_bary.to_center(jd);
     let p_geo_from_helio: Position<Geocentric, F, U> = p_helio.to_center(jd);

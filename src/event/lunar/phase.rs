@@ -353,11 +353,11 @@ impl MoonPhaseGeometry {
 fn moon_ecliptic_geocentric<E: Ephemeris>(jd: JulianDate) -> (Radians, Radians, f64) {
     let moon: cartesian::Position<Geocentric, frames::EclipticMeanJ2000, Kilometer> =
         E::moon_geocentric(jd);
-    let sph = moon.to_spherical();
+    let sph = moon.to_spherical().expect("finite ephemeris position");
     (
-        sph.azimuth.to::<Radian>(), // lon
-        sph.polar.to::<Radian>(),   // lat
-        sph.distance.value(),       // km (no Kilometer ÷ Kilometer = f64 path needed)
+        sph.azimuth_angle().to::<Radian>(), // lon
+        sph.polar_angle().to::<Radian>(),   // lat
+        sph.radial_distance().value(),      // km (no Kilometer ÷ Kilometer = f64 path needed)
     )
 }
 
@@ -367,9 +367,10 @@ fn moon_ecliptic_geocentric<E: Ephemeris>(jd: JulianDate) -> (Radians, Radians, 
 /// Returns `(lon, dist_au)`.
 fn sun_ecliptic_geocentric<E: Ephemeris>(jd: JulianDate) -> (Radians, f64) {
     let earth = E::earth_heliocentric(jd);
-    let sph = earth.to_spherical();
-    let sun_lon = Radians::new((sph.azimuth.to::<Radian>().value() + PI).rem_euclid(TWO_PI));
-    let sun_dist = sph.distance.value(); // AU
+    let sph = earth.to_spherical().expect("finite ephemeris position");
+    let sun_lon =
+        Radians::new((sph.azimuth_angle().to::<Radian>().value() + PI).rem_euclid(TWO_PI));
+    let sun_dist = sph.radial_distance().value(); // AU
     (sun_lon, sun_dist)
 }
 
@@ -505,7 +506,7 @@ fn great_circle_elongation(lon1: Radians, lat1: Radians, lon2: Radians, lat2: Ra
 /// use siderust::time::JulianDate;
 /// use siderust::qtty::*;
 ///
-/// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.48 * DEG, 0.0 * M);
+/// let site = Geodetic::<ECEF>::new(0.0 * DEG, 51.48 * DEG, 0.0 * M).unwrap();
 /// let geom = moon_phase_topocentric::<Vsop87Ephemeris>(siderust::J2000, site);
 /// assert!(geom.illuminated_fraction.value() >= 0.0 && geom.illuminated_fraction.value() <= 1.0);
 /// ```
@@ -530,10 +531,16 @@ pub fn moon_phase_topocentric<E: Ephemeris>(
     let moon_topo = moon_topo.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
     let sun_topo = sun_topo.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
     phase_from_directions(
-        &moon_topo.to_spherical(),
-        &sun_topo.to_spherical(),
-        moon.to_spherical().distance.value(),
-        sun.to_spherical().distance.value(),
+        &moon_topo.to_spherical().expect("finite ephemeris position"),
+        &sun_topo.to_spherical().expect("finite ephemeris position"),
+        moon.to_spherical()
+            .expect("finite ephemeris position")
+            .radial_distance()
+            .value(),
+        sun.to_spherical()
+            .expect("finite ephemeris position")
+            .radial_distance()
+            .value(),
     )
 }
 
@@ -545,7 +552,12 @@ pub fn moon_phase_from_topocentric(
     moon: &affn::spherical::Position<Topocentric, frames::EquatorialTrueOfDate, Kilometer>,
     sun: &affn::spherical::Position<Topocentric, frames::EquatorialTrueOfDate, AstronomicalUnit>,
 ) -> MoonPhaseGeometry {
-    phase_from_directions(moon, sun, moon.distance.value(), sun.distance.value())
+    phase_from_directions(
+        moon,
+        sun,
+        moon.radial_distance().value(),
+        sun.radial_distance().value(),
+    )
 }
 
 fn phase_from_directions(
@@ -1050,7 +1062,8 @@ mod tests {
         use crate::coordinates::centers::Geodetic;
         use crate::coordinates::frames::ECEF;
 
-        let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+        let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0))
+            .unwrap();
         let jd = crate::J2000;
 
         let geo = moon_phase_geocentric::<Vsop87Ephemeris>(jd);

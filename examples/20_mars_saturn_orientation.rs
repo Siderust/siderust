@@ -36,7 +36,8 @@ fn main() {
         println!("  bright limb PA: {:.2}", b.to::<Degree>());
     }
 
-    let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0));
+    let site =
+        Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.48), Meters::new(0.0)).unwrap();
     let mars_topo = Mars::orientation_at::<Topocentric, EquatorialTrueOfDate>((mars_jd, site));
     if let (Some(g), Some(t)) = (
         mars.north_pole_position_angle,

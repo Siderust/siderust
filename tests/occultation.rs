@@ -130,7 +130,10 @@ fn point_source_and_background_order() {
 #[test]
 fn geodetic_observer_parallax_changes_alignment() {
     type P = Position<Geocentric, ECEF, Meter>;
-    let site: P = Geodetic::<ECEF>::new(90. * DEG, 0. * DEG, 0. * M).to_cartesian();
+    let site: P = Geodetic::<ECEF>::new(90. * DEG, 0. * DEG, 0. * M)
+        .unwrap()
+        .to_cartesian()
+        .expect("valid geodetic coordinates");
     let run = |observer: P| {
         search(time(0.), time(20.), options(), |t| {
             Geometry::from_positions(

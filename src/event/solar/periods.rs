@@ -44,7 +44,7 @@ pub(crate) fn solar_altitude_ranges_impl(
     range: (Degrees, Degrees),
     opts: InternalSearchConfig,
 ) -> Vec<Interval<ModifiedJulianDate>> {
-    if period.end <= period.start {
+    if period.end() <= period.start() {
         return Vec::new();
     }
 
@@ -56,7 +56,7 @@ pub(crate) fn solar_altitude_ranges_impl(
     let min_sin = range.0.to::<Radian>().sin();
     let max_sin = range.1.to::<Radian>().sin();
 
-    let start_sin_altitude = sun_altitude_rad(period.start, &site).sin();
+    let start_sin_altitude = sun_altitude_rad(period.start(), &site).sin();
     threshold_periods::assemble_in_range_periods(
         min_crossings,
         start_sin_altitude > min_sin,
@@ -82,7 +82,7 @@ fn solar_labelled_crossings(
     opts: InternalSearchConfig,
 ) -> (Vec<crate::event::search::intervals::LabeledCrossing>, bool) {
     let thr_sin = threshold.to::<Radian>().sin();
-    let start_above = sun_altitude_rad(period.start, &site).sin() > thr_sin;
+    let start_above = sun_altitude_rad(period.start(), &site).sin() > thr_sin;
     let (labelled, _) = solar_daily_crossings_impl(site, period, threshold, opts);
     (labelled, start_above)
 }
@@ -101,6 +101,7 @@ mod tests {
             Degrees::new(51.4769),
             Quantity::<Meter>::new(0.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn cta_s_site() -> Geodetic<ECEF> {
@@ -109,6 +110,7 @@ mod tests {
             Degrees::new(-24.627222),
             Meters::new(2100.0),
         )
+        .expect("valid geodetic coordinates")
     }
 
     fn utc_midnight_as_tt_mjd(year: i32, month: u32, day: u32) -> ModifiedJulianDate {
@@ -145,11 +147,11 @@ mod tests {
         );
         for (a, e) in actual.iter().zip(expected.iter()) {
             assert!(
-                (a.start.raw() - e.start.raw()).abs() < Days::new(1e-6),
+                (a.start().raw() - e.start().raw()).abs() < Days::new(1e-6),
                 "start mismatch: actual={a:?} expected={e:?}"
             );
             assert!(
-                (a.end.raw() - e.end.raw()).abs() < Days::new(1e-6),
+                (a.end().raw() - e.end().raw()).abs() < Days::new(1e-6),
                 "end mismatch: actual={a:?} expected={e:?}"
             );
         }
@@ -283,19 +285,19 @@ mod tests {
 
         for night in &daily_nights {
             assert!(
-                night.end > night.start,
+                night.end() > night.start(),
                 "night interval must have positive duration: {night:?}"
             );
             assert!(
-                night.start >= window.start,
+                night.start() >= window.start(),
                 "night starts before query window: {night:?}"
             );
             assert!(
-                night.end <= window.end,
+                night.end() <= window.end(),
                 "night ends after query window: {night:?}"
             );
             let midpoint =
-                ModifiedJulianDate::new((night.start.raw() + night.end.raw()).value() / 2.0);
+                ModifiedJulianDate::new((night.start().raw() + night.end().raw()).value() / 2.0);
             assert!(
                 sun_altitude_rad(midpoint, &site) < threshold.to::<Radian>(),
                 "night midpoint must be below astronomical threshold: {night:?}"

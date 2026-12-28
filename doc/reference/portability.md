@@ -56,15 +56,14 @@ only. A core claim requires a linked workload without a global allocator.
 
 | Dependency | Role and aggregate selection | Isolated check |
 | --- | --- | --- |
-| qtty 0.8.7 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, core candidate |
-| affn 0.12.2 | Frames and affine geometry with alloc and astro | Passed, core candidate |
-| affn 0.13.0 (affn-regions) | Spherical regions with alloc and astro | See aggregate check below |
-| tempoch 0.11.4 | Time scales and offline tables with alloc | Rejected by tempoch-core, explicitly requires alloc |
+| qtty 0.10.1 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, core candidate |
+| affn 0.13.0 | Frames, affine geometry and spherical regions with alloc and astro | Passed, core candidate |
+| tempoch 0.12.1 | Time scales and offline tables with alloc | Passed, core candidate |
 | sinum 0.5.1 | Numerical kernels with alloc, approx and calculus | Passed, core candidate |
-| principia 0.7.1 | Dynamics and force models with alloc | Passed with transitive alloc via affn, qtty and tempoch |
+| principia 0.8.0 | Dynamics and force models with alloc | Passed, core candidate |
 | apside 0.6.0 | Orbital representations and solvers with alloc | Passed, core candidate |
-| optica 0.5.0 | Optical models with alloc | Passed, core candidate |
-| siderust-archive 0.2.4 | Bundled datasets listed below | Passed with transitive alloc via chrono, qtty and serde |
+| optica 0.6.0 | Optical models with alloc | Passed, core candidate |
+| siderust-archive 0.3.2 | Bundled datasets listed below | Passed with transitive alloc features |
 
 To repeat an isolated check, start in the checkout after running `cargo +1.99.0 fetch --locked`
 and installing the Cortex-M target as shown below. Substitute the exact package and version from the table.
@@ -82,15 +81,16 @@ name = "probe"
 version = "0.0.0"
 edition = "2021"
 [dependencies]
-qtty = { version = "=0.8.7", default-features = false }
+qtty = { version = "=0.10.1", default-features = false }
 TOML
 args=(--manifest-path "$probe/Cargo.toml" --target thumbv7em-none-eabihf --offline)
 cargo +1.99.0 tree "${args[@]}" -e normal,no-proc-macro --format '{p} {f}'
 cargo +1.99.0 check "${args[@]}" --locked
 ```
 
-Surface regions share affn 0.13.0 and qtty 0.10.1 with apside. The trajectory API retains affn 0.12.2 and qtty 0.8.7. The surface module bridges ECEF kilometres and angular radii in radians. Inspect both versions
-when diagnosing unification. The current lock uses apside for the role
+Surface regions, trajectories and apside share affn 0.13.0 and qtty 0.10.1.
+ECEF positions use the same kilometre type across those APIs.
+The current lock uses apside for the role
 previously tracked under keplerian and sinum for numerical work including
 the former cheby dependency. The compact Archive graph includes
 `atmosphere,bundled-time,elp-compact,gravity,jpl,nutation,pluto,time,vsop-compact`.

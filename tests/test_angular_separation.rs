@@ -53,8 +53,11 @@ fn angular_separation_identity_is_exact_zero() {
     ];
 
     for &(ra, dec) in cases {
-        let d = direction::EquatorialMeanJ2000::new(Degrees::new(ra), Degrees::new(dec));
-        let sep = d.angular_separation(&d).value();
+        let d = direction::EquatorialMeanJ2000::new(Degrees::new(ra), Degrees::new(dec)).unwrap();
+        let sep = d
+            .angular_separation(&d)
+            .to::<siderust::qtty::Degree>()
+            .value();
         assert_eq!(
             sep, 0.0,
             "identity failed for (RA={ra}, Dec={dec}): got {sep}"
@@ -68,9 +71,12 @@ fn angular_separation_identity_is_exact_zero() {
 
 #[test]
 fn angular_separation_poles_are_antipodal() {
-    let north = direction::EquatorialMeanJ2000::new(0.0 * DEG, 90.0 * DEG);
-    let south = direction::EquatorialMeanJ2000::new(0.0 * DEG, -90.0 * DEG);
-    let sep = north.angular_separation(&south).value();
+    let north = direction::EquatorialMeanJ2000::new(0.0 * DEG, 90.0 * DEG).unwrap();
+    let south = direction::EquatorialMeanJ2000::new(0.0 * DEG, -90.0 * DEG).unwrap();
+    let sep = north
+        .angular_separation(&south)
+        .to::<siderust::qtty::Degree>()
+        .value();
     assert!(
         (sep - 180.0).abs() < 1e-12,
         "pole antipode: expected 180°, got {sep}"
@@ -89,12 +95,16 @@ fn angular_separation_general_antipode() {
     ];
 
     for &(ra, dec) in cases {
-        let a = direction::EquatorialMeanJ2000::new(Degrees::new(ra), Degrees::new(dec));
+        let a = direction::EquatorialMeanJ2000::new(Degrees::new(ra), Degrees::new(dec)).unwrap();
         let antipode = direction::EquatorialMeanJ2000::new(
             Degrees::new((ra + 180.0) % 360.0),
             Degrees::new(-dec),
-        );
-        let sep = a.angular_separation(&antipode).value();
+        )
+        .unwrap();
+        let sep = a
+            .angular_separation(&antipode)
+            .to::<siderust::qtty::Degree>()
+            .value();
         assert!(
             (sep - 180.0).abs() < 1e-11,
             "antipode ({ra},{dec}): expected 180°, got {sep}"
@@ -118,11 +128,17 @@ fn angular_separation_symmetry_100_random_pairs() {
         let ra2 = Degrees::new(lcg_next(&mut state) * 360.0);
         let dec2 = Degrees::new(lcg_next(&mut state) * 180.0 - 90.0);
 
-        let a = direction::EquatorialMeanJ2000::new(ra1, dec1);
-        let b = direction::EquatorialMeanJ2000::new(ra2, dec2);
+        let a = direction::EquatorialMeanJ2000::new(ra1, dec1).unwrap();
+        let b = direction::EquatorialMeanJ2000::new(ra2, dec2).unwrap();
 
-        let sep_ab = a.angular_separation(&b).value();
-        let sep_ba = b.angular_separation(&a).value();
+        let sep_ab = a
+            .angular_separation(&b)
+            .to::<siderust::qtty::Degree>()
+            .value();
+        let sep_ba = b
+            .angular_separation(&a)
+            .to::<siderust::qtty::Degree>()
+            .value();
 
         // Angular separation is always non-negative; compare raw bit patterns.
         let ba = sep_ab.to_bits();
@@ -146,17 +162,23 @@ fn angular_separation_cross_frame_equatorial_vs_ecliptic() {
     // Vega  J2000: RA=279.2347°, Dec=+38.7836°
     // Polaris J2000: RA=37.9546°, Dec=+89.2641°
     let vega_eq =
-        direction::EquatorialMeanJ2000::new(Degrees::new(279.2347), Degrees::new(38.7836));
+        direction::EquatorialMeanJ2000::new(Degrees::new(279.2347), Degrees::new(38.7836)).unwrap();
     let polaris_eq =
-        direction::EquatorialMeanJ2000::new(Degrees::new(37.9546), Degrees::new(89.2641));
+        direction::EquatorialMeanJ2000::new(Degrees::new(37.9546), Degrees::new(89.2641)).unwrap();
 
-    let sep_eq_deg = vega_eq.angular_separation(&polaris_eq).value();
+    let sep_eq_deg = vega_eq
+        .angular_separation(&polaris_eq)
+        .to::<siderust::qtty::Degree>()
+        .value();
 
     // Convert both directions to ecliptic mean J2000.
     let vega_ecl: direction::EclipticMeanJ2000 = TransformFrame::to_frame(&vega_eq);
     let polaris_ecl: direction::EclipticMeanJ2000 = TransformFrame::to_frame(&polaris_eq);
 
-    let sep_ecl_deg = vega_ecl.angular_separation(&polaris_ecl).value();
+    let sep_ecl_deg = vega_ecl
+        .angular_separation(&polaris_ecl)
+        .to::<siderust::qtty::Degree>()
+        .value();
 
     let diff_rad = (sep_eq_deg - sep_ecl_deg).abs().to_radians();
     assert!(
@@ -176,10 +198,13 @@ fn angular_separation_precision_near_zero() {
     let epsilon_deg = epsilon_rad.to_degrees(); // ≈ 5.73×10⁻⁸ °
 
     // Separation entirely in RA along the equator.
-    let a = direction::EquatorialMeanJ2000::new(0.0 * DEG, 0.0 * DEG);
-    let b = direction::EquatorialMeanJ2000::new(Degrees::new(epsilon_deg), 0.0 * DEG);
+    let a = direction::EquatorialMeanJ2000::new(0.0 * DEG, 0.0 * DEG).unwrap();
+    let b = direction::EquatorialMeanJ2000::new(Degrees::new(epsilon_deg), 0.0 * DEG).unwrap();
 
-    let sep_deg = a.angular_separation(&b).value();
+    let sep_deg = a
+        .angular_separation(&b)
+        .to::<siderust::qtty::Degree>()
+        .value();
 
     assert!(
         sep_deg > 0.0,
@@ -203,11 +228,11 @@ fn angular_separation_precision_near_pi() {
     let delta_deg = delta_rad.to_degrees();
 
     // North pole, and a point delta_rad above the south pole (dec = -(90 - δ)°).
-    let north = direction::EquatorialMeanJ2000::new(0.0 * DEG, 90.0 * DEG);
+    let north = direction::EquatorialMeanJ2000::new(0.0 * DEG, 90.0 * DEG).unwrap();
     let near_south =
-        direction::EquatorialMeanJ2000::new(0.0 * DEG, Degrees::new(-(90.0 - delta_deg)));
+        direction::EquatorialMeanJ2000::new(0.0 * DEG, Degrees::new(-(90.0 - delta_deg))).unwrap();
 
-    let sep_rad = north.angular_separation(&near_south).value().to_radians();
+    let sep_rad = north.angular_separation(&near_south).value();
     let expected_rad = PI - delta_rad;
     let error_rad = (sep_rad - expected_rad).abs();
 
@@ -225,13 +250,22 @@ fn angular_separation_precision_near_pi() {
 #[test]
 fn angular_separation_galactic_identity_and_quarter_turn() {
     // Identity
-    let gc = direction::Galactic::new(120.0 * DEG, 45.0 * DEG);
-    assert_eq!(gc.angular_separation(&gc).value(), 0.0, "galactic identity");
+    let gc = direction::Galactic::new(120.0 * DEG, 45.0 * DEG).unwrap();
+    assert_eq!(
+        gc.angular_separation(&gc)
+            .to::<siderust::qtty::Degree>()
+            .value(),
+        0.0,
+        "galactic identity"
+    );
 
     // Two galactic directions 90° apart in longitude at b=0
-    let a = direction::Galactic::new(0.0 * DEG, 0.0 * DEG);
-    let b = direction::Galactic::new(90.0 * DEG, 0.0 * DEG);
-    let sep = a.angular_separation(&b).value();
+    let a = direction::Galactic::new(0.0 * DEG, 0.0 * DEG).unwrap();
+    let b = direction::Galactic::new(90.0 * DEG, 0.0 * DEG).unwrap();
+    let sep = a
+        .angular_separation(&b)
+        .to::<siderust::qtty::Degree>()
+        .value();
     assert!(
         (sep - 90.0).abs() < 1e-12,
         "galactic 90° separation: expected 90°, got {sep}"
@@ -241,13 +275,22 @@ fn angular_separation_galactic_identity_and_quarter_turn() {
 #[test]
 fn angular_separation_horizontal_identity_and_quarter_turn() {
     // Identity
-    let h = direction::Horizontal::new(180.0 * DEG, 30.0 * DEG);
-    assert_eq!(h.angular_separation(&h).value(), 0.0, "horizontal identity");
+    let h = direction::Horizontal::new(180.0 * DEG, 30.0 * DEG).unwrap();
+    assert_eq!(
+        h.angular_separation(&h)
+            .to::<siderust::qtty::Degree>()
+            .value(),
+        0.0,
+        "horizontal identity"
+    );
 
     // Zenith (alt=90) and horizon (alt=0) are 90° apart
-    let zenith = direction::Horizontal::new(0.0 * DEG, 90.0 * DEG);
-    let horizon = direction::Horizontal::new(0.0 * DEG, 0.0 * DEG);
-    let sep = zenith.angular_separation(&horizon).value();
+    let zenith = direction::Horizontal::new(0.0 * DEG, 90.0 * DEG).unwrap();
+    let horizon = direction::Horizontal::new(0.0 * DEG, 0.0 * DEG).unwrap();
+    let sep = zenith
+        .angular_separation(&horizon)
+        .to::<siderust::qtty::Degree>()
+        .value();
     assert!(
         (sep - 90.0).abs() < 1e-12,
         "horizontal 90° separation: expected 90°, got {sep}"

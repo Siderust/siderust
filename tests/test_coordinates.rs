@@ -69,22 +69,22 @@ where
     Quantity<U>: std::cmp::PartialOrd + std::fmt::Display,
 {
     assert!(
-        (a.polar - b.polar).abs().value() < 1e-6,
+        (a.polar_angle() - b.polar_angle()).abs().value() < 1e-6,
         "polar mismatch: {} vs {}",
-        a.polar,
-        b.polar
+        a.polar_angle(),
+        b.polar_angle()
     );
     assert!(
-        (a.azimuth - b.azimuth).abs().value() < 1e-6,
+        (a.azimuth_angle() - b.azimuth_angle()).abs().value() < 1e-6,
         "polar mismatch: {} vs {}",
-        a.azimuth,
-        b.azimuth
+        a.azimuth_angle(),
+        b.azimuth_angle()
     );
     assert!(
-        (a.distance - b.distance).abs() < (1e-6).into(),
+        (a.radial_distance() - b.radial_distance()).abs() < (1e-6).into(),
         "polar mismatch: {} vs {}",
-        a.distance,
-        b.distance
+        a.radial_distance(),
+        b.radial_distance()
     );
 }
 
@@ -137,7 +137,7 @@ fn test_spherical_direction_transformations() {
 
     // Convert to spherical and back
     let sph = cart_original.to_spherical();
-    let back = sph.to_cartesian();
+    let back = sph.to_cartesian().unwrap();
     approx_eq_dir(&cart_original, &back);
 }
 
@@ -148,9 +148,10 @@ fn serialize_cartesian_spherical() {
         Degrees::new(101.28715533),
         Degrees::new(-16.71611586),
         1.0,
-    );
-    let cart = sph_orig.to_cartesian();
-    let sph_rec = spherical::Position::from_cartesian(&cart);
+    )
+    .unwrap();
+    let cart = sph_orig.to_cartesian().unwrap();
+    let sph_rec = spherical::Position::from_cartesian(&cart).unwrap();
     sph_approx_eq(&sph_orig, &sph_rec);
 }
 
@@ -172,7 +173,7 @@ fn test_line_of_sight() {
         AstronomicalUnits::new(0.0),
     );
 
-    let los = line_of_sight(&observer, &target);
+    let los = line_of_sight(&observer, &target).unwrap();
 
     // Direction should point in +X direction
     assert!((los.x() - 1.0).abs() < 1e-12);
@@ -194,8 +195,9 @@ fn transform_frame_trait_preserves_expected_metadata() {
     assert_eq!(vec_same.x(), vec_ecl.x());
 
     let sph_ecl =
-        spherical::direction::EclipticMeanJ2000::new(Degrees::new(10.0), Degrees::new(5.0));
-    let cart_ecl = sph_ecl.to_cartesian();
+        spherical::direction::EclipticMeanJ2000::new(Degrees::new(10.0), Degrees::new(5.0))
+            .unwrap();
+    let cart_ecl = sph_ecl.to_cartesian().unwrap();
     let cart_equatorial: cartesian::direction::EquatorialMeanJ2000 =
         TransformFrame::to_frame(&cart_ecl);
     assert!(cart_equatorial.x().is_finite());
@@ -215,7 +217,8 @@ fn topocentric_horizontal_position_transform_preserves_distance() {
         Degrees::new(-17.89),
         Degrees::new(28.76),
         Meters::new(2400.0),
-    );
+    )
+    .unwrap();
     let jd = siderust::time::J2000;
     let site = observer;
 
@@ -223,8 +226,9 @@ fn topocentric_horizontal_position_transform_preserves_distance() {
         Degrees::new(83.0),
         Degrees::new(-5.0),
         1.0,
-    );
-    let cart_pos = eq_pos.to_cartesian();
+    )
+    .unwrap();
+    let cart_pos = eq_pos.to_cartesian().unwrap();
     let topo_cart_j2000: cartesian::Position<Topocentric, EquatorialMeanJ2000, AstronomicalUnit> =
         cart_pos.to_center((site, jd));
 
@@ -246,8 +250,13 @@ fn topocentric_horizontal_position_transform_preserves_distance() {
 
     let horiz_cart_pos: cartesian::position::Horizontal<AstronomicalUnit> =
         topo_cart_mod.transform(jd);
-    let horiz_pos = horiz_cart_pos.to_spherical();
+    let horiz_pos = horiz_cart_pos.to_spherical().unwrap();
 
-    assert!((horiz_pos.distance - eq_pos.distance).abs().value() < 1e-4);
+    assert!(
+        (horiz_pos.radial_distance() - eq_pos.radial_distance())
+            .abs()
+            .value()
+            < 1e-4
+    );
     assert!(horiz_cart_pos.z().value().is_finite());
 }

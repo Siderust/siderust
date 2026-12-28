@@ -75,7 +75,13 @@ where
     U: LengthUnit,
 {
     fn to_frame(&self) -> spherical::Position<C, F2, U> {
-        spherical::Position::from_cartesian(&self.to_cartesian().to_frame())
+        spherical::Position::from_cartesian(
+            &self
+                .to_cartesian()
+                .expect("valid Cartesian projection")
+                .to_frame(),
+        )
+        .expect("valid coordinates")
     }
 }
 
@@ -90,7 +96,12 @@ where
     F2: MutableFrame,
 {
     fn to_frame(&self) -> spherical::Direction<F2> {
-        spherical::Direction::from_cartesian(&self.to_cartesian().to_frame())
+        spherical::Direction::from_cartesian(
+            &self
+                .to_cartesian()
+                .expect("valid Cartesian projection")
+                .to_frame(),
+        )
     }
 }
 

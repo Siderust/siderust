@@ -4,7 +4,7 @@
 //!
 //! The region owns the reference sphere. Its oriented rings use minor great-circle
 //! arcs between vertices, including across the antimeridian. Holes exclude their
-//! open interiors. See [affn's region conventions](affn_regions::spherical::region).
+//! open interiors. See [affn's region conventions](affn::spherical::region).
 //! The same sphere determines nadir and the sensor horizon. No terrain, WGS84
 //! ellipsoid, off-axis pointing, refraction or light-time correction is applied.
 //!
@@ -38,12 +38,13 @@ use crate::coordinates::{
     },
 };
 use crate::event::altitude::GeocentricTrajectory;
-use crate::qtty::{unit::Second, Day, Kilometers, Seconds};
+use crate::qtty::{
+    unit::{Kilometer, Second},
+    Kilometers, Radians, Seconds,
+};
 use crate::time::{Interval, JulianDate};
-pub use affn_regions::spherical::region::{GeodesicRegionError, InteriorSelection};
-use affn_regions::{
-    frames::ECEF as Fixed,
-    qtty::{unit::Kilometer, Quantity},
+pub use affn::spherical::region::{GeodesicRegionError, InteriorSelection};
+use affn::{
     spherical::{
         region::{GeodesicMultiPolygon, GeodesicPolygon, SphericalCap},
         Sphere,
@@ -54,23 +55,14 @@ use alloc::vec::Vec;
 pub use sinum::events::SearchError;
 use sinum::events::{find_windows, ActiveSign, SearchOptions};
 
-// affn 0.13 introduced regions and uses a newer qtty than the trajectory API.
-// Share the center marker and bridge only ECEF kilometres and radians here.
-impl affn_regions::ReferenceCenter for Geocentric {
-    type Params = ();
-    fn center_name() -> &'static str {
-        "Geocentric"
-    }
-}
-
 /// Earth-centered sphere in ECEF kilometres.
-pub type EarthSphere = Sphere<Geocentric, Fixed, Kilometer>;
+pub type EarthSphere = Sphere<Geocentric, ECEF, Kilometer>;
 /// Cartesian ECEF vertex in kilometres on the chosen sphere.
-pub type Vertex = Position<Geocentric, Fixed, Kilometer>;
+pub type Vertex = Position<Geocentric, ECEF, Kilometer>;
 /// One geodesic outer ring with optional holes.
-pub type Polygon = GeodesicPolygon<Geocentric, Fixed, Kilometer>;
+pub type Polygon = GeodesicPolygon<Geocentric, ECEF, Kilometer>;
 /// One or more geodesic polygons on a common Earth sphere.
-pub type SurfaceRegion = GeodesicMultiPolygon<Geocentric, Fixed, Kilometer>;
+pub type SurfaceRegion = GeodesicMultiPolygon<Geocentric, ECEF, Kilometer>;
 
 /// Independent sampling and refinement settings. Both durations must be
 /// positive and finite. The underlying [sinum::events::SearchOptions] budgets apply.
@@ -100,7 +92,7 @@ pub enum SurfaceError<E> {
 }
 
 /// Search failures carry offsets in seconds from the query start.
-pub type WindowResult<E> = Result<Vec<Interval<JulianDate>>, SearchError<f64, SurfaceError<E>>>;
+pub type WindowResult<E> = Result<Vec<Interval<JulianDate>>, SearchError<Seconds, SurfaceError<E>>>;
 
 /// Predict when the radial subsatellite point belongs to the closed region.
 ///
@@ -153,22 +145,22 @@ where
     (): FrameRotationProvider<T::Frame, ECEF>,
 {
     let sphere = region.sphere();
-    let radius = Kilometers::new(sphere.radius().value());
-    if !query.start.raw().value().is_finite() || !query.end.raw().value().is_finite() {
+    let radius = sphere.radius();
+    if !query.start().raw().value().is_finite() || !query.end().raw().value().is_finite() {
         return Err(SearchError::InvalidDomain);
     }
-    let duration = (query.end - query.start).to::<Second>().value();
-    let epoch = |s: f64| {
+    let duration = (query.end() - query.start()).to::<Second>();
+    let epoch = |s: Seconds| {
         if s == duration {
-            query.end
+            query.end()
         } else {
-            query.start + Seconds::new(s).to::<Day>()
+            query.start() + s
         }
     };
     let found = find_windows(
-        0.0..=duration,
+        Seconds::new(0.0)..=duration,
         ActiveSign::NonNegative,
-        SearchOptions::new(search.step.value(), search.tolerance.value()),
+        SearchOptions::new(search.step, search.tolerance),
         |s| {
             let tt = epoch(s);
             ctx.try_eop_at_tt(tt)?;
@@ -176,25 +168,26 @@ where
                 .position_at(tt)
                 .map_err(SurfaceError::Trajectory)?
                 .to_frame_with::<ECEF, _>(&tt, ctx);
-            let r = p.distance();
-            if !r.value().is_finite() || r <= radius {
-                return Err(FootprintError::InvalidPosition.into());
-            }
-            let angle = if let Some(fov) = sensor {
-                fov.radial_nadir(&p)
-                    .map_err(|_| FootprintError::InvalidPosition)?
-                    .spherical_footprint(&p, radius)?
-                    .angular_radius()
-                    .value()
-            } else {
-                0.0
-            };
             // A zero-radius cap is exactly the closed point predicate.
-            let fixed = Vertex::new(p.x().value(), p.y().value(), p.z().value());
-            let center = sphere
-                .project_radially(&fixed)
-                .map_err(|_| FootprintError::OutOfRange)?;
-            let cap = SphericalCap::try_new(sphere, &center, Quantity::new(angle))?;
+            let (center, angle) = if let Some(fov) = sensor {
+                let footprint = fov
+                    .radial_nadir(&p)
+                    .map_err(|_| FootprintError::InvalidPosition)?
+                    .spherical_footprint(&p, radius)?;
+                (*footprint.center(), footprint.angular_radius())
+            } else {
+                let r = p.distance();
+                if !r.value().is_finite() || r <= radius {
+                    return Err(FootprintError::InvalidPosition.into());
+                }
+                (
+                    sphere
+                        .project_radially(&p)
+                        .map_err(|_| FootprintError::OutOfRange)?,
+                    Radians::new(0.0),
+                )
+            };
+            let cap = SphericalCap::try_new(sphere, &center, angle)?;
             Ok(if region.intersects_cap(&cap)? {
                 1.0
             } else {
@@ -213,8 +206,8 @@ where
 
 /// Construct a geocentric sphere from a finite positive radius in kilometres.
 /// Returns a numerical error for invalid radii.
-pub fn earth_sphere(radius: Kilometers) -> Result<EarthSphere, affn_regions::NumericalError> {
-    EarthSphere::try_new((), Quantity::new(radius.value()))
+pub fn earth_sphere(radius: Kilometers) -> Result<EarthSphere, affn::NumericalError> {
+    EarthSphere::try_new((), radius)
 }
 
 /// Place an east-positive longitude and geocentric latitude on the sphere.
@@ -226,14 +219,11 @@ pub fn surface_vertex(
     sphere: &EarthSphere,
     longitude: crate::qtty::Degrees,
     latitude: crate::qtty::Degrees,
-) -> Result<Vertex, affn_regions::NumericalError> {
+) -> Result<Vertex, affn::NumericalError> {
     if !(-90.0..=90.0).contains(&latitude.value()) {
-        return Err(affn_regions::NumericalError::InvalidCoordinates);
+        return Err(affn::NumericalError::InvalidCoordinates);
     }
-    affn_regions::spherical::Direction::try_new(
-        Quantity::new(latitude.value()),
-        Quantity::new(longitude.value()),
-    )?
-    .position(sphere.radius())?
-    .to_cartesian()
+    affn::spherical::Direction::try_new(latitude, longitude)?
+        .position(sphere.radius())?
+        .to_cartesian()
 }

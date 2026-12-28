@@ -150,12 +150,15 @@ impl<B: BodySurfaceModel, U: LengthUnit> HorizontalObservation<B, U> {
     /// Spherical horizontal direction (altitude, azimuth).
     pub fn direction_spherical(&self) -> spherical::Direction<Horizontal> {
         let (altitude, azimuth) = self.stable_angles();
-        spherical::Direction::<Horizontal>::new_unchecked(altitude, azimuth)
+        spherical::Direction::<Horizontal>::try_new(altitude, azimuth)
+            .expect("finite spherical angles")
     }
 
     /// Cartesian horizontal direction.
     pub fn direction(&self) -> Direction<Horizontal> {
-        self.direction_spherical().to_cartesian()
+        self.direction_spherical()
+            .to_cartesian()
+            .expect("finite nonzero direction")
     }
 }
 
@@ -188,7 +191,7 @@ impl<B: BodySurfaceModel> HorizontalDirectionObservation<B> {
             self.direction.y(),
             self.direction.z(),
         );
-        spherical::Direction::<Horizontal>::new_unchecked(alt, az)
+        spherical::Direction::<Horizontal>::try_new(alt, az).expect("finite spherical angles")
     }
 
     /// Geometric altitude at the observer site.
@@ -427,7 +430,11 @@ where
             reason: "coincident or numerically indistinguishable observer and target",
         });
     }
-    let los_icrs = Direction::<ICRS>::new_unchecked(dx / r_m, dy / r_m, dz / r_m);
+    let los_icrs = Direction::<ICRS>::new(dx / r_m, dy / r_m, dz / r_m).map_err(|_| {
+        SurfaceError::DegenerateGeometry {
+            reason: "invalid line of sight",
+        }
+    })?;
     let los_fixed: Direction<B::FixedFrame> = los_icrs.to_frame_with(jd, ctx);
     let los = [los_fixed.x(), los_fixed.y(), los_fixed.z()];
 
@@ -485,8 +492,11 @@ where
     let los = [los[0] / n, los[1] / n, los[2] / n];
     let enu = site.enu_basis()?;
     let (alt, az) = los_to_horizontal(los, enu)?;
-    let sph = spherical::Direction::<Horizontal>::new(alt, az);
-    Ok(sph.to_cartesian())
+    spherical::Direction::<Horizontal>::new(alt, az)
+        .and_then(|sph| sph.to_cartesian())
+        .map_err(|_| SurfaceError::DegenerateGeometry {
+            reason: "invalid horizontal direction",
+        })
 }
 
 /// Inverse: horizontal direction → body-fixed unit direction.
@@ -517,7 +527,9 @@ where
         });
     }
     v = [v[0] / nv, v[1] / nv, v[2] / nv];
-    Ok(Direction::<B::FixedFrame>::new_unchecked(v[0], v[1], v[2]))
+    Direction::<B::FixedFrame>::from_array(v).map_err(|_| SurfaceError::DegenerateGeometry {
+        reason: "invalid inverse direction",
+    })
 }
 
 /// Inverse: horizontal direction → inertial/`F` direction at epoch `jd`.
@@ -682,7 +694,8 @@ mod tests {
         let ctx =
             AstroContext::<crate::coordinates::transform::context::DefaultEphemeris>::default();
         // Local east in body-fixed at (0,0): east = (0,1,0)
-        let east_fixed = Direction::<MoonIauMeanEarth>::new_unchecked(0.0, 1.0, 0.0);
+        let east_fixed =
+            Direction::<MoonIauMeanEarth>::new(0.0, 1.0, 0.0).expect("nonzero finite direction");
         let icrs: Direction<ICRS> = east_fixed.to_frame_with(&jd, &ctx);
         let horiz = direction_to_horizontal(&icrs, &site, &jd, &ctx).unwrap();
         let sph = horiz.to_spherical();

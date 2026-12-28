@@ -85,7 +85,7 @@ pub fn rayleigh_optical_depth_bodhaine99(
     scale_height: Kilometers,
 ) -> OpticalDepths {
     let lam_um = wavelength.to::<Micrometer>().value();
-    let p_atm: f64 = surface_pressure / SEA_LEVEL_PRESSURE;
+    let p_atm: f64 = (surface_pressure / SEA_LEVEL_PRESSURE).value();
     let h_km = observer_altitude.value();
     let scale_km = scale_height.value();
 

@@ -16,10 +16,9 @@ and datasets.
 | `principia` | Numerical dynamics, force-model primitives, integrators, and covariance machinery. |
 | `optica` | Typed optics, spectra, and radiative-transfer primitives. |
 
-For Lambert transfers, use the geometry and quantity types re-exported by
-`apside::affn` and `apside::qtty`. Apside 0.6 uses newer versions of both
-crates than Siderust. The conic solver exchanges angles in radians at this
-boundary. Callers that explicitly type the result of `TlePropagator::eccentricity()`
+Siderust and Apside 0.6 share the same affn and qtty types for Lambert
+transfers and orbital elements. Pass typed radians to the conic solver.
+Callers that explicitly type the result of `TlePropagator::eccentricity()`
 should use `apside::Eccentricity` with `apside = "0.6"`.
 
 ## Composition

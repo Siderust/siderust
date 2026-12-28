@@ -303,7 +303,7 @@ fn cirs_to_tirs_rotation<Eph, Eop: EopProvider>(
 ) -> Rotation3 {
     let eop = ctx.eop_at_tt(jd);
     let jd_ut1 = jd_ut1_from_tt_eop(jd, &eop);
-    Rotation3::rz(-era::earth_rotation_angle(jd_ut1))
+    Rotation3::rz(-era::earth_rotation_angle(jd_ut1)).expect("finite rotation angles")
 }
 
 /// Direct TIRS → ITRF rotation from polar motion.
@@ -527,7 +527,7 @@ fn iau_body_fixed_to_icrs(params: &IauRotationParams, jd: JulianDate) -> Rotatio
     let z1 = w;
     let x = right_angle - delta0;
     let z2 = alpha0 + right_angle;
-    Rotation3::from_euler_zxz(z1, x, z2)
+    Rotation3::from_euler_zxz(z1, x, z2).expect("finite rotation angles")
 }
 
 /// Computes the center shift from `C1` to `C2` in frame `F`.

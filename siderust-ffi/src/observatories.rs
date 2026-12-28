@@ -115,9 +115,12 @@ mod tests {
         actual: &SiderustGeodetict,
         expected: &observatories::Observatory,
     ) {
-        assert_eq!(actual.lon_deg, expected.geodetic.lon.value());
-        assert_eq!(actual.lat_deg, expected.geodetic.lat.value());
-        assert_eq!(actual.height_m, expected.geodetic.height.value());
+        assert_eq!(actual.lon_deg, expected.geodetic.longitude().value());
+        assert_eq!(actual.lat_deg, expected.geodetic.latitude().value());
+        assert_eq!(
+            actual.height_m,
+            expected.geodetic.ellipsoidal_height().value()
+        );
     }
 
     #[test]

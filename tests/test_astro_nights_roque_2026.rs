@@ -125,15 +125,15 @@ fn assert_periods_close(
     );
 
     for (i, (exp_p, calc_p)) in expected.iter().zip(computed.iter()).enumerate() {
-        let ds = (exp_p.start.raw().value() - calc_p.start.raw().value()).abs();
-        let de = (exp_p.end.raw().value() - calc_p.end.raw().value()).abs();
+        let ds = (exp_p.start().raw().value() - calc_p.start().raw().value()).abs();
+        let de = (exp_p.end().raw().value() - calc_p.end().raw().value()).abs();
 
         assert!(
             ds <= TOL_DAYS,
             "Start TT-MJD mismatch at index {}: expected {} got {} (diff {} days ~ {} s)",
             i,
-            exp_p.start.raw().value(),
-            calc_p.start.raw().value(),
+            exp_p.start().raw().value(),
+            calc_p.start().raw().value(),
             ds,
             ds * 86_400.0
         );
@@ -142,8 +142,8 @@ fn assert_periods_close(
             de <= TOL_DAYS,
             "End TT-MJD mismatch at index {}: expected {} got {} (diff {} days ~ {} s)",
             i,
-            exp_p.end.raw().value(),
-            calc_p.end.raw().value(),
+            exp_p.end().raw().value(),
+            calc_p.end().raw().value(),
             de,
             de * 86_400.0
         );

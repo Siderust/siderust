@@ -71,20 +71,23 @@ impl PartialEq for AzElRange {
 /// All four vectors must be expressed in the same Cartesian center and
 /// frame. The `frame` supplies the local east/north/up basis used to
 /// project the line of sight into azimuth/elevation.
+///
+/// # Errors
+/// Returns an error for an undefined line of sight or invalid pointing.
 pub fn azimuth_elevation_range<C, F>(
     observer_pos: &Position<C, F, Meter>,
     observer_vel: &Velocity<F, MeterPerSecond>,
     target_pos: &Position<C, F, Meter>,
     target_vel: &Velocity<F, MeterPerSecond>,
     frame: LocalFrame,
-) -> AzElRange
+) -> Result<AzElRange, affn::cartesian::PositionError>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
 {
     let (dir, rng): (CartesianDirection<F>, Meters) =
-        line_of_sight_with_distance(observer_pos, target_pos);
-    let (east, north, up) = frame.basis::<F>();
+        line_of_sight_with_distance(observer_pos, target_pos)?;
+    let [east, north, up] = frame.basis::<F>()?;
     let e_comp = dir.dot(&east);
     let n_comp = dir.dot(&north);
     let u_comp = dir.dot(&up);
@@ -93,20 +96,23 @@ where
     if az < 0.0 {
         az += TAU;
     }
-    let el = u_comp.asin();
+    let el = u_comp.clamp(-1.0, 1.0).asin();
 
     // Range rate = (v_target - v_observer) · LOS direction.
     let rel_v = target_vel - observer_vel;
     let rng_rate =
         rel_v.x().value() * dir.x() + rel_v.y().value() * dir.y() + rel_v.z().value() * dir.z();
 
-    AzElRange {
-        pointing: Direction::<Horizontal>::new(Quantity::new(el), Quantity::new(az)),
+    if !rng_rate.is_finite() {
+        return Err(affn::NumericalError::NonFiniteInput.into());
+    }
+    Ok(AzElRange {
+        pointing: Direction::<Horizontal>::new(Quantity::new(el), Quantity::new(az))?,
         range: rng,
         range_rate: Quantity::new(rng_rate),
         light_time: Quantity::new(rng.value() / C_M_PER_S),
         status: LineOfSightStatus::Clear,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -142,6 +148,23 @@ mod tests {
     }
 
     #[test]
+    fn azel_rejects_coincident_points_and_invalid_frames() {
+        let observer = p(6.4e6, 0.0, 0.0);
+        let rest = v(0.0, 0.0, 0.0);
+        let project = |target: &P, lat| {
+            azimuth_elevation_range(
+                &observer,
+                &rest,
+                target,
+                &rest,
+                LocalFrame::new(rad(lat), rad(0.0)),
+            )
+        };
+        assert!(project(&observer, 0.0).is_err());
+        assert!(project(&p(7e6, 0.0, 0.0), f64::NAN).is_err());
+    }
+
+    #[test]
     fn azel_observer_below_target() {
         // Observer at North pole (lat=π/2, lon=0). Target directly above.
         let r = 6_378_137.0;
@@ -154,7 +177,8 @@ mod tests {
             &tgt,
             &zero,
             LocalFrame::new(rad(PI / 2.0), rad(0.0)),
-        );
+        )
+        .unwrap();
         assert_abs_diff_eq!(result.pointing.alt().value(), PI / 2.0, epsilon = 1e-9);
         assert_abs_diff_eq!(result.pointing.az().value(), 0.0, epsilon = 1e-9);
         assert_abs_diff_eq!(result.range.value(), 1000.0, epsilon = 1e-6);
@@ -173,7 +197,8 @@ mod tests {
             &tgt,
             &zero,
             LocalFrame::new(rad(0.0), rad(0.0)),
-        );
+        )
+        .unwrap();
         // Target is in -up direction → elevation = -π/2.
         assert!(result.pointing.alt().value() < 0.0);
     }

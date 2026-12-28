@@ -108,11 +108,12 @@ impl Observatory {
     fn from_dto(record: observatory_schema::ObservatoryDto) -> Self {
         Self {
             name: Cow::Owned(record.name),
-            geodetic: Geodetic::new_raw(
+            geodetic: Geodetic::new(
                 Degrees::new(record.longitude_deg),
                 Degrees::new(record.latitude_deg),
                 Meters::new(record.height_m),
-            ),
+            )
+            .expect("validated observatory coordinates"),
             reference_pressure: Hectopascals::new(record.reference_pressure_hpa),
             reference_temperature: record.reference_temperature_k.map(Kelvins::new),
             reference_relative_humidity: record.reference_relative_humidity,
@@ -323,9 +324,9 @@ mod tests {
         ))
         .unwrap();
         let site: &Observatory = catalog.get("Test Site").unwrap();
-        assert_eq!(site.geodetic.lon.value(), 1.0);
-        assert_eq!(site.geodetic.lat.value(), 2.0);
-        assert_eq!(site.geodetic.height.value(), 3.0);
+        assert_eq!(site.geodetic.longitude().value(), 1.0);
+        assert_eq!(site.geodetic.latitude().value(), 2.0);
+        assert_eq!(site.geodetic.ellipsoidal_height().value(), 3.0);
         assert_eq!(site.reference_pressure.value(), 900.0);
         assert_eq!(site.reference_temperature.unwrap().value(), 280.5);
         assert_eq!(site.reference_relative_humidity, Some(0.42));

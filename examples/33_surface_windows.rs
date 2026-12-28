@@ -42,13 +42,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // For this fixture the cap reaches the region before the ground track.
     assert_eq!(passes.len(), 1);
     assert_eq!(coverage.len(), 1);
-    assert!(coverage[0].start < passes[0].start && coverage[0].end > passes[0].end);
+    assert!(coverage[0].start() < passes[0].start() && coverage[0].end() > passes[0].end());
     for (label, windows) in [("overflight", passes), ("coverage", coverage)] {
         for w in windows {
             println!(
                 "{label} [{:.2}, {:.2}) TT seconds from epoch",
-                (w.start - start).to::<Second>().value(),
-                (w.end - start).to::<Second>().value()
+                (w.start() - start).to::<Second>().value(),
+                (w.end() - start).to::<Second>().value()
             );
         }
     }

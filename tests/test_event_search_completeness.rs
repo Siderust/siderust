@@ -27,7 +27,8 @@ fn assert_periods_follow_the_altitude<T: AltitudeProvider>(
         Degrees::new(longitude),
         Degrees::new(latitude),
         Meters::new(0.0),
-    );
+    )
+    .unwrap();
     let start = ModifiedJulianDate::new(start);
     let window = Interval::new(start, start + Days::new(f64::from(days)));
     let threshold = Degrees::new(threshold);
@@ -37,7 +38,7 @@ fn assert_periods_follow_the_altitude<T: AltitudeProvider>(
         let time = start + Hours::new(f64::from(hour)).to::<Day>();
         let altitude = target.altitude_at(&site, time).to::<Degree>();
         assert_eq!(
-            periods.iter().any(|p| p.start <= time && time <= p.end),
+            periods.iter().any(|p| p.start() <= time && time <= p.end()),
             altitude >= threshold,
             "altitude {altitude} after {hour} h, periods {periods:?}"
         );
@@ -84,6 +85,7 @@ fn star(
     #[case] start: f64,
     #[case] threshold: f64,
 ) {
-    let star = direction::ICRS::new(Degrees::new(right_ascension), Degrees::new(declination));
+    let star =
+        direction::ICRS::new(Degrees::new(right_ascension), Degrees::new(declination)).unwrap();
     assert_periods_follow_the_altitude(&star, site, start, 3, threshold);
 }

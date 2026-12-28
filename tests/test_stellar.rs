@@ -12,6 +12,7 @@ use siderust::time::{Interval, ModifiedJulianDate};
 
 fn greenwich() -> Geodetic<ECEF> {
     Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(51.4769), Meters::new(0.0))
+        .expect("valid geodetic coordinates")
 }
 
 fn roque() -> Geodetic<ECEF> {
@@ -20,6 +21,7 @@ fn roque() -> Geodetic<ECEF> {
         Degrees::new(28.762),
         Meters::new(2396.0),
     )
+    .expect("valid geodetic coordinates")
 }
 
 fn period_7d() -> Interval<ModifiedJulianDate> {
@@ -37,11 +39,11 @@ fn period_3d() -> Interval<ModifiedJulianDate> {
 }
 
 fn sirius() -> direction::ICRS {
-    direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716))
+    direction::ICRS::new(Degrees::new(101.287), Degrees::new(-16.716)).expect("valid coordinates")
 }
 
 fn polaris() -> direction::ICRS {
-    direction::ICRS::new(Degrees::new(37.95), Degrees::new(89.26))
+    direction::ICRS::new(Degrees::new(37.95), Degrees::new(89.26)).expect("valid coordinates")
 }
 
 #[test]
@@ -70,7 +72,7 @@ fn sirius_above_horizon_greenwich_7d() {
 
 #[test]
 fn deep_south_star_never_visible_at_greenwich() {
-    let star = direction::ICRS::new(Degrees::new(0.0), Degrees::new(-80.0));
+    let star = direction::ICRS::new(Degrees::new(0.0), Degrees::new(-80.0)).unwrap();
     let periods = above_threshold(
         &star,
         &greenwich(),
@@ -104,7 +106,7 @@ fn above_plus_below_covers_full_period() {
     let total: f64 = above
         .iter()
         .chain(below.iter())
-        .map(|p| (p.end.raw() - p.start.raw()).value())
+        .map(|p| (p.end().raw() - p.start().raw()).value())
         .sum();
     assert!((total - 3.0).abs() < 0.01);
 }

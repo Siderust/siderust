@@ -11,25 +11,7 @@
 //! Both frames are epoch-independent (constant rotation).
 
 use super::*;
-use crate::coordinates::transform::frames::bias;
-
-const GALACTIC_TO_ICRS: Rotation3 = Rotation3::from_matrix_unchecked([
-    [
-        -0.054_875_560_416_215_4,
-        -0.873_437_090_234_885_1,
-        -0.483_835_015_548_713_2,
-    ],
-    [
-        0.494_109_427_875_583_7,
-        -0.444_829_629_960_011_2,
-        0.746_982_244_580_286_6,
-    ],
-    [
-        -0.867_666_149_019_004_7,
-        -0.198_076_373_431_201_5,
-        0.455_983_776_175_066_9,
-    ],
-]);
+use crate::coordinates::transform::frames::{bias, galactic};
 
 impl FrameRotationProvider<Galactic, ICRS> for () {
     #[inline]
@@ -37,7 +19,7 @@ impl FrameRotationProvider<Galactic, ICRS> for () {
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Rotation3 {
-        GALACTIC_TO_ICRS
+        galactic::galactic_to_icrs()
     }
 }
 
@@ -47,14 +29,14 @@ impl FrameRotationProvider<ICRS, Galactic> for () {
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Rotation3 {
-        GALACTIC_TO_ICRS.inverse()
+        galactic::icrs_to_galactic()
     }
 }
 
 impl_via_icrs_bidirectional!(Galactic, EquatorialMeanJ2000);
 impl_via_icrs_bidirectional!(Galactic, EclipticMeanJ2000);
 
-const FK4_TO_FK5: Rotation3 = Rotation3::from_matrix_unchecked([
+const FK4_TO_FK5: [[f64; 3]; 3] = [
     [
         0.999_925_679_495_687_7,
         -0.011_181_483_220_466_2,
@@ -70,7 +52,13 @@ const FK4_TO_FK5: Rotation3 = Rotation3::from_matrix_unchecked([
         -0.000_027_170_293_744_0,
         0.999_988_194_602_374_2,
     ],
-]);
+];
+
+fn fk4_to_fk5() -> Rotation3 {
+    static ROTATION: spin::Once<Rotation3> = spin::Once::new();
+    *ROTATION
+        .call_once(|| Rotation3::try_from_matrix(FK4_TO_FK5).expect("valid FK4 to FK5 rotation"))
+}
 
 impl FrameRotationProvider<FK4B1950, ICRS> for () {
     #[inline]
@@ -78,7 +66,7 @@ impl FrameRotationProvider<FK4B1950, ICRS> for () {
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Rotation3 {
-        bias::frame_bias_j2000_to_icrs() * FK4_TO_FK5
+        bias::frame_bias_j2000_to_icrs() * fk4_to_fk5()
     }
 }
 
@@ -88,7 +76,7 @@ impl FrameRotationProvider<ICRS, FK4B1950> for () {
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Rotation3 {
-        FK4_TO_FK5.inverse() * bias::frame_bias_icrs_to_j2000()
+        fk4_to_fk5().inverse() * bias::frame_bias_icrs_to_j2000()
     }
 }
 
@@ -98,7 +86,7 @@ impl FrameRotationProvider<FK4B1950, EquatorialMeanJ2000> for () {
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Rotation3 {
-        FK4_TO_FK5
+        fk4_to_fk5()
     }
 }
 

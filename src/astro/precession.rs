@@ -165,7 +165,7 @@ pub const J2000_MEAN_OBLIQUITY_ARCSEC: f64 = 84381.406;
 #[inline]
 pub fn fw_matrix(gamb: Radians, phib: Radians, psib: Radians, epsa: Radians) -> Rotation3 {
     // Fused 4-rotation constructor: ~35% faster than sequential composition
-    Rotation3::fused_rx_rz_rx_rz(epsa, psib, -phib, -gamb)
+    Rotation3::fused_rx_rz_rx_rz(epsa, psib, -phib, -gamb).expect("finite rotation angles")
 }
 
 /// IAU 2006 precession matrix from GCRS to mean equator/equinox of `jd`.
@@ -220,7 +220,7 @@ pub fn precession_nutation_matrix(jd: JulianDate, dpsi: Radians, deps: Radians) 
 pub fn gcrs_to_ecliptic_of_date_matrix(jd: JulianDate) -> Rotation3 {
     let prec = precession_matrix_iau2006(jd);
     let eps_a = mean_obliquity_iau2006(jd);
-    Rotation3::rx(-eps_a) * prec
+    Rotation3::rx(-eps_a).expect("finite rotation angles") * prec
 }
 
 /// Rotation matrix from GCRS to the **true** ecliptic of date.
@@ -241,7 +241,7 @@ pub fn gcrs_to_true_ecliptic_of_date_matrix(jd: JulianDate) -> Rotation3 {
     let nut = crate::astro::nutation::nutation_iau2000b(jd);
     let npb = precession_nutation_matrix(jd, nut.dpsi, nut.deps);
     let eps_true = nut.mean_obliquity + nut.deps;
-    Rotation3::rx(-eps_true) * npb
+    Rotation3::rx(-eps_true).expect("finite rotation angles") * npb
 }
 
 /// Rotation matrix from the **true** ecliptic of date to GCRS.
@@ -271,7 +271,7 @@ pub fn ecliptic_of_date_to_gcrs_matrix(jd: JulianDate) -> Rotation3 {
 /// * `jd`: Julian Date in TT scale.
 pub fn mean_equatorial_to_ecliptic_of_date_matrix(jd: JulianDate) -> Rotation3 {
     let eps_a = mean_obliquity_iau2006(jd);
-    Rotation3::rx(-eps_a)
+    Rotation3::rx(-eps_a).expect("finite rotation angles")
 }
 
 /// Rotation matrix from mean equatorial of date to **true** ecliptic of date.
@@ -291,9 +291,10 @@ pub fn mean_equatorial_to_true_ecliptic_of_date_matrix(jd: JulianDate) -> Rotati
     let eps = nut.mean_obliquity;
     let dpsi = nut.dpsi;
     let deps = nut.deps;
-    let nutation_matrix = affn::Rotation3::fused_rx_rz_rx(eps + deps, dpsi, -eps);
+    let nutation_matrix =
+        affn::Rotation3::fused_rx_rz_rx(eps + deps, dpsi, -eps).expect("finite rotation angles");
     let eps_true = eps + deps;
-    Rotation3::rx(-eps_true) * nutation_matrix
+    Rotation3::rx(-eps_true).expect("finite rotation angles") * nutation_matrix
 }
 
 /// Rotation matrix from true ecliptic of date to mean equatorial of date.

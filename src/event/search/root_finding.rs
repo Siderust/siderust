@@ -153,8 +153,8 @@ where
     V: Unit,
     F: Fn(T) -> Quantity<V>,
 {
-    let start = period.start;
-    let span = period.end.difference(&start);
+    let start = period.start();
+    let span = period.end().difference(&start);
 
     brent_engine(
         Days::zero(),

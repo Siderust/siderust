@@ -38,7 +38,7 @@ use affn::Rotation3;
 /// Identity frame transform for directions.
 impl<F: MutableFrame> TransformFrame<Direction<F>> for Direction<F> {
     fn to_frame(&self) -> Direction<F> {
-        Direction::<F>::from_array(self.as_array())
+        *self
     }
 }
 
@@ -48,8 +48,7 @@ impl TransformFrame<Direction<frames::EquatorialMeanJ2000>>
 {
     fn to_frame(&self) -> Direction<frames::EquatorialMeanJ2000> {
         let rot = bias::obliquity_ecl_to_eq();
-        let [x, y, z] = rot.apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::EquatorialMeanJ2000>::from_array([x, y, z])
+        (rot * self).relabel_frame_unchecked()
     }
 }
 
@@ -59,8 +58,7 @@ impl TransformFrame<Direction<frames::EclipticMeanJ2000>>
 {
     fn to_frame(&self) -> Direction<frames::EclipticMeanJ2000> {
         let rot = bias::obliquity_eq_to_ecl();
-        let [x, y, z] = rot.apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::EclipticMeanJ2000>::from_array([x, y, z])
+        (rot * self).relabel_frame_unchecked()
     }
 }
 
@@ -68,8 +66,7 @@ impl TransformFrame<Direction<frames::EclipticMeanJ2000>>
 impl TransformFrame<Direction<frames::EquatorialMeanJ2000>> for Direction<frames::ICRS> {
     fn to_frame(&self) -> Direction<frames::EquatorialMeanJ2000> {
         let rot: Rotation3 = bias::frame_bias_icrs_to_j2000();
-        let [x, y, z] = rot.apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::EquatorialMeanJ2000>::from_array([x, y, z])
+        (rot * self).relabel_frame_unchecked()
     }
 }
 
@@ -77,60 +74,49 @@ impl TransformFrame<Direction<frames::EquatorialMeanJ2000>> for Direction<frames
 impl TransformFrame<Direction<frames::ICRS>> for Direction<frames::EquatorialMeanJ2000> {
     fn to_frame(&self) -> Direction<frames::ICRS> {
         let rot: Rotation3 = bias::frame_bias_j2000_to_icrs();
-        let [x, y, z] = rot.apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::ICRS>::from_array([x, y, z])
+        (rot * self).relabel_frame_unchecked()
     }
 }
 
 /// Frame transform from ICRS to Galactic for directions.
 impl TransformFrame<Direction<frames::Galactic>> for Direction<frames::ICRS> {
     fn to_frame(&self) -> Direction<frames::Galactic> {
-        let [x, y, z] = galactic::icrs_to_galactic().apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::Galactic>::from_array([x, y, z])
+        (galactic::icrs_to_galactic() * self).relabel_frame_unchecked()
     }
 }
 
 /// Frame transform from Galactic to ICRS for directions.
 impl TransformFrame<Direction<frames::ICRS>> for Direction<frames::Galactic> {
     fn to_frame(&self) -> Direction<frames::ICRS> {
-        let [x, y, z] = galactic::galactic_to_icrs().apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::ICRS>::from_array([x, y, z])
+        (galactic::galactic_to_icrs() * self).relabel_frame_unchecked()
     }
 }
 
 /// Frame transform from EquatorialMeanJ2000 to Galactic for directions.
 impl TransformFrame<Direction<frames::Galactic>> for Direction<frames::EquatorialMeanJ2000> {
     fn to_frame(&self) -> Direction<frames::Galactic> {
-        let [x, y, z] =
-            galactic::equatorial_j2000_to_galactic().apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::Galactic>::from_array([x, y, z])
+        (galactic::equatorial_j2000_to_galactic() * self).relabel_frame_unchecked()
     }
 }
 
 /// Frame transform from Galactic to EquatorialMeanJ2000 for directions.
 impl TransformFrame<Direction<frames::EquatorialMeanJ2000>> for Direction<frames::Galactic> {
     fn to_frame(&self) -> Direction<frames::EquatorialMeanJ2000> {
-        let [x, y, z] =
-            galactic::galactic_to_equatorial_j2000().apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::EquatorialMeanJ2000>::from_array([x, y, z])
+        (galactic::galactic_to_equatorial_j2000() * self).relabel_frame_unchecked()
     }
 }
 
 /// Frame transform from EclipticMeanJ2000 to Galactic for directions.
 impl TransformFrame<Direction<frames::Galactic>> for Direction<frames::EclipticMeanJ2000> {
     fn to_frame(&self) -> Direction<frames::Galactic> {
-        let [x, y, z] =
-            galactic::ecliptic_j2000_to_galactic().apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::Galactic>::from_array([x, y, z])
+        (galactic::ecliptic_j2000_to_galactic() * self).relabel_frame_unchecked()
     }
 }
 
 /// Frame transform from Galactic to EclipticMeanJ2000 for directions.
 impl TransformFrame<Direction<frames::EclipticMeanJ2000>> for Direction<frames::Galactic> {
     fn to_frame(&self) -> Direction<frames::EclipticMeanJ2000> {
-        let [x, y, z] =
-            galactic::galactic_to_ecliptic_j2000().apply_array([self.x(), self.y(), self.z()]);
-        Direction::<frames::EclipticMeanJ2000>::from_array([x, y, z])
+        (galactic::galactic_to_ecliptic_j2000() * self).relabel_frame_unchecked()
     }
 }
 
@@ -168,14 +154,14 @@ mod tests {
 
     #[test]
     fn identity_direction_transform_is_noop() {
-        let dir = Direction::<frames::EclipticMeanJ2000>::from_array([0.0, 0.6, 0.8]);
+        let dir = Direction::<frames::EclipticMeanJ2000>::from_array([0.0, 0.6, 0.8]).unwrap();
         let same: Direction<frames::EclipticMeanJ2000> = dir.to_frame();
         assert_arr3_close(dir.as_array(), same.as_array(), 1e-15);
     }
 
     #[test]
     fn ecliptic_to_icrs_roundtrip_matches_original() {
-        let dir_ecl = Direction::<frames::EclipticMeanJ2000>::from_array([0.1, 0.2, 0.3]);
+        let dir_ecl = Direction::<frames::EclipticMeanJ2000>::from_array([0.1, 0.2, 0.3]).unwrap();
         let icrs: Direction<frames::ICRS> = dir_ecl.to_frame();
         let back: Direction<frames::EclipticMeanJ2000> = icrs.to_frame();
 
@@ -184,7 +170,7 @@ mod tests {
 
     #[test]
     fn icrs_to_equatorial_bias_and_back_is_stable() {
-        let icrs = Direction::<frames::ICRS>::from_array([-0.3, 0.4, -0.5]);
+        let icrs = Direction::<frames::ICRS>::from_array([-0.3, 0.4, -0.5]).unwrap();
         let eq: Direction<frames::EquatorialMeanJ2000> = icrs.to_frame();
         let back: Direction<frames::ICRS> = eq.to_frame();
 
@@ -193,7 +179,7 @@ mod tests {
 
     #[test]
     fn icrs_to_galactic_roundtrip_matches_original() {
-        let icrs = Direction::<frames::ICRS>::from_array([0.2, -0.4, 0.7]);
+        let icrs = Direction::<frames::ICRS>::from_array([0.2, -0.4, 0.7]).unwrap();
         let galactic: Direction<frames::Galactic> = icrs.to_frame();
         let back: Direction<frames::ICRS> = galactic.to_frame();
 
@@ -209,7 +195,8 @@ mod tests {
             dec.cos() * ra.cos(),
             dec.cos() * ra.sin(),
             dec.sin(),
-        ]);
+        ])
+        .unwrap();
 
         let galactic: Direction<frames::Galactic> = icrs.to_frame();
         assert!((galactic.x()).abs() < 1e-9);
@@ -219,12 +206,13 @@ mod tests {
 
     #[test]
     fn spherical_direction_blanket_impl_supports_galactic_frame() {
-        let icrs = spherical::Direction::<frames::ICRS>::new_unchecked(
+        let icrs = spherical::Direction::<frames::ICRS>::try_new(
             Degrees::new(27.128_25),
             Degrees::new(192.859_48),
-        );
+        )
+        .expect("finite spherical angles");
         let galactic: spherical::Direction<frames::Galactic> = icrs.to_frame();
 
-        assert!((galactic.polar.value() - 90.0).abs() < 1e-9);
+        assert!((galactic.polar_angle().value() - 90.0).abs() < 1e-9);
     }
 }

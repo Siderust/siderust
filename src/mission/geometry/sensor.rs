@@ -43,7 +43,7 @@
 //! let position = orbit.position_at(tt).unwrap().to_frame_with::<ECEF, _>(&tt, &ctx);
 //! let cone = CircularFov::new(Radians::new(0.2)).unwrap().radial_nadir(&position).unwrap();
 //! let outward = position.direction().unwrap();
-//! assert!(cone.contains(outward.negate()).unwrap());
+//! assert!(cone.contains(-outward).unwrap());
 //! assert!(!cone.contains(outward).unwrap());
 //! // Use that same Earth-fixed sample and an illustrative spherical Earth.
 //! let footprint = cone.spherical_footprint(&position, Kilometers::new(6371.0)).unwrap();
@@ -123,8 +123,10 @@ impl CircularFov {
         self,
         position: &Position<Geocentric, F, U>,
     ) -> Result<PointedCone<F>, SensorError> {
-        let outward = position.direction().ok_or(SensorError::InvalidPosition)?;
-        self.point(outward.negate())
+        let outward = position
+            .direction()
+            .map_err(|_| SensorError::InvalidPosition)?;
+        self.point(-outward)
             .map_err(|_| SensorError::InvalidPosition)
     }
 }
@@ -234,9 +236,15 @@ mod tests {
         );
         let hemisphere = CircularFov::new(Radians::new(FRAC_PI_2)).unwrap();
         assert_eq!(CircularFov::try_from(Fov::from(hemisphere)), Ok(hemisphere));
-        let cone = hemisphere.point(Ray::new(0., 0., 1.)).unwrap();
-        assert!(cone.contains(Ray::new(1., 0., 0.)).unwrap());
-        assert!(!cone.contains(Ray::new(1., 0., -1e-8)).unwrap());
+        let cone = hemisphere
+            .point(Ray::new(0., 0., 1.).expect("finite nonzero direction"))
+            .unwrap();
+        assert!(cone
+            .contains(Ray::new(1., 0., 0.).expect("finite nonzero direction"))
+            .unwrap());
+        assert!(!cone
+            .contains(Ray::new(1., 0., -1e-8).expect("finite nonzero direction"))
+            .unwrap());
     }
 
     #[test]
@@ -256,7 +264,7 @@ mod tests {
             assert_eq!(axis.y(), 0.);
             assert!((axis.z() + 0.8).abs() < 1e-15);
             assert!(cone.contains(axis).unwrap());
-            assert!(!cone.contains(axis.negate()).unwrap());
+            assert!(!cone.contains(-axis).unwrap());
         }
     }
 
@@ -264,11 +272,11 @@ mod tests {
     fn explicit_axis_resolves_narrow_cones_and_is_roll_invariant() {
         let cone = CircularFov::new(Radians::new(1e-10))
             .unwrap()
-            .point(Ray::new(1., 0., 0.))
+            .point(Ray::new(1., 0., 0.).expect("finite nonzero direction"))
             .unwrap();
         for offset in [5e-11, 2e-10] {
             for ray in [Ray::new(1., offset, 0.), Ray::new(1., 0., -offset)] {
-                assert_eq!(cone.contains(ray), Ok(offset < 1e-10));
+                assert_eq!(cone.contains(ray.unwrap()), Ok(offset < 1e-10));
             }
         }
     }
@@ -276,8 +284,10 @@ mod tests {
     #[test]
     fn rejects_invalid_radius_boresight_and_sight_line() {
         let fov = CircularFov::new(Radians::new(0.1)).unwrap();
-        let cone = fov.point(Ray::new(0., 1., 0.)).unwrap();
-        for x in [0., f64::INFINITY, f64::NAN, f64::MAX] {
+        let cone = fov
+            .point(Ray::new(0., 1., 0.).expect("finite nonzero direction"))
+            .unwrap();
+        for x in [0., f64::INFINITY, f64::NAN] {
             let p = Position::<Geocentric, ECEF, Kilometer>::new(
                 Kilometers::new(x),
                 Kilometers::new(0.),
@@ -288,13 +298,12 @@ mod tests {
                 SensorError::InvalidPosition
             );
         }
-        for x in [0., 2., f64::INFINITY, f64::NAN] {
-            let invalid = Ray::new_unchecked(x, 0., 0.);
-            assert_eq!(
-                fov.point(invalid).unwrap_err(),
-                SensorError::InvalidDirection
-            );
-            assert_eq!(cone.contains(invalid), Err(SensorError::InvalidDirection));
+        for x in [0., f64::INFINITY, f64::NAN] {
+            assert!(Ray::new(x, 0., 0.).is_err());
         }
+        let distant = Position::<Geocentric, ECEF, Kilometer>::new(f64::MAX, 0., 0.);
+        assert_eq!(fov.radial_nadir(&distant).unwrap().boresight().x(), -1.0);
+        let normalized = Ray::new(0., 2., 0.).unwrap();
+        assert!(cone.contains(normalized).unwrap());
     }
 }

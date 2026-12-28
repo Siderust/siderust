@@ -172,8 +172,11 @@ where
     U: LengthUnit,
 {
     fn transform(&self, jd: JulianDate) -> spherical::Position<C2, F2, U> {
-        let rotated: cartesian::Position<C2, F2, U> = self.to_cartesian().transform(jd);
-        spherical::Position::from_cartesian(&rotated)
+        let rotated: cartesian::Position<C2, F2, U> = self
+            .to_cartesian()
+            .expect("valid Cartesian projection")
+            .transform(jd);
+        spherical::Position::from_cartesian(&rotated).expect("valid coordinates")
     }
 }
 

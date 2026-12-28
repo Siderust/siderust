@@ -41,7 +41,7 @@ fn position_affine_operations() {
     let dist = p1.distance();
     assert!((dist.value() - 1.0).abs() < 1e-12);
 
-    let between = p1.distance_to(&p2);
+    let between = p1.try_distance_to(&p2).unwrap();
     assert!((between.value() - 2.0_f64.sqrt()).abs() < 1e-12);
 }
 

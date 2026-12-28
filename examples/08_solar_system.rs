@@ -81,7 +81,7 @@ fn section_vsop87_positions(jd: JulianDate) {
 
     let earth_h = Earth::vsop87a(jd);
     let mars_h = Mars::vsop87a(jd);
-    let earth_mars = earth_h.distance_to(&mars_h);
+    let earth_mars = earth_h.try_distance_to(&mars_h).unwrap();
 
     println!("Earth heliocentric distance: {:.6}", earth_h.distance());
     println!("Mars heliocentric distance:  {:.6}", mars_h.distance());
@@ -135,7 +135,11 @@ fn section_moon_and_lagrange_points(jd: JulianDate) {
     for lp in LAGRANGE_POINTS {
         println!(
             "  {:<12} in {:<10} -> lon={:>7.2} lat={:>6.2} r={:>5.2}",
-            lp.name, lp.parent_system, lp.position.azimuth, lp.position.polar, lp.position.distance
+            lp.name,
+            lp.parent_system,
+            lp.position.azimuth_angle(),
+            lp.position.polar_angle(),
+            lp.position.radial_distance()
         );
     }
     println!();

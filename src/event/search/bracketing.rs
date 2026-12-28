@@ -62,16 +62,16 @@ where
     let g = |t: Mjd| -> Quantity<V> { f(t) - threshold };
 
     let mut brackets = Vec::new();
-    let mut t = period.start;
+    let mut t = period.start();
     let mut prev = g(t);
 
-    while t < period.end {
+    while t < period.end() {
         let next_t = {
             let t_next = crate::time::ModifiedJulianDate::new((t.raw() + step).value());
-            if t_next.raw() <= period.end.raw() {
+            if t_next.raw() <= period.end().raw() {
                 t_next
             } else {
-                period.end
+                period.end()
             }
         };
         let next_v = g(next_t);
@@ -119,15 +119,15 @@ where
     let mut stack: Vec<Frame<V>> = Vec::new();
 
     // Initial pass at coarse step
-    let mut t = period.start;
+    let mut t = period.start();
     let mut prev = g(t);
-    while t < period.end {
+    while t < period.end() {
         let next_t = {
             let t_next = crate::time::ModifiedJulianDate::new((t.raw() + initial_step).value());
-            if t_next.raw() <= period.end.raw() {
+            if t_next.raw() <= period.end().raw() {
                 t_next
             } else {
-                period.end
+                period.end()
             }
         };
         let next_v = g(next_t);
@@ -143,23 +143,23 @@ where
     // Process stack: subdivide large steps where sign change detected
     while let Some(frame) = stack.pop() {
         if opposite_sign(frame.g_lo, frame.g_hi) {
-            let width = frame.period.end.raw() - frame.period.start.raw();
+            let width = frame.period.end().raw() - frame.period.start().raw();
             if width <= min_step + min_step {
                 brackets.push(frame.period);
             } else {
                 // Subdivide to find tighter bracket
                 let mid = crate::time::ModifiedJulianDate::new(
-                    (frame.period.start.raw() + width * 0.5).value(),
+                    (frame.period.start().raw() + width * 0.5).value(),
                 );
                 let g_mid = g(mid);
                 // Push both halves (will be processed)
                 stack.push(Frame {
-                    period: Interval::new(frame.period.start, mid),
+                    period: Interval::new(frame.period.start(), mid),
                     g_lo: frame.g_lo,
                     g_hi: g_mid,
                 });
                 stack.push(Frame {
-                    period: Interval::new(mid, frame.period.end),
+                    period: Interval::new(mid, frame.period.end()),
                     g_lo: g_mid,
                     g_hi: frame.g_hi,
                 });
@@ -167,7 +167,7 @@ where
         }
     }
 
-    brackets.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
+    brackets.sort_by(|a, b| a.start().partial_cmp(&b.start()).unwrap());
     brackets
 }
 
@@ -201,14 +201,14 @@ where
             // before it and a setting crossing after it.
             // Search backward from the extremum for the rising crossing
             let rise_bracket =
-                search_crossing_backward(Interval::new(period.start, ext.t), f, threshold);
+                search_crossing_backward(Interval::new(period.start(), ext.t), f, threshold);
             if let Some(br) = rise_bracket {
                 brackets.push(br);
             }
 
             // Search forward from the extremum for the setting crossing
             let set_bracket =
-                search_crossing_forward(Interval::new(ext.t, period.end), f, threshold);
+                search_crossing_forward(Interval::new(ext.t, period.end()), f, threshold);
             if let Some(br) = set_bracket {
                 brackets.push(br);
             }
@@ -216,11 +216,11 @@ where
     }
 
     // Deduplicate overlapping brackets
-    brackets.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap());
+    brackets.sort_by(|a, b| a.start().partial_cmp(&b.start()).unwrap());
     brackets.dedup_by(|a, b| {
         const TOL: Days = Days::new(1e-8); // 0.00000001 days ~ 0.86 seconds
-        let dt_start = (a.start.raw() - b.start.raw()).abs();
-        let dt_end = (a.end.raw() - b.end.raw()).abs();
+        let dt_start = (a.start().raw() - b.start().raw()).abs();
+        let dt_end = (a.end().raw() - b.end().raw()).abs();
         dt_start < TOL && dt_end < TOL
     });
     brackets
@@ -237,41 +237,43 @@ where
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
     let g = |t: Mjd| f(t) - threshold;
-    let range = search_period.end.raw() - search_period.start.raw();
+    let range = search_period.end().raw() - search_period.start().raw();
 
     // Expanding search: start near the extremum and step backward
-    let mut bracket = Interval::new(search_period.end, search_period.end);
-    let mut g_hi = g(bracket.end);
+    let mut bracket = Interval::new(search_period.end(), search_period.end());
+    let mut g_hi = g(bracket.end());
     let mut step = range * 0.1;
     if step < Days::new(1e-10) {
         step = range * 0.5;
     }
 
-    bracket.start = {
-        let t_prev = crate::time::ModifiedJulianDate::new((bracket.end.raw() - step).value());
-        if t_prev.raw() >= search_period.start.raw() {
+    let bound = {
+        let t_prev = crate::time::ModifiedJulianDate::new((bracket.end().raw() - step).value());
+        if t_prev.raw() >= search_period.start().raw() {
             t_prev
         } else {
-            search_period.start
+            search_period.start()
         }
     };
-    let mut g_lo = g(bracket.start);
+    bracket = Interval::new(bound, bracket.end());
+    let mut g_lo = g(bracket.start());
 
-    while bracket.start > search_period.start {
+    while bracket.start() > search_period.start() {
         if opposite_sign(g_lo, g_hi) {
             return Some(bracket);
         }
-        bracket.end = bracket.start;
         g_hi = g_lo;
-        bracket.start = {
-            let t_prev = crate::time::ModifiedJulianDate::new((bracket.start.raw() - step).value());
-            if t_prev.raw() >= search_period.start.raw() {
+        let bound = {
+            let t_prev =
+                crate::time::ModifiedJulianDate::new((bracket.start().raw() - step).value());
+            if t_prev.raw() >= search_period.start().raw() {
                 t_prev
             } else {
-                search_period.start
+                search_period.start()
             }
         };
-        g_lo = g(bracket.start);
+        bracket = Interval::new(bound, bracket.start());
+        g_lo = g(bracket.start());
     }
 
     // Check the final segment
@@ -293,40 +295,41 @@ where
     F: Fn(ModifiedJulianDate) -> Quantity<V>,
 {
     let g = |t: Mjd| f(t) - threshold;
-    let range = search_period.end.raw() - search_period.start.raw();
+    let range = search_period.end().raw() - search_period.start().raw();
 
-    let mut bracket = Interval::new(search_period.start, search_period.start);
-    let mut g_lo = g(bracket.start);
+    let mut bracket = Interval::new(search_period.start(), search_period.start());
+    let mut g_lo = g(bracket.start());
     let mut step = range * 0.1;
     if step < Days::new(1e-10) {
         step = range * 0.5;
     }
 
-    bracket.end = {
-        let t_next = crate::time::ModifiedJulianDate::new((bracket.start.raw() + step).value());
-        if t_next.raw() <= search_period.end.raw() {
+    let bound = {
+        let t_next = crate::time::ModifiedJulianDate::new((bracket.start().raw() + step).value());
+        if t_next.raw() <= search_period.end().raw() {
             t_next
         } else {
-            search_period.end
+            search_period.end()
         }
     };
-    let mut g_hi = g(bracket.end);
+    bracket = Interval::new(bracket.start(), bound);
+    let mut g_hi = g(bracket.end());
 
-    while bracket.end < search_period.end {
+    while bracket.end() < search_period.end() {
         if opposite_sign(g_lo, g_hi) {
             return Some(bracket);
         }
-        bracket.start = bracket.end;
         g_lo = g_hi;
-        bracket.end = {
-            let t_next = crate::time::ModifiedJulianDate::new((bracket.end.raw() + step).value());
-            if t_next.raw() <= search_period.end.raw() {
+        let bound = {
+            let t_next = crate::time::ModifiedJulianDate::new((bracket.end().raw() + step).value());
+            if t_next.raw() <= search_period.end().raw() {
                 t_next
             } else {
-                search_period.end
+                search_period.end()
             }
         };
-        g_hi = g(bracket.end);
+        bracket = Interval::new(bracket.end(), bound);
+        g_hi = g(bracket.end());
     }
 
     if opposite_sign(g_lo, g_hi) {
@@ -398,13 +401,13 @@ mod tests {
 
         // Verify brackets contain actual crossings
         for br in &brackets {
-            let g_lo = f(br.start) - Radians::new(10.0);
-            let g_hi = f(br.end) - Radians::new(10.0);
+            let g_lo = f(br.start()) - Radians::new(10.0);
+            let g_hi = f(br.end()) - Radians::new(10.0);
             assert!(
                 g_lo.signum() * g_hi.signum() <= 0.0,
                 "bracket [{}, {}] doesn't contain crossing: g_lo={}, g_hi={}",
-                br.start,
-                br.end,
+                br.start(),
+                br.end(),
                 g_lo,
                 g_hi
             );

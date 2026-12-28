@@ -214,9 +214,7 @@ impl<F: ReferenceFrame> DirectionAstroExt<F> for Direction<F> {
         (): FrameRotationProvider<F, F2>,
     {
         let rot: Rotation3 = frame_rotation_with::<F, F2, Ctx>(*jd, ctx);
-        let [x, y, z] = rot.apply_array([self.x(), self.y(), self.z()]);
-        // The result is still normalized (rotations preserve length)
-        Direction::new_unchecked(x, y, z)
+        (rot * self).relabel_frame_unchecked()
     }
 }
 
@@ -303,7 +301,7 @@ impl<F: ReferenceFrame> SphericalDirectionAstroExt<F> for spherical::Direction<F
         Ctx: TransformContext,
         (): FrameRotationProvider<F, F2>,
     {
-        let cart: Direction<F> = self.to_cartesian();
+        let cart: Direction<F> = self.to_cartesian().expect("finite nonzero direction");
         let cart_f2: Direction<F2> = cart.to_frame_with(jd, ctx);
         spherical::Direction::from_cartesian(&cart_f2)
     }
@@ -316,7 +314,7 @@ impl<F: ReferenceFrame> SphericalDirectionAstroExt<F> for spherical::Direction<F
     where
         Direction<F>: crate::coordinates::transform::horizontal::ToHorizontal,
     {
-        let cart = self.to_cartesian();
+        let cart = self.to_cartesian().expect("valid Cartesian projection");
         let horiz_cart = cart.to_horizontal(jd_tt, site);
         spherical::Direction::from_cartesian(&horiz_cart)
     }
@@ -330,7 +328,7 @@ impl<F: ReferenceFrame> SphericalDirectionAstroExt<F> for spherical::Direction<F
     where
         Direction<F>: crate::coordinates::transform::horizontal::ToHorizontal,
     {
-        let cart = self.to_cartesian();
+        let cart = self.to_cartesian().expect("valid Cartesian projection");
         let horiz_cart = cart.to_horizontal_precise(jd_tt, jd_ut1, site);
         spherical::Direction::from_cartesian(&horiz_cart)
     }
@@ -343,7 +341,7 @@ impl<F: ReferenceFrame> SphericalDirectionAstroExt<F> for spherical::Direction<F
     where
         Direction<F>: FromHorizontal,
     {
-        let cart = self.to_cartesian();
+        let cart = self.to_cartesian().expect("valid Cartesian projection");
         let equ_cart = DirectionAstroExt::to_equatorial(&cart, jd_tt, site);
         spherical::Direction::from_cartesian(&equ_cart)
     }
@@ -357,7 +355,7 @@ impl<F: ReferenceFrame> SphericalDirectionAstroExt<F> for spherical::Direction<F
     where
         Direction<F>: FromHorizontal,
     {
-        let cart = self.to_cartesian();
+        let cart = self.to_cartesian().expect("valid Cartesian projection");
         let equ_cart = DirectionAstroExt::to_equatorial_precise(&cart, jd_tt, jd_ut1, site);
         spherical::Direction::from_cartesian(&equ_cart)
     }
@@ -642,7 +640,7 @@ mod tests {
 
     #[test]
     fn test_direction_frame_transform() {
-        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0).unwrap();
         let jd = crate::J2000;
 
         // ICRS to EclipticMeanJ2000 includes a small frame-bias; don't assume exact axis invariance.
@@ -659,7 +657,7 @@ mod tests {
 
     #[test]
     fn test_direction_frame_transform_with_ctx() {
-        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0).unwrap();
         let ctx: AstroContext = AstroContext::default();
         let jd = crate::J2000;
 
@@ -673,7 +671,7 @@ mod tests {
 
     #[test]
     fn test_direction_frame_roundtrip() {
-        let dir = Direction::<ICRS>::new(1.0, 2.0, 3.0);
+        let dir = Direction::<ICRS>::new(1.0, 2.0, 3.0).unwrap();
         let jd = crate::J2000;
 
         let dir_ecl: Direction<EclipticMeanJ2000> = dir.to_frame(&jd);
@@ -760,7 +758,7 @@ mod tests {
 
     #[test]
     fn test_using_engine() {
-        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0).unwrap();
         let engine: AstroContext = AstroContext::default();
         let jd = crate::J2000;
 
@@ -776,7 +774,7 @@ mod tests {
     fn test_phantom_model_selection_affects_true_of_date_rotation() {
         use crate::astro::nutation::{Iau2006, Iau2006A};
 
-        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0);
+        let dir = Direction::<ICRS>::new(1.0, 0.0, 0.0).unwrap();
         let jd = crate::time::JulianDate::new(2_458_850.0);
         let ctx: AstroContext<DefaultEphemeris, DefaultEop> = AstroContext::default();
 
@@ -812,14 +810,14 @@ mod tests {
         use crate::coordinates::spherical;
         use crate::qtty::DEG;
 
-        let sph_dir = spherical::Direction::<ICRS>::new(45.0 * DEG, 30.0 * DEG);
+        let sph_dir = spherical::Direction::<ICRS>::new(45.0 * DEG, 30.0 * DEG).unwrap();
         let jd = crate::J2000;
 
         let sph_ecl: spherical::Direction<EclipticMeanJ2000> = sph_dir.to_frame(&jd);
 
         // Should be finite
-        assert!(sph_ecl.azimuth.is_finite());
-        assert!(sph_ecl.polar.is_finite());
+        assert!(sph_ecl.azimuth_angle().is_finite());
+        assert!(sph_ecl.polar_angle().is_finite());
     }
 
     #[test]
@@ -828,14 +826,24 @@ mod tests {
         use crate::coordinates::spherical;
         use crate::qtty::DEG;
 
-        let sph_dir = spherical::Direction::<ICRS>::new(123.0 * DEG, -45.0 * DEG);
+        let sph_dir = spherical::Direction::<ICRS>::new(123.0 * DEG, -45.0 * DEG).unwrap();
         let jd = crate::J2000;
 
         let sph_ecl: spherical::Direction<EclipticMeanJ2000> = sph_dir.to_frame(&jd);
         let sph_back: spherical::Direction<ICRS> = sph_ecl.to_frame(&jd);
 
-        assert!((sph_back.azimuth - sph_dir.azimuth).abs().value() < 1e-8);
-        assert!((sph_back.polar - sph_dir.polar).abs().value() < 1e-8);
+        assert!(
+            (sph_back.azimuth_angle() - sph_dir.azimuth_angle())
+                .abs()
+                .value()
+                < 1e-8
+        );
+        assert!(
+            (sph_back.polar_angle() - sph_dir.polar_angle())
+                .abs()
+                .value()
+                < 1e-8
+        );
     }
 
     #[test]
@@ -844,15 +852,25 @@ mod tests {
         use crate::coordinates::spherical;
         use crate::qtty::DEG;
 
-        let sph_dir = spherical::Direction::<ICRS>::new(90.0 * DEG, 0.0 * DEG);
+        let sph_dir = spherical::Direction::<ICRS>::new(90.0 * DEG, 0.0 * DEG).unwrap();
         let ctx: AstroContext = AstroContext::default();
         let jd = crate::J2000;
 
         let with_ctx: spherical::Direction<EclipticMeanJ2000> = sph_dir.to_frame_with(&jd, &ctx);
         let without_ctx: spherical::Direction<EclipticMeanJ2000> = sph_dir.to_frame(&jd);
 
-        assert!((with_ctx.azimuth - without_ctx.azimuth).abs().value() < 1e-15);
-        assert!((with_ctx.polar - without_ctx.polar).abs().value() < 1e-15);
+        assert!(
+            (with_ctx.azimuth_angle() - without_ctx.azimuth_angle())
+                .abs()
+                .value()
+                < 1e-15
+        );
+        assert!(
+            (with_ctx.polar_angle() - without_ctx.polar_angle())
+                .abs()
+                .value()
+                < 1e-15
+        );
     }
 
     // =====================================================================
@@ -874,10 +892,13 @@ mod tests {
         assert!(vec_ecl.x().is_finite() && vec_ecl.y().is_finite() && vec_ecl.z().is_finite());
 
         // Length should be preserved
-        let n0 = (vec.x() * vec.x() + vec.y() * vec.y() + vec.z() * vec.z()).scalar_sqrt();
+        let n0 = (vec.x() * vec.x() + vec.y() * vec.y() + vec.z() * vec.z())
+            .value()
+            .sqrt();
         let n1 =
             (vec_ecl.x() * vec_ecl.x() + vec_ecl.y() * vec_ecl.y() + vec_ecl.z() * vec_ecl.z())
-                .scalar_sqrt();
+                .value()
+                .sqrt();
         assert!((n0 - n1).abs() < 1e-12);
     }
 

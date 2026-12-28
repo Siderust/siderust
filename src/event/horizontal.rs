@@ -82,8 +82,9 @@ pub fn star_horizontal_with_policy(
     let gast = gast_iau2006(ut1, jd, nut.dpsi, nut.mean_obliquity);
     // The legacy policy can interpret the supplied angles directly as of-date.
     project(
-        &spherical::Direction::new_unchecked(dec_tod.to::<Degree>(), ra_tod.to::<Degree>()),
+        &spherical::Direction::try_new(dec_tod.to::<Degree>(), ra_tod.to::<Degree>())
+            .expect("finite spherical angles"),
         site,
-        affn::Rotation3::rz(-gast),
+        affn::Rotation3::rz(-gast).expect("finite rotation angles"),
     )
 }

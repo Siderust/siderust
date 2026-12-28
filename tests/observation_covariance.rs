@@ -98,7 +98,7 @@ fn check(actual: Matrix, reference: Matrix, tol: f64) {
 fn central_differences_in_both_frames() {
     let (sky, eq) = equatorial(&state(SITE), &state(TARGET), &covariance()).unwrap();
     let (azel, hz) = horizontal(&state(SITE), &state(TARGET), &covariance(), local()).unwrap();
-    assert!((sky.polar.value() - observe(TARGET, false)[1].to_degrees()).abs() < 1e-12);
+    assert!((sky.polar_angle().value() - observe(TARGET, false)[1].to_degrees()).abs() < 1e-12);
     assert!((azel.range.value() - observe(TARGET, true)[2]).abs() < 1e-8);
     assert!((azel.range_rate.value() - observe(TARGET, true)[3]).abs() < 1e-9);
     for (horizon, matrix) in [(false, eq.to_row_major()), (true, hz.to_row_major())] {

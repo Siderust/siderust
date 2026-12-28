@@ -56,8 +56,8 @@ fn main() {
         println!(
             "  {}. {} -> {}  ({})",
             idx + 1,
-            period.start,
-            period.end,
+            period.start(),
+            period.end(),
             hours
         );
     }

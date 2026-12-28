@@ -437,6 +437,7 @@ mod tests {
 
     fn site() -> Geodetic<ECEF> {
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0))
+            .expect("valid geodetic coordinates")
     }
 
     fn window(a: f64, b: f64) -> Interval<ModifiedJulianDate> {

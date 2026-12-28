@@ -5,6 +5,7 @@ observation geometry for astronomy and satellite mechanics. This manual explains
 how to run a calculation, choose the physical models and data it needs, and
 interpret the result.
 
+- [Migrate Rust code to affn 0.13](guides/affn-013-migration.md)
 - **Start here.** [Compute the Earth–Mars separation](getting-started/quickstart.md)
   with the default build and a fixed epoch.
 - **Do a calculation.** [Transform coordinates](guides/coordinate-transformations.md),

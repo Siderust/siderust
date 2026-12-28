@@ -143,6 +143,7 @@ where
 {
     let sin_theta = theta.sin();
     Direction::<F>::from_array([sin_theta * phi.cos(), sin_theta * phi.sin(), theta.cos()])
+        .expect("finite nonzero direction")
 }
 
 /// Map HEALPix colatitude/longitude radians directly to a canonical spherical direction.
@@ -152,5 +153,5 @@ where
 {
     let polar = Radians::new(FRAC_PI_2 - theta).to::<Degree>();
     let azimuth = Radians::new(phi).normalize().to::<Degree>().normalize();
-    spherical::Direction::<F>::new_unchecked(polar, azimuth)
+    spherical::Direction::<F>::try_new(polar, azimuth).expect("finite spherical angles")
 }

@@ -31,15 +31,15 @@ pub(crate) fn scan_labelled_crossings<F>(
 where
     F: Fn(Mjd) -> f64,
 {
-    if period.end <= period.start {
+    if period.end() <= period.start() {
         return Vec::new();
     }
 
     let step_days = step.value().max(MIN_SEGMENT_DAYS);
     let time_tol = time_tolerance.value().max(f64::EPSILON);
     let residual_tol = max_residual.max(POLY_ZERO_TOL);
-    let t_start = period.start;
-    let t_end = period.end;
+    let t_start = period.start();
+    let t_end = period.end();
 
     let mut labeled = Vec::new();
     let mut t = t_start;
@@ -119,8 +119,8 @@ where
 {
     let probe = (step_days * 0.25).clamp(1e-7, 1e-3);
     let t_days = mjd_days(t);
-    let start_days = mjd_days(period.start);
-    let end_days = mjd_days(period.end);
+    let start_days = mjd_days(period.start());
+    let end_days = mjd_days(period.end());
     let left_t = mjd_from_days((t_days - probe).max(start_days));
     let right_t = mjd_from_days((t_days + probe).min(end_days));
 

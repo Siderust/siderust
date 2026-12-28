@@ -193,11 +193,11 @@ fn audit_period(days: f64) -> Interval<ModifiedJulianDate> {
 fn bench_moon_evaluation(c: &mut Criterion) {
     let site = ROQUE_DE_LOS_MUCHACHOS.geodetic();
     let period = audit_period(30.0);
-    let cache = MoonAltitudeContext::new(period.start, period.end, site);
-    let positions = MoonPositionCache::new(period.start, period.end);
+    let cache = MoonAltitudeContext::new(period.start(), period.end(), site);
+    let positions = MoonPositionCache::new(period.start(), period.end());
     let context: AstroContext = AstroContext::default();
     let times: Vec<_> = (0..1024)
-        .map(|i| ModifiedJulianDate::new(period.start.value() + i as f64 * 30.0 / 1024.0))
+        .map(|i| ModifiedJulianDate::new(period.start().value() + i as f64 * 30.0 / 1024.0))
         .collect();
     let epochs: Vec<_> = times.iter().map(|t| t.to::<siderust::time::JD>()).collect();
 
@@ -250,8 +250,8 @@ fn bench_moon_evaluation(c: &mut Criterion) {
         group.bench_function(format!("build_context/{days}d"), |b| {
             b.iter(|| {
                 black_box(MoonAltitudeContext::new(
-                    black_box(window.start),
-                    black_box(window.end),
+                    black_box(window.start()),
+                    black_box(window.end()),
                     site,
                 ))
             })
@@ -262,7 +262,7 @@ fn bench_moon_evaluation(c: &mut Criterion) {
 
 fn bench_moon_event_windows(c: &mut Criterion) {
     let site = ROQUE_DE_LOS_MUCHACHOS.geodetic();
-    let polar = Geodetic::<ECEF>::new(18.95 * DEG, 69.65 * DEG, 0.0 * M);
+    let polar = Geodetic::<ECEF>::new(18.95 * DEG, 69.65 * DEG, 0.0 * M).unwrap();
     let opts = SearchOpts::default();
     for days in [1.0, 7.0, 30.0] {
         let window = audit_period(days);

@@ -58,15 +58,13 @@ fn mu_to_au3_d2(mu: GravitationalParameter) -> f64 {
 #[inline]
 fn solve_elliptic_anomaly(mean_anomaly: Radians, eccentricity: f64) -> Radians {
     let options = AnomalyOptions::try_new(100, 1e-15).expect("hardcoded anomaly options are valid");
-    Radians::new(
-        eccentric_from_mean(
-            MeanAnomaly::from_value(mean_anomaly.value()),
-            Eccentricity::new_unchecked(eccentricity),
-            options,
-        )
-        .expect("validated elliptic orbit must solve Kepler's equation")
-        .value(),
+    eccentric_from_mean(
+        MeanAnomaly::new(mean_anomaly),
+        Eccentricity::new_unchecked(eccentricity),
+        options,
     )
+    .expect("validated elliptic orbit must solve Kepler's equation")
+    .radians()
 }
 
 fn solve_hyperbolic_anomaly(mean_anomaly_radians: f64, eccentricity: f64) -> Option<f64> {
@@ -104,11 +102,12 @@ pub(crate) fn rotate_to_ecliptic(
     longitude_of_ascending_node: Degrees,
     true_anomaly_radians: f64,
 ) -> EclipticMeanJ2000<AstronomicalUnit> {
-    let orientation = ConicOrientation::new(
+    let orientation = ConicOrientation::try_new(
         inclination,
         longitude_of_ascending_node,
         argument_of_periapsis,
-    );
+    )
+    .expect("finite orbital angles");
     rotate_to_ecliptic_precomputed(
         radius_au,
         &orbital_rotation(&orientation),
@@ -564,7 +563,7 @@ mod tests {
             1.0 * AU,
             0.0167,
             Degrees::new(0.00005),
-            Degrees::new(-11.26064),
+            Degrees::new(348.73936),
             Degrees::new(102.94719),
             Degrees::new(100.46435),
             crate::J2000,

@@ -30,7 +30,9 @@ fn cartesian_direction_horizontal_extensions_round_trip() {
         Degrees::new(101.287),
         Degrees::new(-16.716),
     )
-    .to_cartesian();
+    .unwrap()
+    .to_cartesian()
+    .unwrap();
 
     // TT-only convenience path: UT1 is derived from the default EOP context.
     let horizontal = DirectionAstroExt::to_horizontal(&equatorial, &jd_tt, &site);
@@ -38,6 +40,7 @@ fn cartesian_direction_horizontal_extensions_round_trip() {
     let separation = equatorial
         .to_spherical()
         .angular_separation(&back.to_spherical())
+        .to::<siderust::qtty::Degree>()
         .value();
     assert!(
         separation < ANGULAR_EPSILON_DEG,
@@ -50,6 +53,7 @@ fn cartesian_direction_horizontal_extensions_round_trip() {
     let separation = equatorial
         .to_spherical()
         .angular_separation(&back.to_spherical())
+        .to::<siderust::qtty::Degree>()
         .value();
     assert!(
         separation < ANGULAR_EPSILON_DEG,
@@ -65,12 +69,16 @@ fn spherical_direction_horizontal_extensions_round_trip() {
     let equatorial = spherical::direction::EquatorialTrueOfDate::new(
         Degrees::new(101.287),
         Degrees::new(-16.716),
-    );
+    )
+    .unwrap();
 
     // TT-only spherical wrapper.
     let horizontal = SphericalDirectionAstroExt::to_horizontal(&equatorial, &jd_tt, &site);
     let back = SphericalDirectionAstroExt::to_equatorial(&horizontal, &jd_tt, &site);
-    let separation = equatorial.angular_separation(&back).value();
+    let separation = equatorial
+        .angular_separation(&back)
+        .to::<siderust::qtty::Degree>()
+        .value();
     assert!(
         separation < ANGULAR_EPSILON_DEG,
         "spherical TT-only round-trip separation: {separation} deg"
@@ -81,7 +89,10 @@ fn spherical_direction_horizontal_extensions_round_trip() {
         SphericalDirectionAstroExt::to_horizontal_precise(&equatorial, &jd_tt, &jd_ut1, &site);
     let back =
         SphericalDirectionAstroExt::to_equatorial_precise(&horizontal, &jd_tt, &jd_ut1, &site);
-    let separation = equatorial.angular_separation(&back).value();
+    let separation = equatorial
+        .angular_separation(&back)
+        .to::<siderust::qtty::Degree>()
+        .value();
     assert!(
         separation < ANGULAR_EPSILON_DEG,
         "spherical precise round-trip separation: {separation} deg"
@@ -98,12 +109,15 @@ fn topocentric_position_aliases_match_explicit_methods() {
     let equatorial_direction = spherical::direction::EquatorialTrueOfDate::new(
         Degrees::new(101.287),
         Degrees::new(-16.716),
-    );
-    let equatorial_spherical =
-        equatorial_direction.position_with_params::<Topocentric, Kilometer>(site, distance);
+    )
+    .unwrap();
+    let equatorial_spherical = equatorial_direction
+        .position_with_params::<Topocentric, Kilometer>(site, distance)
+        .unwrap();
     let equatorial = Position::<Topocentric, EquatorialTrueOfDate, Kilometer>::from_spherical(
         &equatorial_spherical,
-    );
+    )
+    .unwrap();
 
     let horizontal_explicit =
         TopocentricEquatorialExt::to_horizontal_position(&equatorial, &jd_ut1, &jd_tt);

@@ -158,7 +158,7 @@ pub fn body_deflection<F: ReferenceFrame>(
     let dx = sx + f * (q_hat[0] - s_dot_q * sx);
     let dy = sy + f * (q_hat[1] - s_dot_q * sy);
     let dz = sz + f * (q_hat[2] - s_dot_q * sz);
-    direction::Direction::<F>::normalize(dx, dy, dz)
+    direction::Direction::<F>::new(dx, dy, dz).expect("finite deflected direction")
 }
 
 /// Apply the Jovian gravitational light deflection.
@@ -269,7 +269,7 @@ pub fn solar_deflection_magnitude(
     let half = sun_angle * 0.5;
     let cot_half = half.cos() / half.sin().abs().max(1e-10);
     let scale_rad = AstronomicalUnits::new(SOLAR_SCHWARZSCHILD_AU) / sun_distance;
-    Radians::new(scale_rad * cot_half).to::<Arcsecond>()
+    Radians::new((scale_rad * cot_half).value()).to::<Arcsecond>()
 }
 
 /// Remove solar deflection from an apparent direction to get the geometric
@@ -303,7 +303,7 @@ pub fn solar_deflection_inverse<F: ReferenceFrame>(
     let gz = 2.0 * apparent.z() - deflected.z();
 
     // Re-normalize
-    direction::Direction::<F>::normalize(gx, gy, gz)
+    direction::Direction::<F>::new(gx, gy, gz).expect("finite geometric direction")
 }
 
 #[cfg(test)]
@@ -359,7 +359,7 @@ mod tests {
     fn vector_deflection_direction() {
         // Source at (1, 0, 0), Sun along (0, 0, -1) direction from observer
         // observer at 1 AU from Sun
-        let star = direction::EquatorialMeanJ2000::new(1.0, 0.0, 0.0);
+        let star = direction::EquatorialMeanJ2000::new(1.0, 0.0, 0.0).unwrap();
         let earth_sun_au = Displacement::<EMJ2000, AstronomicalUnit>::new(
             AstronomicalUnits::new(0.0),
             AstronomicalUnits::new(0.0),
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn scalar_magnitude_matches_vector_case_at_ninety_deg() {
-        let star = direction::EquatorialMeanJ2000::new(1.0, 0.0, 0.0);
+        let star = direction::EquatorialMeanJ2000::new(1.0, 0.0, 0.0).unwrap();
         let earth_sun_au = Displacement::<EMJ2000, AstronomicalUnit>::new(
             AstronomicalUnits::new(0.0),
             AstronomicalUnits::new(0.0),
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn no_deflection_when_at_sun() {
-        let star = direction::EquatorialMeanJ2000::new(1.0, 0.0, 0.0);
+        let star = direction::EquatorialMeanJ2000::new(1.0, 0.0, 0.0).unwrap();
         let earth_sun_au = Displacement::<EMJ2000, AstronomicalUnit>::new(
             AstronomicalUnits::new(0.0),
             AstronomicalUnits::new(0.0),
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn deflection_roundtrip() {
         // Apply deflection, then inverse, should recover original direction
-        let star = direction::EquatorialMeanJ2000::new(0.6, 0.7, 0.3742);
+        let star = direction::EquatorialMeanJ2000::new(0.6, 0.7, 0.3742).unwrap();
         let earth_sun_au = Displacement::<EMJ2000, AstronomicalUnit>::new(
             AstronomicalUnits::new(0.5),
             AstronomicalUnits::new(-0.3),

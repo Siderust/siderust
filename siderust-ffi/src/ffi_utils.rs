@@ -177,10 +177,12 @@ macro_rules! dispatch_subject {
                 $action
             }
             $crate::types::SiderustSubjectKind::Icrs => {
-                let __icrs_owned = siderust::coordinates::spherical::direction::ICRS::new(
-                    qtty::angular::Degrees::new(__subj.icrs_dir.azimuth_deg),
-                    qtty::angular::Degrees::new(__subj.icrs_dir.polar_deg),
-                );
+                let __icrs_owned =
+                    $crate::ffi_try!(siderust::coordinates::spherical::direction::ICRS::new(
+                        qtty::angular::Degrees::new(__subj.icrs_dir.azimuth_deg),
+                        qtty::angular::Degrees::new(__subj.icrs_dir.polar_deg),
+                    )
+                    .map_err(|_| $crate::error::SiderustStatus::InvalidArgument));
                 let $provider = &__icrs_owned;
                 $action
             }

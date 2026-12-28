@@ -52,8 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let site = SurfaceSite::<Moon>::new(20.0 * DEG, (-3.5) * DEG, 0.0 * M)?;
 
     // 2–3. Fixed ICRS direction toward the north celestial pole (unit vector).
-    // `new_unchecked` is safe here: (0,0,1) is already a unit vector.
-    let star = Direction::<ICRS>::new_unchecked(0.0, 0.0, 1.0);
+    let star = Direction::<ICRS>::new(0.0, 0.0, 1.0).unwrap();
 
     // 4–6. Evaluate geometric Alt/Az at J2000 TT with the default context.
     let ctx: AstroContext = AstroContext::default();

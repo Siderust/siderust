@@ -92,6 +92,7 @@ fn iau_moon_mean_earth_to_icrs(jd: JulianDate) -> Rotation3 {
         ninety - Degrees::new(delta).to::<Radian>(),
         Degrees::new(alpha).to::<Radian>() + ninety,
     )
+    .expect("finite rotation angles")
 }
 
 impl FrameRotationProvider<MoonIauMeanEarth, ICRS> for () {

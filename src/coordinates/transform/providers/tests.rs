@@ -1131,6 +1131,15 @@ fn test_true_of_date_to_itrf_roundtrip() {
 // =========================================================================
 
 #[test]
+fn provider_maps_icrs_galactic_pole_to_positive_z() {
+    let rotation = frame_rotation::<ICRS, Galactic>(crate::J2000, &AstroContext::default());
+    let ra = 192.85948_f64.to_radians();
+    let dec = 27.12825_f64.to_radians();
+    let [x, y, z] = rotation.apply_array([dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]);
+    assert!(x.abs() < 1e-9 && y.abs() < 1e-9 && (z - 1.0).abs() < 1e-12);
+}
+
+#[test]
 fn test_galactic_icrs_roundtrip() {
     let ctx = AstroContext::default();
     let jd = crate::J2000;
@@ -1239,7 +1248,9 @@ fn test_mars_bary_shift_is_nonzero() {
     let ctx = AstroContext::default();
     let jd = crate::J2000;
     let shift = center_shift::<Marscentric, Barycentric, EclipticMeanJ2000>(jd, &ctx);
-    let dist = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).scalar_sqrt();
+    let dist = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2])
+        .value()
+        .sqrt();
     // Mars is 1.2–1.7 AU from the Sun at J2000
     assert!(
         dist > 1.0 && dist < 2.0,
@@ -1294,7 +1305,9 @@ fn test_selenocentric_bary_shift_nonzero() {
     let ctx = AstroContext::default();
     let jd = crate::J2000;
     let shift = center_shift::<Selenocentric, Barycentric, EclipticMeanJ2000>(jd, &ctx);
-    let dist = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).scalar_sqrt();
+    let dist = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2])
+        .value()
+        .sqrt();
     // Moon is ~1 AU from barycenter (roughly same as Earth)
     assert!(
         dist > 0.9 && dist < 1.1,
@@ -1334,7 +1347,9 @@ fn test_pluto_bary_shift_nonzero() {
     let ctx = AstroContext::default();
     let jd = crate::J2000;
     let shift = center_shift::<Plutocentric, Barycentric, EclipticMeanJ2000>(jd, &ctx);
-    let dist = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).scalar_sqrt();
+    let dist = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2])
+        .value()
+        .sqrt();
     // Pluto is ~30–50 AU from the Sun
     assert!(
         dist > 25.0 && dist < 55.0,

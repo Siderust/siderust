@@ -39,9 +39,10 @@ mod tests {
             Degrees::new(45.0),
             Degrees::new(35.26438968275466),
             1.7320508075688772,
-        );
+        )
+        .unwrap();
         // Use affn's inherent method
-        let cart = sph.to_cartesian();
+        let cart = sph.to_cartesian().expect("valid Cartesian projection");
         let expected = cartesian::position::GCRS::new(1.0, 1.0, 1.0);
         assert_cartesian_eq!(
             &cart,
@@ -58,10 +59,13 @@ mod tests {
             Degrees::new(30.0),
             Degrees::new(60.0),
             5.0,
-        );
+        )
+        .unwrap();
         // Use affn's inherent methods
-        let cart = sph_original.to_cartesian();
-        let sph_converted = spherical::Position::from_cartesian(&cart);
+        let cart = sph_original
+            .to_cartesian()
+            .expect("valid Cartesian projection");
+        let sph_converted = spherical::Position::from_cartesian(&cart).unwrap();
         assert_spherical_eq!(
             &sph_original,
             &sph_converted,
