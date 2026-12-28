@@ -19,6 +19,7 @@
 //! [`crate::coordinates`], typed quantities in [`qtty`]) and return
 //! typed results:
 //!
+//! - [`uncertainty`] — first-order sky, range and range-rate covariance.
 //! - [`AzElRange`] — observer-relative azimuth, elevation, slant range,
 //!   range-rate, one-way light time, with explicit obstruction / mask
 //!   diagnostics.
@@ -63,6 +64,7 @@ pub mod occultation;
 pub mod orbit_relative;
 pub mod sensor;
 pub mod terrain_mask;
+pub mod uncertainty;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Flat re-exports for ergonomic access via `mission::geometry::*`
