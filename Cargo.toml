@@ -124,6 +124,8 @@ bench-internals = []
 [dependencies]
 # Alloc is always enabled: siderust is an orchestration crate built around Vec/String.
 affn = { version = "0.12.2", default-features = false, features = ["astro", "alloc"] }
+# Surface regions require affn 0.13. Keep existing coordinate APIs on 0.12.
+affn-regions = { package = "affn", version = "0.13", default-features = false, features = ["astro", "alloc"] }
 apside = { version = "0.6.0", default-features = false, features = ["alloc"] }
 optica = { version = "0.5", default-features = false, features = ["alloc"] }
 principia = { version = "0.7", default-features = false, features = ["alloc"] }

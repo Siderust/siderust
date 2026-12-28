@@ -126,6 +126,25 @@ For a terrestrial site, pass its time-dependent position in the same frame
 and center as both bodies to `Geometry::from_positions`. The search includes
 parallax but does not check whether the event is above the local horizon.
 
+## Surface overflight and sensor coverage
+
+Run [the ISS region example](33_surface_windows.rs) with
+`cargo run --locked --example 33_surface_windows` using default features.
+It reports half-open intervals in TT seconds from the historical TLE epoch.
+The circular sensor reaches the region before the ground track enters and
+loses it after the track exits. The 10 s scan can miss brief events even
+with 0.01 s boundary refinement. The model uses a 6371 km sphere, radial
+nadir and zero Earth orientation corrections.
+
+To migrate a client, parse geographic files and select the region in the
+application. Pass open lists of typed ECEF vertices to
+`Polygon::try_from_vertices`, including holes, then group the polygons with
+`SurfaceRegion::try_new`. Each edge follows the shorter great-circle arc.
+Check ring orientation and convert geodetic coordinates to the intended
+spherical convention explicitly. Replace point-in-polygon and crossing
+loops with `overflight_windows` and `coverage_windows`. Keep operational
+filters in the application.
+
 ## Satellite Visibility
 
 `cargo run --example 27_satellite_visibility` turns a TLE into ground-station

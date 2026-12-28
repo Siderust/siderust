@@ -11,6 +11,8 @@ Siderust brings coordinate transformations, planetary and lunar ephemerides, tim
 
 **[API documentation](https://docs.rs/siderust) · [Runnable examples](examples/README.md) · [Crates.io](https://crates.io/crates/siderust) · [Report an issue](https://github.com/Siderust/siderust/issues)**
 
+The [satellite region example](examples/33_surface_windows.rs) predicts overflight and circular nadir sensor coverage on a configurable sphere.
+
 ## Quick Start
 
 Add Siderust to a Rust project:
