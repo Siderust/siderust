@@ -38,6 +38,7 @@
 //! - [`CircularFov`] / [`PointedCone`] — validated sensor aperture, radial
 //!   nadir and explicit boresight containment. See the [trajectory example](sensor).
 //! - [`SphericalFootprint`] — radial sensor coverage bounded by the horizon.
+//! - [`surface`] — overflight and radial sensor coverage windows on spherical regions.
 //! - [`TerrainMask`] — piece-wise linear terrain-mask elevation profile.
 //! - [`LocalFrame`] — local east-north-up reference frame at an
 //!   observer site.
@@ -63,6 +64,7 @@ pub mod local_frame;
 pub mod occultation;
 pub mod orbit_relative;
 pub mod sensor;
+pub mod surface;
 pub mod terrain_mask;
 pub mod uncertainty;
 
@@ -78,4 +80,5 @@ pub use local_frame::LocalFrame;
 pub use occultation::{line_of_sight_obstructed, occultation_fraction};
 pub use orbit_relative::{beta_angle, local_solar_time, ltan};
 pub use sensor::{CircularFov, PointedCone, SensorError};
+pub use surface::{coverage_windows, overflight_windows, SurfaceRegion, WindowSearch};
 pub use terrain_mask::TerrainMask;

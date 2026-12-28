@@ -40,7 +40,7 @@ on a device, fits memory or achieves the required accuracy.
 | `qtty`, `coordinates`, `astro`, `time` | alloc | Typed quantities, transforms, Earth rotation and time conversions. Supply epochs and suitable time and EOP data. Check table coverage. A clock or file loader requires std. |
 | `ephemeris`, `bodies`, `targets` | alloc | Compact or full analytical series. Use the checked backend within its domain. Runtime file access and downloads require std. |
 | `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. No orbit firmware execution is claimed here. |
-| `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts) and sky indexing. Budget for collections. The optional `gnss` solver requires std. |
+| `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts and spherical region windows) and sky indexing. Budget for collections. The optional `gnss` solver requires std. |
 | `starlight`, `catalogs`, `checksum`, `formats` | alloc | In-memory data and TLE, SCK and SPK bytes. Filesystem access, CCSDS, IERS, IGS, ILRS, RINEX (including GPS phase tracking and LNAV evaluation) and VLBI modules require std. |
 | `atmosphere`, `photometry`, Lagrange centers | alloc candidates | Opt in with `atmosphere`, `photometry` or `lagrange-centers` respectively. The last enables serde. Only the atmosphere combination listed below was checked here. |
 | `runtime-data`, `spice`, `gnss`, `pod` and its extensions | std | Download/cache, kernel context, GNSS linear algebra and orbit determination enable std. `pod-doris` enables `doris` and `pod`. |
@@ -58,6 +58,7 @@ only. A core claim requires a linked workload without a global allocator.
 | --- | --- | --- |
 | qtty 0.8.7 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, core candidate |
 | affn 0.12.2 | Frames and affine geometry with alloc and astro | Passed, core candidate |
+| affn 0.13.0 (affn-regions) | Spherical regions with alloc and astro | See aggregate check below |
 | tempoch 0.11.4 | Time scales and offline tables with alloc | Rejected by tempoch-core, explicitly requires alloc |
 | sinum 0.5.1 | Numerical kernels with alloc, approx and calculus | Passed, core candidate |
 | principia 0.7.1 | Dynamics and force models with alloc | Passed with transitive alloc via affn, qtty and tempoch |
@@ -88,7 +89,7 @@ cargo +1.99.0 tree "${args[@]}" -e normal,no-proc-macro --format '{p} {f}'
 cargo +1.99.0 check "${args[@]}" --locked
 ```
 
-Apside also brings affn 0.13.0 and qtty 0.10.1. Inspect both versions
+Surface regions share affn 0.13.0 and qtty 0.10.1 with apside. The trajectory API retains affn 0.12.2 and qtty 0.8.7. The surface module bridges ECEF kilometres and angular radii in radians. Inspect both versions
 when diagnosing unification. The current lock uses apside for the role
 previously tracked under keplerian and sinum for numerical work including
 the former cheby dependency. The compact Archive graph includes

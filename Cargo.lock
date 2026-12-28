@@ -1762,6 +1762,7 @@ name = "siderust"
 version = "0.19.0"
 dependencies = [
  "affn 0.12.2",
+ "affn 0.13.0",
  "approx",
  "apside",
  "chrono",
