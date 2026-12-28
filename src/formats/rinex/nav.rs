@@ -18,8 +18,8 @@
 //! fields stay close to the broadcast representation so downstream code can
 //! choose how to convert them into propagated states.
 //!
-//! This module does not itself evaluate the broadcast model or perform
-//! orbit determination.
+//! For evaluation use [`broadcast::parse`]. It preserves the GPS time scale,
+//! health, fit and issue metadata required for record selection.
 //!
 //! ## References
 //!
@@ -48,13 +48,16 @@ use std::io::Write;
 use std::path::Path;
 use tempoch::{Time, UTC};
 
-/// One GPS broadcast navigation record (subset).
-#[derive(Debug, Clone)]
-pub struct GpsNavRecord {
+pub mod broadcast;
+
+/// GPS broadcast coefficients. The legacy reader uses UTC calendar labels.
+/// [`broadcast::parse`] specializes the clock epoch to GPS system time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GpsNavRecord<T: tempoch::Scale = UTC> {
     /// PRN identifier (e.g. `G01` → 1).
     pub prn: u8,
-    /// Time of clock (UTC).
-    pub toc: Time<UTC>,
+    /// Time of clock in the reader’s time convention.
+    pub toc: Time<T>,
     /// SV clock bias.
     pub af0: Seconds,
     /// SV clock drift (s/s — dimensionless rate; kept as scalar).
@@ -342,7 +345,7 @@ pub fn parse_rinex_nav_with_mode(text: &str, mode: ParseMode) -> Result<RinexNav
         let parse_body = |idx: usize, expected: usize| -> Result<Vec<f64>, FormatError> {
             let (ln, text) = collected[i + idx];
             let vals = collect_floats(text, ln + 1)?;
-            if vals.len() < expected && mode == ParseMode::Strict {
+            if vals.len() < expected {
                 return Err(FormatError::located(
                     "RINEX 3.05 §6.5",
                     FileLocation::at_line(ln + 1),
@@ -405,38 +408,45 @@ pub fn parse_rinex_nav_with_mode(text: &str, mode: ParseMode) -> Result<RinexNav
                 continue;
             }
         };
-        // Lines 6–7 are reserved / broadcast health — skipped but must parse.
-
-        let rec = GpsNavRecord {
-            prn,
-            toc,
-            af0: Seconds::new(af0),
-            af1,
-            af2,
-            iode: v1[0],
-            crs: Meters::new(v1[1]),
-            delta_n: AngularRate::new(v1[2]),
-            m0: Radians::new(v1[3]),
-            cuc: Radians::new(v2[0]),
-            e: v2[1],
-            cus: Radians::new(v2[2]),
-            sqrt_a: v2[3],
-            toe: Seconds::new(v3[0]),
-            cic: Radians::new(v3[1]),
-            omega0: Radians::new(v3[2]),
-            cis: Radians::new(v3[3]),
-            i0: Radians::new(v4[0]),
-            crc: Meters::new(v4[1]),
-            omega: Radians::new(v4[2]),
-            omega_dot: AngularRate::new(v4[3]),
-            idot: AngularRate::new(v5[0]),
-        };
-
+        let rec = coefficients(prn, toc, [af0, af1, af2], [&v1, &v2, &v3, &v4, &v5]);
         out.gps.push(rec);
         i += 8;
     }
 
     Ok(out)
+}
+
+// Both readers validate field counts before mapping the wire order.
+fn coefficients<T: tempoch::Scale>(
+    prn: u8,
+    toc: Time<T>,
+    [af0, af1, af2]: [f64; 3],
+    [v1, v2, v3, v4, v5]: [&[f64]; 5],
+) -> GpsNavRecord<T> {
+    GpsNavRecord {
+        prn,
+        toc,
+        af0: Seconds::new(af0),
+        af1,
+        af2,
+        iode: v1[0],
+        crs: Meters::new(v1[1]),
+        delta_n: AngularRate::new(v1[2]),
+        m0: Radians::new(v1[3]),
+        cuc: Radians::new(v2[0]),
+        e: v2[1],
+        cus: Radians::new(v2[2]),
+        sqrt_a: v2[3],
+        toe: Seconds::new(v3[0]),
+        cic: Radians::new(v3[1]),
+        omega0: Radians::new(v3[2]),
+        cis: Radians::new(v3[3]),
+        i0: Radians::new(v4[0]),
+        crc: Meters::new(v4[1]),
+        omega: Radians::new(v4[2]),
+        omega_dot: AngularRate::new(v4[3]),
+        idot: AngularRate::new(v5[0]),
+    }
 }
 
 /// Parse a Fortran D-notation float field.
@@ -657,6 +667,15 @@ G01 2024 01 01 00 00 00 1.234567E-04 5.678E-12 0.000E+00\n\
      1.000E-10\n\
      0.000E+00 0.000E+00 0.000E+00 0.000E+00\n\
      0.000E+00 0.000E+00 0.000E+00 0.000E+00\n";
+
+    #[test]
+    fn permissive_skips_short_coefficients() {
+        let short = VALID_RECORD.replace("1.000000E+00 2.000000E+01 3.456E-09 1.234567E+00", "1.0");
+        assert!(parse_rinex_nav_with_mode(&short, ParseMode::Permissive)
+            .unwrap()
+            .gps
+            .is_empty());
+    }
 
     #[test]
     fn strict_rejects_bad_float_field() {
