@@ -9,12 +9,13 @@
 //!
 //! ## Technical scope
 //! Entry points: [`altitude`], [`azimuth`], [`solar`], [`lunar`], [`planetary`],
-//! [`stellar`]. Internal coordinate support in [`horizontal`].
+//! [`stellar`], [`occultation`]. Internal coordinate support in [`horizontal`].
 
 pub mod altitude;
 pub mod azimuth;
 pub mod horizontal;
 pub mod lunar;
+pub mod occultation;
 pub mod planetary;
 pub mod solar;
 pub mod stellar;

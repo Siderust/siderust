@@ -110,6 +110,22 @@ cargo run --example 09_star_observability
 astrometry with a historical catalog and reports ambiguous candidates. See the
 [stellar cross-matching guide](../doc/guides/stellar-cross-matching.md).
 
+## Transits and occultations
+
+Run [the 2019 Mercury transit](32_mercury_transit.rs) with
+`cargo run --locked --example 32_mercury_transit` (default features).
+Times are TT seconds after midnight on November 11. The example uses
+barycentric VSOP87E positions, a geocentric observer and two light-time
+iterations for each disk. It reports the external and internal contacts,
+closest approach and maximum fraction of the Sun hidden by Mercury.
+The [published geocentric prediction](https://www.eclipsewise.com/oh/oh-figures/tm2019-Fig01.pdf)
+uses UT1 and DE430. Run `cargo test --locked --example 32_mercury_transit`
+for the comparison with the published conversion to TT.
+
+For a terrestrial site, pass its time-dependent position in the same frame
+and center as both bodies to `Geometry::from_positions`. The search includes
+parallax but does not check whether the event is above the local horizon.
+
 ## Satellite Visibility
 
 `cargo run --example 27_satellite_visibility` turns a TLE into ground-station
