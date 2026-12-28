@@ -125,6 +125,18 @@ GCRS sky pointing and ECEF-based azimuth, elevation, range and range rate.
 Angular standard deviations refer to tangent offsets. The first includes
 the cosine of declination or elevation. No external data are required.
 
+## GPS broadcast navigation
+
+Run [the offline GPS example](31_gps_broadcast.rs) with
+`cargo run --locked --example 31_gps_broadcast`. It evaluates G02 at
+00:15 GPST on 2010-07-01 and prints the ECEF state, clock and group delay.
+The [fixture](data/g02.rnx) retains the coefficients from lines 17–24 of
+[IGS brdc1820.10n](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/test/data/rinex/brdc1820.10n#L17-L24)
+with the header, epoch and field indentation converted to RINEX 3.
+Broadcast orbits typically have metre-scale errors. Compare the independent
+[implementation and precise orbit checks](../tests/gps_broadcast.rs)
+before interpreting the printed precision.
+
 ## GNSS geometry
 
 `cargo run --locked --features gnss --example 28_gnss_geometry` prints

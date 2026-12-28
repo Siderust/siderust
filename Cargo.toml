@@ -266,3 +266,7 @@ harness = false
 [[example]]
 name = "29_gnss_tracking"
 required-features = ["std"]
+
+[[example]]
+name = "31_gps_broadcast"
+required-features = ["std"]
