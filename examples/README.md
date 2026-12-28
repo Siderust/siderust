@@ -123,6 +123,16 @@ satellite bearings, elevation mask decisions and five DOP factors for a fixed
 receiver at three TT epochs. The synthetic ECEF snapshots illustrate how a
 rising satellite changes geometry. No navigation files or network are needed.
 
+## GPS phase tracking
+
+`cargo run --locked --example 29_gnss_tracking` uses the default features.
+A synthetic one-cycle L1 step produces one suspected slip and four arcs
+(two per carrier). Append `-- path/to/receiver.rnx` for GPS-time RINEX 3
+input with L1C and L2W. The illustrative 31 s gap limit assumes 30 s
+sampling. Tune both metre thresholds for receiver noise and observing
+conditions before using arc IDs to assign POD ambiguity parameters.
+See [the example](29_gnss_tracking.rs) for the policy.
+
 ## Solar System And Time
 
 - `08_solar_system`: solar-system body positions and comparisons.
