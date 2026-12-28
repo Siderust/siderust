@@ -116,6 +116,15 @@ astrometry with a historical catalog and reports ambiguous candidates. See the
 passes (AOS/LOS, maximum elevation) with the fallible altitude-event API. See the
 [satellite visibility guide](../doc/guides/satellite-visibility.md).
 
+## Observation covariance
+
+Run [the observation covariance example](30_observation_covariance.rs) with
+`cargo run --locked --example 30_observation_covariance`. Two independent
+satellite snapshots show how a 10 m position uncertainty per axis affects
+GCRS sky pointing and ECEF-based azimuth, elevation, range and range rate.
+Angular standard deviations refer to tangent offsets. The first includes
+the cosine of declination or elevation. No external data are required.
+
 ## GPS broadcast navigation
 
 Run [the offline GPS example](31_gps_broadcast.rs) with
