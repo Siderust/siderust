@@ -67,9 +67,10 @@ pub struct RinexObs {
     pub epochs: Vec<ObsEpoch>,
 }
 
-/// Parse a RINEX OBS file.
-pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
-    let mut br = BufReader::new(rdr);
+pub(super) fn read_header(
+    br: &mut impl BufRead,
+    gps_tracking: bool,
+) -> Result<RinexObs, FormatError> {
     let mut line = String::new();
 
     let mut marker = String::new();
@@ -85,6 +86,27 @@ pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
         }
         let label = line.get(60..).unwrap_or("").trim();
         let body = line.get(..60).unwrap_or("");
+        if gps_tracking {
+            match label {
+                "TIME OF FIRST OBS" | "TIME OF LAST OBS"
+                    if !matches!(body.get(43..).map(str::trim), Some("GPS" | "")) =>
+                {
+                    return Err(FormatError::Format("expected GPS observation times".into()))
+                }
+                "SYS / SCALE FACTOR"
+                    if body.starts_with('G')
+                        && body.get(2..6).and_then(|v| v.trim().parse::<u32>().ok()) != Some(1) =>
+                {
+                    return Err(FormatError::Format(format!(
+                        "unsupported {label} correction"
+                    )))
+                }
+                "RINEX VERSION / TYPE" if !body.trim_start().starts_with("3.") => {
+                    return Err(FormatError::Format("expected RINEX 3".into()))
+                }
+                _ => {}
+            }
+        }
         match label {
             "MARKER NAME" => marker = body.trim().to_string(),
             "APPROX POSITION XYZ" => {
@@ -116,8 +138,13 @@ pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
                 if !sys.is_ascii_alphabetic() {
                     continue;
                 }
-                let count: usize = body[1..6].trim().parse().unwrap_or(0);
-                let mut types: Vec<String> = body[7..]
+                let count: usize = body
+                    .get(1..6)
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
+                let mut types: Vec<String> = body
+                    .get(7..)
+                    .unwrap_or("")
                     .split_whitespace()
                     .map(|s| s.to_string())
                     .collect();
@@ -126,8 +153,24 @@ pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
                     if br.read_line(&mut cont)? == 0 {
                         break;
                     }
+                    if gps_tracking && cont.get(60..).map(str::trim) != Some("SYS / # / OBS TYPES")
+                    {
+                        return Err(FormatError::Format(
+                            "missing observation type continuation".into(),
+                        ));
+                    }
                     let c_body = cont.get(..60).unwrap_or("");
                     types.extend(c_body.split_whitespace().map(|s| s.to_string()));
+                }
+                if gps_tracking
+                    && (count == 0
+                        || types.len() != count
+                        || types.iter().any(|t| t.len() != 3 || !t.is_ascii())
+                        || obs_types.contains_key(&sys))
+                {
+                    return Err(FormatError::Format(
+                        "invalid RINEX observation types".into(),
+                    ));
                 }
                 types.truncate(count);
                 obs_types.insert(sys, types);
@@ -137,6 +180,23 @@ pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
         }
     }
 
+    Ok(RinexObs {
+        marker,
+        approx_xyz_m,
+        interval_s,
+        obs_types,
+        epochs: Vec::new(),
+    })
+}
+
+/// Parse a RINEX OBS file.
+///
+/// This legacy reader interprets calendar fields as UTC and discards lock
+/// indicators. For GPS-time carrier arcs use [`super::tracking::read_gps`].
+pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
+    let mut br = BufReader::new(rdr);
+    let mut obs = read_header(&mut br, false)?;
+    let mut line = String::new();
     // Epochs.
     let mut epochs = Vec::new();
     loop {
@@ -182,7 +242,7 @@ pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
             }
             let sat = row[..3].to_string();
             let sys = sat.chars().next().unwrap_or(' ');
-            let types = match obs_types.get(&sys) {
+            let types = match obs.obs_types.get(&sys) {
                 Some(t) => t.clone(),
                 None => Vec::new(),
             };
@@ -212,13 +272,8 @@ pub fn read_rinex_obs<R: Read>(rdr: R) -> Result<RinexObs, FormatError> {
         });
     }
 
-    Ok(RinexObs {
-        marker,
-        approx_xyz_m,
-        interval_s,
-        obs_types,
-        epochs,
-    })
+    obs.epochs = epochs;
+    Ok(obs)
 }
 
 /// Write a RINEX 3.04 observation file matching the layout produced by

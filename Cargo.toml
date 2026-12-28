@@ -262,3 +262,7 @@ required-features = ["gnss"]
 name = "horizon_batch"
 path = "benches/14_horizon_batch.rs"
 harness = false
+
+[[example]]
+name = "29_gnss_tracking"
+required-features = ["std"]
