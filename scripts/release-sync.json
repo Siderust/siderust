@@ -57,6 +57,12 @@
       ]
     },
     {
+      "path": "scripts/portable/Cargo.lock",
+      "packages": [
+        "siderust"
+      ]
+    },
+    {
       "path": "scripts/compact-esp32/Cargo.lock",
       "packages": [
         "siderust"

@@ -1,6 +1,6 @@
 # Portable capability matrix
 
-**Revision 1 · Siderust 0.19.0 · source baseline `238034e`**.
+**Revision 2 · Siderust 0.19.0 · source baseline `b1bce3a`**.
 The [workspace lockfile](../../Cargo.lock) fixes the dependency versions for
 this snapshot. Use the matrix shipped with the revision you build. The
 [feature reference](features-and-data.md) describes the scientific models,
@@ -56,7 +56,7 @@ only. A core claim requires a linked workload without a global allocator.
 
 | Dependency | Role and aggregate selection | Isolated check |
 | --- | --- | --- |
-| qtty 0.10.1 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, core candidate |
+| qtty 0.10.1 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, see the linked range conversion below |
 | affn 0.13.0 | Frames, affine geometry and spherical regions with alloc and astro | Passed, core candidate |
 | tempoch 0.12.1 | Time scales and offline tables with alloc | Passed, core candidate |
 | sinum 0.5.1 | Numerical kernels with alloc, approx and calculus | Passed, core candidate |
@@ -107,12 +107,12 @@ reproduction pin, independent of the project's minimum compiler policy.
 | `x86_64-unknown-linux-gnu` | Defaults | Library checked. |
 | Linux host | Compact only | Three compact tests passed and example 25 ran. The executable uses host std. |
 | `thumbv7em-none-eabihf` (Cortex-M) | Compact only, full pair, full pair plus serde and atmosphere | All three library checks passed. CI additionally checks the full pair with each option separately. |
-| `riscv32imac-unknown-none-elf` | Compact only | Library checked locally. Experimental outside the PR matrix. |
+| `riscv32imac-unknown-none-elf` | Compact only | Library checked locally. CI builds the offline consumer. |
 | `riscv32imc-unknown-none-elf` (ESP32-C3 class) | Compact only | Unsupported with this lockfile. The graph passes, but `spin 0.12.3` fails with E0599 at `AtomicU8::compare_exchange`. |
 | `xtensa-esp32-none-elf` | [Compact ESP32 harness](../../scripts/compact-esp32) | Experimental. Needs Espressif Rust with build-std for core and alloc. No verified toolchain or run in this snapshot. Its null global allocator still supplies an allocator. |
 
 Here “full pair” means `full-ephemeris,full-nutation`. Every explicit
-selection in this table disables defaults. Bare-metal checks stop before
+selection in this table disables defaults. The library checks stop before
 linking. Other combinations are unverified unless covered by a separate
 contract.
 
@@ -146,12 +146,64 @@ For a downstream app, repeat the graph check in its own workspace using
 with the actual consumer features. Use `-i PACKAGE@VERSION` to find the
 requesting paths. Test combined dependencies as well as each isolated profile.
 
+## Standalone consumer checks
+
+The [consumer](../../scripts/portable/Cargo.toml) has its own workspace and
+[lockfile](../../scripts/portable/Cargo.lock) so the host workspace cannot
+enable features on its behalf. Reproduce the revision 2 checks from the
+repository root with Rust 1.101.0 on Linux x86-64 or run the same CI job
+with stable Rust.
+
+```bash
+rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf
+manifest=scripts/portable/Cargo.toml
+cargo test --locked --manifest-path "$manifest" --lib --features offline
+for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
+  bash scripts/check-compact-features.sh "$target" core
+  bash scripts/check-compact-features.sh "$target" offline
+  cargo build --locked --manifest-path "$manifest" --target "$target" --release --bin core-distance
+  cargo build --locked --manifest-path "$manifest" --target "$target" --lib --features offline
+done
+```
+
+The [core binary](../../scripts/portable/src/bin/core-distance.rs) linked
+on both targets without a global allocator. It converts a runtime input
+from kilometres to metres using qtty alone. It has no board startup or
+memory map. This evidence covers only that operation. Siderust itself
+still requires alloc.
+
+The [offline library](../../scripts/portable/src/offline.rs) built on both
+targets. It needs an allocator in the final application, including for
+owned TLE data. Four host tests passed, including the range conversion.
+The host tests exercise these additional contracts.
+
+- For fixed mean J2000 directions, pass a UTC provider by value to
+  `AstroContext::<CompactEphemeris, _>::from_eop`. The checked batch path
+  uses the supplied TT epoch, bundled time conversions and IAU 2000B.
+  A synthetic DUT1 change of 0.4 s shifts equatorial altitude by about
+  6 arcseconds in this geometry. The test allows 1% and checks that a
+  missing sample returns an error.
+- The [compact Moon model](../guides/embedded.md) uses the caller's TT
+  epoch. The first DE440s lunar range must agree within 150 km and the
+  exclusive TDB upper bound must fail.
+- Supply a TLE, a Tempoch time context and nominal UTC minutes since epoch.
+  WGS-72/AFSPC propagation checks TEME components for Vallado cases 00005
+  and 04632 against the [reference vectors](../../tests/fixtures/sgp4/README.md)
+  within 1e-6 km and 1e-9 km/s, covering near and deep space respectively.
+
+The guard inspects normal target dependencies including the consumer.
+It rejects named std, clock and parallel features, legacy cheby, selected
+host packages and unexpected Siderust features. Core also rejects alloc.
+No target execution, firmware fit, stack, heap or timing budget follows
+from these builds. See the [validation guide](../../scripts/validation/README.md)
+for independent host references.
+
 ## Maintaining the matrix
 
 - Update affected rows, example commands, evidence revision and CI in the
   same PR as any change to a module, feature, dependency or data family.
   Increment the matrix revision when the contract changes. Preserve defaults
-  unless a reviewed migration documents the change. Revision 1 changes no defaults.
+  unless a reviewed migration documents the change. Revision 2 preserves the defaults.
 - On portable dependency edges set `default-features = false` and select
   only required capabilities. Forward `alloc` explicitly where optional.
   Let `std` include heap support and forward `dependency/std` or

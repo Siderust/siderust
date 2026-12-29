@@ -162,8 +162,17 @@ impl<Eph, Eop: Default> AstroContext<Eph, Eop> {
 }
 
 impl<Eph, Eop> AstroContext<Eph, Eop> {
-    /// Use a supplied provider without requiring it to implement Default.
-    pub(super) fn from_eop(eop: Eop) -> Self {
+    /// Bind an Earth orientation provider by value, without requiring `Default`.
+    ///
+    /// Select the ephemeris explicitly, e.g. `AstroContext::<CompactEphemeris, _>::from_eop(provider)`.
+    /// The provider owns its UTC coverage and fallback policy. For bounded
+    /// offline data, use [checked projections](super::horizontal::batch)
+    /// or [check coverage](Self::try_eop_at) before an infallible transform.
+    /// Construction performs no lookup or validation.
+    pub fn from_eop(eop: Eop) -> Self
+    where
+        Eop: EopProvider,
+    {
         Self {
             _ephemeris: PhantomData,
             eop,
