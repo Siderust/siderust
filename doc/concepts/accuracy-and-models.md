@@ -40,7 +40,9 @@ aberration (observer motion), gravitational deflection, and atmospheric
 refraction. Observer parallax follows from subtracting the site position
 from a finite target. A local equatorial or horizontal frame alone does
 not specify which corrections an API applies. Check the particular
-observation function and reference output before comparing.
+observation function and reference output before comparing. The shared
+[observation pipeline](../guides/apparent-observations.md) reports the
+requested class and the stages that actually ran.
 
 Record the Siderust revision and Cargo features, model/backend, input
 epoch and scale, units, target and origin, frame realization, site datum,

@@ -20,7 +20,7 @@
 //!   Order is fixed and documented; toggling individual stages on or
 //!   off does **not** reorder the others.
 //! - [`CorrectionOrder`] documents the canonical pipeline order:
-//!   `ProperMotion → LightTime → Aberration → LightDeflection`.
+//!   `ProperMotion → LightTime → LightDeflection → Aberration`.
 //! - [`AppliedCorrections`] reports back exactly which stages ran on
 //!   a given evaluation, for downstream diagnostics.
 //! - The policy is a runtime selector. Compile-time model selection
@@ -60,6 +60,14 @@ impl CorrectionPolicy {
     /// may extend it via the underlying
     /// [`crate::astro::light_deflection`] API).
     pub const LIGHT_DEFLECTION: Self = Self(1 << 3);
+    /// Apply diurnal or annual parallax by forming the observer-relative
+    /// line of sight to a finite-distance target.
+    pub const PARALLAX: Self = Self(1 << 4);
+    /// Apply atmospheric refraction to a topocentric horizon altitude.
+    ///
+    /// Refraction is an observed-place correction. It is independent of
+    /// the space-astrometry stages collected in [`Self::APPARENT`].
+    pub const REFRACTION: Self = Self(1 << 5);
     /// Geocentric apparent direction: proper motion + light-time +
     /// aberration + deflection.
     pub const APPARENT: Self = Self(
@@ -108,17 +116,17 @@ impl Default for CorrectionPolicy {
 ///    proper-motion / parallax interval.
 /// 2. **LightTime** iterates the target position back to the emission
 ///    epoch by `Δt = |r| / c`.
-/// 3. **Aberration** rotates the direction by `v_obs / c`.
-/// 4. **LightDeflection** bends the direction around the dominant
+/// 3. **LightDeflection** bends the direction around the dominant
 ///    Schwarzschild mass.
+/// 4. **Aberration** rotates the direction by `v_obs / c`.
 ///
 /// Order is **fixed**; toggling individual stages does not reorder
 /// the others.
 pub const CORRECTION_ORDER: [CorrectionPolicy; 4] = [
     CorrectionPolicy::PROPER_MOTION,
     CorrectionPolicy::LIGHT_TIME,
-    CorrectionPolicy::ABERRATION,
     CorrectionPolicy::LIGHT_DEFLECTION,
+    CorrectionPolicy::ABERRATION,
 ];
 
 /// Documented canonical pipeline ordering.
@@ -189,10 +197,10 @@ mod tests {
 
     #[test]
     fn correction_order_is_canonical_and_complete() {
-        // Order must be PM → LightTime → Aberration → LightDeflection.
+        // Order must be PM → LightTime → LightDeflection → Aberration.
         assert_eq!(CORRECTION_ORDER[0], CorrectionPolicy::PROPER_MOTION);
         assert_eq!(CORRECTION_ORDER[1], CorrectionPolicy::LIGHT_TIME);
-        assert_eq!(CORRECTION_ORDER[2], CorrectionPolicy::ABERRATION);
-        assert_eq!(CORRECTION_ORDER[3], CorrectionPolicy::LIGHT_DEFLECTION);
+        assert_eq!(CORRECTION_ORDER[2], CorrectionPolicy::LIGHT_DEFLECTION);
+        assert_eq!(CORRECTION_ORDER[3], CorrectionPolicy::ABERRATION);
     }
 }

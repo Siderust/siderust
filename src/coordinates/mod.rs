@@ -112,7 +112,7 @@
 //! - **cartesian**: Cartesian coordinate types and astronomical type aliases
 //! - **spherical**: Spherical coordinate types and astronomical extensions
 //! - **transform**: Generic transformations between coordinate systems and frames
-//! - **observation**: Observational state types (`Astrometric`, `Apparent`) and aberration
+//! - **observation**: Observational state types (`Astrometric`, `Apparent`), aberration, and the shared geometric/astrometric/apparent pipeline
 //!
 //! ## Prelude
 //!

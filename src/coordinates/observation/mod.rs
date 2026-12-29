@@ -71,12 +71,23 @@
 //! the same axes as the sightline. The wrappers perform that frame alignment
 //! for their supported inertial frames. Light-time, deflection, and atmospheric
 //! refraction are separate operations.
+//!
+//! [`observe_star`], [`observe_direction`], and [`observe_solar_system`]
+//! compose those stages through one typed request. The result reports the
+//! geometric, astrometric, or apparent class together with the requested
+//! and actually applied [`crate::astro::apparent::AppliedCorrections`].
 
 mod observational_direction;
 mod observer_state;
+mod pipeline;
 
 pub use observational_direction::{Apparent, Astrometric};
 pub use observer_state::ObserverState;
+pub use pipeline::{
+    observe_direction, observe_solar_system, observe_star, Observation, ObservationCenter,
+    ObservationClass, ObservationError, ObservationRequest, RefractionConditions,
+    SolarSystemTarget,
+};
 
 // Re-export aberration utilities for convenience
 pub use crate::astro::aberration::{

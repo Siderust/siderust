@@ -115,14 +115,16 @@ atmospheric refraction model. Frame bias, precession, and nutation describe
 axes. They apply to geometric sightlines as well as to physically corrected
 sightlines.
 
-Use the typed observation wrappers or the specific effect functions for
+Use `observe_star`, `observe_direction`, `observe_solar_system`,
+the typed observation wrappers, or the specific effect functions for
 explicit corrections. If a policy's required data or effect is unsupported,
 return an error. If the contract permits partial results, expose the applied
 stages through `AppliedCorrections`. Existing target and event interfaces can
 provide different levels of fidelity. In particular, the legacy stellar
 horizontal policy selects how input angles are interpreted and uses a fixed
 nutation model. A solver that needs full apparent observations should accept
-the appropriate observation evaluator at its boundary.
+the shared observation evaluator at its boundary. See the
+[apparent-observation guide](../guides/apparent-observations.md).
 
 When changing numerical paths, verify the applicable independent references
 and compare implementations at matching epochs, sites, and models. For a
