@@ -76,7 +76,7 @@ pub struct HorizontalObservation<B: BodySurfaceModel, U: LengthUnit = Meter> {
 
 impl<B: BodySurfaceModel, U: LengthUnit> HorizontalObservation<B, U> {
     // Runtime frame callers must validate their frame/site association first.
-    #[cfg(feature = "spice")]
+    #[cfg(any(feature = "spice", feature = "terrain"))]
     pub(crate) fn from_fixed_relative(
         site: &SurfaceSite<B>,
         relative: [Quantity<U>; 3],

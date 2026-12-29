@@ -77,6 +77,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | `atmosphere`   |         | Atmospheric tables and radiative transfer helpers |
 | `photometry`   |         | Photometric passbands and throughput unit (Johnson–Cousins UBVRI) |
 | `spice`        |         | High-level SPICE kernel context (`SpiceContext`, `KernelSet`); implies `std` |
+| `terrain`      |         | Build a geometric horizon from supplied elevations on WGS84 or a sphere. Enables `std` and `geographiclib-rs`. See the [terrain example](examples/34_terrain_horizon.rs). |
 | `gnss`         |         | Ground receiver visibility and unweighted dilution of precision (DOP). Enables `std` and `faer`. |
 | `pod`          |         | Precise Orbit Determination toolkit (WLS, EKF, force models, I/O); implies `std` |
 | `pod-parquet`  |         | Parquet residuals writer (implies `pod`) |
