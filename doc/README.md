@@ -12,7 +12,8 @@ interpret the result.
   [choose an ephemeris](guides/ephemeris-backends.md),
   [cross-match stellar catalogs](guides/stellar-cross-matching.md),
   [predict satellite visibility](guides/satellite-visibility.md), or
-  [observe from a lunar site](guides/lunar-observations.md).
+  [observe from a lunar site](guides/lunar-observations.md), or
+  [compare geometric and apparent observations](guides/apparent-observations.md).
   For specialized deployments, see [compact offline builds](guides/embedded.md)
   and [lunar geometry with SPICE kernels](guides/spice-kernels.md).
 - **Understand the result.** Read about [coordinates and reference frames](concepts/coordinates-and-frames.md),

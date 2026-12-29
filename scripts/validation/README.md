@@ -26,6 +26,14 @@ calls Vallado's compiled C++ implementation through the pinned python-sgp4
 package. See the [SGP4 fixture notes](../../tests/fixtures/sgp4/README.md)
 for provenance and tolerances.
 
+## Apparent observations
+
+`tests/apparent_observation.rs` compares the Vega apparent true-of-date
+place at TT JD 2460310.25 with pyerfa 2.0.1.5 `atci13`, after rotating the
+CIRS result to the true equinox with the returned equation of the origins.
+The acceptance residual is 1 arcsec. The bundled Vega record has no proper
+motion or parallax, matching the zero catalogue rates supplied to ERFA.
+
 ## Satellite visibility
 
 The [siderust-py Skyfield generator](https://github.com/Siderust/siderust-py/blob/7e15f002e461a81af08effa074676f3ae2c3401c/scripts/validation/satellite_visibility_skyfield.py)

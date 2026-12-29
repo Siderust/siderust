@@ -96,12 +96,14 @@ rather than a JPL DE binary-PCK realization.
 - `06_night_events`: night and twilight event calculations.
 - `07_moon_properties`: Moon position and illumination helpers.
 - `09_star_observability`: star altitude windows at an observatory.
+- `35_apparent_observation`: geometric, astrometric, and apparent Vega and Mars places.
 
 ```bash
 cargo run --example 05_target_tracking
 cargo run --example 06_night_events
 cargo run --example 07_moon_properties
 cargo run --example 09_star_observability
+cargo run --example 35_apparent_observation
 ```
 
 ## Stellar Catalogs

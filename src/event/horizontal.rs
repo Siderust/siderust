@@ -27,6 +27,10 @@ use crate::time::JulianDate;
 /// Applies the legacy IAU 2006/2000B precession-nutation-bias model, then
 /// projects the resulting true-of-date direction using GAST. A direction-only
 /// input carries no parallax information.
+///
+/// For an explicit geometric, astrometric, or apparent sightline with
+/// inspectable corrections, use
+/// [`crate::coordinates::observation::observe_direction`].
 pub fn star_horizontal(
     ra_j2000: crate::qtty::Degrees,
     dec_j2000: crate::qtty::Degrees,
