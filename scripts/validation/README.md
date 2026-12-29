@@ -41,7 +41,7 @@ cargo test --locked -p siderust --test satellite_visibility
 
 ## Spherical surface windows
 
-Run `cargo test --locked -p siderust --test surface_windows --example 33_surface_windows`.
+Run `cargo test --locked -p siderust --test surface_windows --test surface_windows_reference --example 33_surface_windows`.
 The analytic ECEF trajectory starts at JD 2451545 TT and travels east at
 1°/s. Meridian crossings give exact overflight times. At twice the sphere
 radius the horizon is 60° away, so a limb-filling sensor first reaches
@@ -49,21 +49,32 @@ longitude 65° at 35 s from a starting longitude of −30°. The ISS example
 separately exercises SGP4, TEME to ECEF rotation and NullEop as an
 integration check.
 
-Reproduce the independent off-track fixture from the repository root with
-Python 3 and GeographicLib 2.1:
+Independent window times live in
+`tests/reference_data/surface_windows_geographiclib.rs`. Regenerate or
+verify them from the repository root with Python 3 and GeographicLib 2.1:
 
 ```sh
 python3 -m venv /tmp/surface-reference
 /tmp/surface-reference/bin/pip install geographiclib==2.1
 /tmp/surface-reference/bin/python scripts/validation/surface_windows.py
+/tmp/surface-reference/bin/python scripts/validation/surface_windows.py --write \
+  tests/reference_data/surface_windows_geographiclib.rs
 ```
 
-The synthetic track stays on the equator at geocentric radius 7000 km.
-The triangle has (latitude, longitude) vertices (1°, 0°), (5°, 2°) and
-(5°, −2°). The reference minimizes distance along each geodesic edge
-on a 6371 km sphere and tests direct look angles against 23.5°.
-The expected entry and exit are 27.723060588 and 32.276939412 TT seconds.
-The regression allows 1 ms for inward bisection and 50 µs for epoch
-conversion (one binary64 Julian day increment near J2000 is about 40 µs).
-This checks footprint intersection and timing independently of the Rust
-geometry and search. It does not validate orbit propagation or measured EOP.
+The generator never calls Siderust, affn or sinum. GeographicLib supplies
+spherical inverse geodesics and azimuths on a 6371 km sphere. Membership
+uses azimuth winding. Distance to a minor-arc edge uses the spherical
+cross-track formula. A circular radial-nadir footprint uses the Washburn
+central-angle formulae, clipped by the visible limb. Isolated contacts
+shorter than 1 µs are dropped.
+
+The cases cover equatorial strips, an off-track triangle, holes and
+islands, the antimeridian, a polar cap, horizon-limited coverage, a short
+run, an isolated vertex and a higher-altitude sensor. The historical
+off-track triangle still enters and exits at 27.723060588 and
+32.276939412 TT seconds. The regression allows 1 ms for inward bisection
+and 50 µs for epoch conversion (one binary64 Julian day increment near
+J2000 is about 40 µs). This checks spherical geometry and timing
+independently of the Rust implementation. It does not validate orbit
+propagation or measured EOP. Agreement with the earlier analytic checks
+is regression evidence, not a substitute for this reference.
