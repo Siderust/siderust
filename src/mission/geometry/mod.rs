@@ -65,6 +65,8 @@ pub mod occultation;
 pub mod orbit_relative;
 pub mod sensor;
 pub mod surface;
+#[cfg(feature = "terrain")]
+pub mod terrain;
 pub mod terrain_mask;
 pub mod uncertainty;
 

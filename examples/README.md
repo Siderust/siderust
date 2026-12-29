@@ -126,6 +126,17 @@ For a terrestrial site, pass its time-dependent position in the same frame
 and center as both bodies to `Geometry::from_positions`. The search includes
 parallax but does not check whether the event is above the local horizon.
 
+## Terrain horizon
+
+Run [the terrain example](34_terrain_horizon.rs) with
+`cargo run --locked --features terrain --example 34_terrain_horizon`.
+It samples a synthetic WGS84 landscape every 2° in azimuth and every
+100 m out to 5 km. The instrument is 102 m above the ellipsoid, 2 m
+above the plain. At azimuth 90° the ridge rises to about 12.40°, hiding
+a star at 5.19° geometric altitude. No download or refraction model is needed.
+When substituting a real DEM, convert heights to the site's datum and
+return an error for voids. Narrow ridges can fall between samples.
+
 ## Surface overflight and sensor coverage
 
 Run [the ISS region example](33_surface_windows.rs) with

@@ -105,6 +105,8 @@ serde = [
     "optica/serde",
 ]
 photometry = ["qtty/photometry"]
+## Geodesic sampling for terrain horizon profiles.
+terrain = ["std", "dep:geographiclib-rs"]
 ## SPICE kernel context. Path-based loading requires `std`.
 spice = ["std"]
 atmosphere = []
@@ -132,6 +134,7 @@ sinum = { version = "0.5.1", default-features = false, features = ["alloc", "app
 tempoch = { version = "0.12.1", default-features = false, features = ["alloc"] }
 siderust-archive = { version = "0.3.2", default-features = false, features = ["jpl", "nutation", "gravity", "atmosphere", "pluto", "time"] }
 
+geographiclib-rs = { version = "0.2.7", default-features = false, optional = true }
 thiserror = { version = "2", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 paste = { version = "1.0", optional = true }
@@ -274,3 +277,7 @@ required-features = ["std"]
 [[example]]
 name = "32_mercury_transit"
 required-features = ["full-ephemeris"]
+
+[[example]]
+name = "34_terrain_horizon"
+required-features = ["terrain"]
