@@ -1,0 +1,19 @@
+[package]
+name = "portable-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[features]
+offline = ["dep:siderust"]
+
+[dependencies]
+qtty = { version = "0.10.1", default-features = false }
+siderust = { path = "../..", default-features = false, features = ["embedded-compact"], optional = true }
+
+[[bin]]
+name = "core-distance"
+test = false
+bench = false
