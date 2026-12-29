@@ -7,6 +7,8 @@
 //! open interiors. See [affn's region conventions](affn::spherical::region).
 //! The same sphere determines nadir and the sensor horizon. No terrain, WGS84
 //! ellipsoid, off-axis pointing, refraction or light-time correction is applied.
+//! Independent GeographicLib window checks for synthetic Earth-fixed tracks
+//! are described with the crate validation notes.
 //!
 //! # Search contract
 //!

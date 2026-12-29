@@ -145,7 +145,9 @@ It reports half-open intervals in TT seconds from the historical TLE epoch.
 The circular sensor reaches the region before the ground track enters and
 loses it after the track exits. The 10 s scan can miss brief events even
 with 0.01 s boundary refinement. The model uses a 6371 km sphere, radial
-nadir and zero Earth orientation corrections.
+nadir and zero Earth orientation corrections. Independent GeographicLib
+window times for synthetic Earth-fixed tracks are recorded in
+[the validation notes](../scripts/validation/README.md#spherical-surface-windows).
 
 To migrate a client, parse geographic files and select the region in the
 application. Pass open lists of typed ECEF vertices to

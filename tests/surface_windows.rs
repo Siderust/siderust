@@ -183,7 +183,7 @@ fn off_track_geographiclib_contacts() {
         .unwrap()
         .is_empty());
     let windows = coverage_windows(&TRACK, &area, cone(23.5), &ctx, q, search(1.)).unwrap();
-    // scripts/validation/surface_windows.py
+    // Independent GeographicLib fixture: tests/surface_windows_reference.rs
     check(&windows, &[(27.723060588, 32.276939412)]);
 }
 
