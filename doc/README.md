@@ -15,7 +15,8 @@ interpret the result.
   [observe from a lunar site](guides/lunar-observations.md), or
   [compare geometric and apparent observations](guides/apparent-observations.md),
   or [point a spacecraft at a target](guides/target-pointing.md),
-  or [propagate a DSST trajectory](guides/dsst-propagation.md).
+  or [propagate a DSST trajectory](guides/dsst-propagation.md),
+  or [propagate a maneuver schedule](guides/maneuver-propagation.md).
   For specialized deployments, see [compact offline builds](guides/embedded.md)
   and [lunar geometry with SPICE kernels](guides/spice-kernels.md).
 - **Understand the result.** Read about [coordinates and reference frames](concepts/coordinates-and-frames.md),
