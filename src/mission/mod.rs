@@ -25,6 +25,8 @@
 //!   sensors and maneuvers.
 //! - [`pointing`]: prescribed Sun, Earth, terrestrial and celestial pointing
 //!   with yaw steering.
+//! - [`maneuver`]: maneuver scheduling, piecewise trajectories and propagator
+//!   capability checks.
 //!
 //! ## References
 //!
@@ -37,6 +39,7 @@
 
 pub mod context;
 pub mod geometry;
+pub mod maneuver;
 pub mod pointing;
 pub mod site;
 pub mod spacecraft;
