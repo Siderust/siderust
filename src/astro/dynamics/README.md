@@ -78,5 +78,7 @@ assert!(propagated.epoch.value() > state.epoch.value());
 - Astronomy-specific runtime dependencies stay in `DynamicsContext`; generic
   `principia` models do not own atmosphere, ephemeris, or EOP state.
 - Earth low-degree gravity providers remain in `astro/dynamics/gravity`.
-- Optional [`astro::dsst`](../dsst.rs) adapters translate the same providers into
-  Apside DSST inputs. They do not install defaults or propagate a trajectory.
+- Optional [`astro::dsst`](../dsst/mod.rs) adapters translate the same providers into
+  Apside DSST inputs. [`astro::dsst::trajectory`](../dsst/trajectory.rs) then
+  propagates a mean state and reconstructs osculating Cartesian samples. The
+  adapters install no defaults.

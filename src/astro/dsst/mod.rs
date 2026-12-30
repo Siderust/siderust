@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
-//! Explicit Siderust adapters from astronomy providers to Apside DSST inputs.
+//! Explicit Siderust adapters from astronomy providers to Apside DSST inputs,
+//! and a typed mean/osculating trajectory built from those models.
 //!
-//! These adapters do not propagate a trajectory and do not install default
-//! gravity, Earth orientation, ephemeris, atmosphere, illumination or
-//! spacecraft properties. Callers select each source, truncation and
-//! approximation. Apside owns the averaged force models; this module only
-//! translates typed Siderust context into those model inputs.
+//! The adapters do not install default gravity, Earth orientation, ephemeris,
+//! atmosphere, illumination or spacecraft properties. Callers select each
+//! source, truncation and approximation. Apside owns the averaged force
+//! models; this module translates typed Siderust context into those model
+//! inputs and exposes propagation through [`trajectory`].
 //!
 //! # Frames, centers and time
 //!
@@ -74,6 +75,9 @@ use crate::qtty::{
     Ratios, SquareMeters,
 };
 use crate::time::{JulianDate, Time, JD, TT, UTC};
+
+pub mod trajectory;
+pub use trajectory::{icrs_from_gcrs, DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy};
 
 const WGS84_A_KM: f64 = 6_378.137;
 const WGS84_F: f64 = 1.0 / 298.257_223_563;
