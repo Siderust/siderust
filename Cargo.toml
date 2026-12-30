@@ -138,9 +138,9 @@ bench-internals = []
 [dependencies]
 # Alloc is always enabled: siderust is an orchestration crate built around Vec/String.
 affn = { version = "0.13.0", default-features = false, features = ["astro", "alloc"] }
-apside = { version = "0.6.0", default-features = false, features = ["alloc"] }
+apside = { version = "0.6.0", default-features = false, features = ["alloc", "maneuvers"] }
 optica = { version = "0.6.0", default-features = false, features = ["alloc"] }
-principia = { version = "0.8.0", default-features = false, features = ["alloc"] }
+principia = { version = "0.8.0", default-features = false, features = ["alloc", "astro"] }
 qtty = { version = "0.10.1", default-features = false, features = ["alloc", "astro", "density", "frequency", "radiometry", "satellite"] }
 sinum = { version = "0.5.1", default-features = false, features = ["alloc", "approx", "calculus"] }
 tempoch = { version = "0.12.1", default-features = false, features = ["alloc"] }

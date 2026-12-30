@@ -54,7 +54,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d1f69bb83fb5cfc9d94f191e2912fd0fefb44b6b22142b705edda2dc046a24d"
 dependencies = [
  "affn",
+ "principia",
  "qtty",
+ "tempoch-core",
  "thiserror",
 ]
 
