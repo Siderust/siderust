@@ -241,3 +241,11 @@ and slant range for an explicitly radial lunar site. See
 `cargo run --locked --example 25_embedded_compact --no-default-features --features embedded-compact`
 runs the offline Sun, Moon, and Mars workflow. See the
 [compact guide](../doc/guides/embedded.md) for coverage and assumptions.
+
+## Shared spacecraft attitude
+
+`cargo run --locked --example 36_spacecraft_context` runs an instantaneous
+sensor and impulse example in ICRS axes at a supplied TT epoch. A quarter
+turn maps body +X to inertial +Y. The sensor points along +Y and the
+constant-mass impulse increases the +Y velocity from 7.5 to 7.55 km/s.
+[Example source](36_spacecraft_context.rs).
