@@ -29,6 +29,9 @@
 //!   capability checks.
 //! - [`environment`]: explicit atmosphere, radiation, gravity and magnetic
 //!   adapters for attitude-dependent drag, SRP, propulsion and torques.
+//! - [`attitude`]: prescribed and dynamic attitude trajectories, optional
+//!   coupled orbit-attitude propagation, and shared sensor, communication
+//!   and force consumers.
 //!
 //! ## References
 //!
@@ -39,6 +42,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attitude;
 pub mod context;
 pub mod environment;
 pub mod geometry;

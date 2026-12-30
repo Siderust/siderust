@@ -299,3 +299,13 @@ two-body Earth field, the 2020 tilted dipole and VSOP87. DSST and SGP4
 sources are outside this instantaneous load path.
 [Example source](39_attitude_environment.rs). See the
 [attitude environment guide](../doc/guides/attitude-environment.md).
+
+## Attitude trajectories and coupled propagation
+
+`cargo run --locked --example 40_attitude_propagation` evaluates a
+prescribed identity attitude, a short torque-free rigid-body arc and a
+coupled two-body arc for a circular LEO in ICRS axes at J2000 TT. The
+example also reports sensor coverage, a communication link and the
+inertial direction of a body force.
+[Example source](40_attitude_propagation.rs). See the
+[attitude propagation guide](../doc/guides/attitude-propagation.md).

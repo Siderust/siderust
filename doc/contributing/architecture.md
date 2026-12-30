@@ -13,7 +13,7 @@ and datasets.
 | `siderust-archive` | Scientific datasets, manifests, provenance, coefficient accessors, and optional acquisition. |
 | `apside` | Two-body propagation, Kepler equation and anomaly solvers, Lambert transfers, orbit-relative alignment laws, and optional DSST mean-element models. |
 | `sinum` | Reusable Chebyshev approximation, evaluation, and calculus. |
-| `principia` | Numerical dynamics, force-model primitives, integrators, and covariance machinery. |
+| `principia` | Numerical dynamics, force-model primitives, integrators, covariance machinery, attitude providers, rigid-body kernels and coupled orbit-attitude steps. |
 | `optica` | Typed optics, spectra, and radiative-transfer primitives. |
 
 Siderust and Apside 0.6 share the same affn and qtty types for Lambert

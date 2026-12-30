@@ -48,5 +48,6 @@ by about 20 km near the poles. Tesseral gravity and the dipole omit polar
 motion, precession and nutation. Evaluation borrows providers, facets and
 engines; it allocates only when a provider allocates.
 
-See also [target pointing](target-pointing.md) and the
+See also [target pointing](target-pointing.md),
+[attitude trajectories](attitude-propagation.md) and the
 [shared spacecraft context](../../examples/README.md#shared-spacecraft-attitude).
