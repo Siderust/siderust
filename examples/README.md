@@ -244,6 +244,14 @@ density and an explicit zero-correction EOP provider into Apside DSST inputs.
 The example prints the recovered J2, tesseral count, ERA, Sun distance and a
 LEO density sample. It does not propagate a trajectory.
 
+## DSST trajectory sampling
+
+`cargo run --locked --features dsst --example 38_dsst_trajectory` initializes a
+circular LEO state, propagates the two-body mean state for one hour and prints
+the reconstructed osculating ICRS position. The example also reports the
+residual against two-body Kepler propagation. See the
+[DSST propagation guide](../doc/guides/dsst-propagation.md).
+
 ## Compact offline ephemerides
 
 `cargo run --locked --example 25_embedded_compact --no-default-features --features embedded-compact`

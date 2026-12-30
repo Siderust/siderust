@@ -82,7 +82,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | `pod`          |         | Precise Orbit Determination toolkit (WLS, EKF, force models, I/O); implies `std` |
 | `pod-parquet`  |         | Parquet residuals writer (implies `pod`) |
 | `pod-doris`    |         | DORIS RINEX observation parser (implies `pod`) |
-| `dsst`         |         | Explicit adapters from Siderust providers to Apside DSST model inputs |
+| `dsst`         |         | Explicit adapters from Siderust providers to Apside DSST models, plus mean propagation and osculating trajectory sampling |
 | `runtime-data` |         | Runtime dataset-loading helpers via `siderust-archive`; implies `std` |
 
 > **`no_std`:** disable defaults and select `embedded-compact` or `full-ephemeris`.

@@ -54,6 +54,11 @@ name = "36_dsst_context"
 path = "examples/36_dsst_context.rs"
 required-features = ["dsst"]
 
+[[example]]
+name = "38_dsst_trajectory"
+path = "examples/38_dsst_trajectory.rs"
+required-features = ["dsst"]
+
 [[test]]
 name = "pod_smoke"
 path = "tests/pod_smoke.rs"
@@ -71,6 +76,11 @@ required-features = ["spice"]
 [[test]]
 name = "dsst_context"
 path = "tests/dsst_context.rs"
+required-features = ["dsst"]
+
+[[test]]
+name = "dsst_trajectory"
+path = "tests/dsst_trajectory.rs"
 required-features = ["dsst"]
 
 [features]
@@ -130,7 +140,7 @@ pod = ["std", "serde", "dep:faer", "dep:hex", "dep:sha2"]
 pod-parquet = ["pod", "dep:parquet"]
 ## DORIS RINEX observation parser inside `pod::io`.
 pod-doris = ["pod", "doris"]
-## DSST environment adapters over Apside mean-element models.
+## DSST environment adapters and mean/osculating trajectory sampling.
 dsst = ["apside/dsst", "principia/astro"]
 ## Internal baseline helpers for Criterion benchmarks (not part of the stable API).
 bench-internals = []
