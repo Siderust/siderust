@@ -1,6 +1,7 @@
 # Portable capability matrix
 
-**Revision 2 · Siderust 0.19.0 · source baseline `b1bce3a`**.
+**Revision 3 · Siderust 0.19.0**. The baseline library checks below are
+from `b1bce3a`. The standalone firmware checks use the consumer in this revision.
 The [workspace lockfile](../../Cargo.lock) fixes the dependency versions for
 this snapshot. Use the matrix shipped with the revision you build. The
 [feature reference](features-and-data.md) describes the scientific models,
@@ -39,7 +40,7 @@ on a device, fits memory or achieves the required accuracy.
 | --- | --- | --- |
 | `qtty`, `coordinates`, `astro`, `time` | alloc | Typed quantities, transforms, Earth rotation and time conversions. Supply epochs and suitable time and EOP data. Check table coverage. A clock or file loader requires std. |
 | `ephemeris`, `bodies`, `targets` | alloc | Compact or full analytical series. Use the checked backend within its domain. Runtime file access and downloads require std. |
-| `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. No orbit firmware execution is claimed here. |
+| `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. See the firmware smoke cases below for two exercised TEME states. |
 | `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts and spherical region windows) and sky indexing. Budget for collections. Applying a `TerrainMask` needs only alloc. The optional `gnss` solver requires std. |
 | `starlight`, `catalogs`, `checksum`, `formats` | alloc | In-memory data and TLE, SCK and SPK bytes. Filesystem access, CCSDS, IERS, IGS, ILRS, RINEX (including GPS phase tracking and LNAV evaluation) and VLBI modules require std. |
 | `atmosphere`, `photometry`, Lagrange centers | alloc candidates | Opt in with `atmosphere`, `photometry` or `lagrange-centers` respectively. The last enables serde. Only the atmosphere combination listed below was checked here. |
@@ -108,8 +109,8 @@ reproduction pin, independent of the project's minimum compiler policy.
 | `x86_64-unknown-linux-gnu` | Defaults | Library checked. |
 | Linux host | Compact only | Three compact tests passed and example 25 ran. The executable uses host std. |
 | `thumbv7em-none-eabihf` (Cortex-M) | Compact only, full pair, full pair plus serde and atmosphere | All three library checks passed. CI additionally checks the full pair with each option separately. |
-| `riscv32imac-unknown-none-elf` | Compact only | Library checked locally. CI builds the offline consumer. |
-| `riscv32imc-unknown-none-elf` (ESP32-C3 class) | Compact only | Unsupported with this lockfile. The graph passes, but `spin 0.12.3` fails with E0599 at `AtomicU8::compare_exchange`. |
+| `riscv32imac-unknown-none-elf` | Compact only | Library checked locally. The offline firmware also runs in QEMU. |
+| `riscv32imc-unknown-none-elf` (ESP32-C3) | Core firmware | Linked with the ESP32-C3 runtime and linker layout. Board execution is unverified. Compact Siderust remains unsupported with this lockfile because `spin 0.12.3` needs atomic compare-and-swap. |
 | `xtensa-esp32-none-elf` | [Compact ESP32 harness](../../scripts/compact-esp32) | Experimental. Needs Espressif Rust with build-std for core and alloc. No verified toolchain or run in this snapshot. Its null global allocator still supplies an allocator. |
 
 Here “full pair” means `full-ephemeris,full-nutation`. Every explicit
@@ -147,64 +148,77 @@ For a downstream app, repeat the graph check in its own workspace using
 with the actual consumer features. Use `-i PACKAGE@VERSION` to find the
 requesting paths. Test combined dependencies as well as each isolated profile.
 
-## Standalone consumer checks
+## Standalone firmware smoke tests
 
 The [consumer](../../scripts/portable/Cargo.toml) has its own workspace and
-[lockfile](../../scripts/portable/Cargo.lock) so the host workspace cannot
-enable features on its behalf. Reproduce the revision 2 checks from the
-repository root with Rust 1.101.0 on Linux x86-64 or run the same CI job
-with stable Rust.
+[lockfile](../../scripts/portable/Cargo.lock). Startup, memory maps and serial
+reporting live in the consumer. The firmware runs without a filesystem,
+network or clock. Only the QEMU status messages and exit codes use semihosting.
+
+| Target | Board configuration | Workload and evidence |
+| --- | --- | --- |
+| `thumbv7em-none-eabihf` | QEMU `mps2-an386` (Cortex-M4F) | Core and offline firmware linked and executed. |
+| `riscv32imac-unknown-none-elf` | QEMU RV32 `virt`, one hart in machine mode | Core and offline firmware linked and executed. |
+| `riscv32imc-unknown-none-elf` | ESP32-C3, `esp-hal` 1.2.2, UART | Core firmware ELF linked. Flashing and execution are unverified. |
+
+Use Rust **1.101.0** and QEMU **11.0.3** to reproduce the local runs on Linux.
+[CI](../../.github/workflows/github-ci.yml) uses stable Rust and the runner's
+QEMU packages. On Ubuntu 24.04 these are `qemu-system-arm` and
+`qemu-system-misc`. Run from the repository root:
 
 ```bash
-rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf
-manifest=scripts/portable/Cargo.toml
-cargo test --locked --manifest-path "$manifest" --lib --features offline
-for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
-  bash scripts/check-compact-features.sh "$target" core
-  bash scripts/check-compact-features.sh "$target" offline
-  cargo build --locked --manifest-path "$manifest" --target "$target" --release --bin core-distance
-  cargo build --locked --manifest-path "$manifest" --target "$target" --lib --features offline
-done
+rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf riscv32imc-unknown-none-elf
+cargo test --locked --manifest-path scripts/portable/Cargo.toml --lib --features offline
+bash scripts/portable/smoke-firmware.sh thumbv7em-none-eabihf
+bash scripts/portable/smoke-firmware.sh riscv32imac-unknown-none-elf
+bash scripts/portable/smoke-firmware.sh riscv32imc-unknown-none-elf
 ```
 
-The [core binary](../../scripts/portable/src/bin/core-distance.rs) linked
-on both targets without a global allocator. It converts a runtime input
-from kilometres to metres using qtty alone. It has no board startup or
-memory map. This evidence covers only that operation. Siderust itself
-still requires alloc.
+The [smoke script](../../scripts/portable/smoke-firmware.sh) checks each target
+dependency graph and links separate release ELFs. For the emulated boards it
+runs QEMU and requires a zero exit status and the expected line from each
+binary:
 
-The [offline library](../../scripts/portable/src/offline.rs) built on both
-targets. It needs an allocator in the final application, including for
-owned TLE data. Four host tests passed, including the range conversion.
-The host tests exercise these additional contracts.
+```text
+PASS core-distance: 7000000 m
+PASS offline-astronomy: EOP, compact Moon, SGP4 and SDP4
+```
 
-- For fixed mean J2000 directions, pass a UTC provider by value to
-  `AstroContext::<CompactEphemeris, _>::from_eop`. The checked batch path
-  uses the supplied TT epoch, bundled time conversions and IAU 2000B.
-  A synthetic DUT1 change of 0.4 s shifts equatorial altitude by about
-  6 arcseconds in this geometry. The test allows 1% and checks that a
-  missing sample returns an error.
-- The [compact Moon model](../guides/embedded.md) uses the caller's TT
-  epoch. The first DE440s lunar range must agree within 150 km and the
-  exclusive TDB upper bound must fail.
-- Supply a TLE, a Tempoch time context and nominal UTC minutes since epoch.
-  WGS-72/AFSPC propagation checks TEME components for Vallado cases 00005
-  and 04632 against the [reference vectors](../../tests/fixtures/sgp4/README.md)
-  within 1e-6 km and 1e-9 km/s, covering near and deep space respectively.
+- [Core distance](../../scripts/portable/src/bin/core-distance.rs) converts a
+  runtime value of 7000 km to exactly 7,000,000 m using qtty and links without
+  a global allocator. The ESP32-C3 build leaves the ELF at
+  `scripts/portable/target/riscv32imc-unknown-none-elf/release/core-distance`
+  by default. On an ESP32-C3 connected to UART, the expected success line is
+  the same as in QEMU.
+- [Offline astronomy](../../scripts/portable/src/bin/offline-astronomy.rs)
+  supplies a 64 KiB static heap and uses bundled time data and compact
+  ephemerides. The [same checks](../../scripts/portable/src/offline/checks.rs)
+  run on the host and in both emulators.
+  - At JD TT 2460310.25, a synthetic UTC sample changes DUT1 by 0.4 s near
+    the equator. Earth's rotation shifts the geometric altitude of a fixed
+    mean J2000 direction by about 6 arcseconds. The test allows 1% and
+    expects a coverage error at an epoch one second outside the sample.
+  - The compact ELP geocentric range at JD TDB 2458849.5 is within 150 km
+    of the first DE440s lunar range (403,859.527 km) in
+    [the compact reference fixture](../../tests/fixtures/compact_reference.csv).
+    The exclusive upper coverage bound returns an error.
+  - TLEs and nominal UTC minutes since epoch come from the
+    [Vallado reference vectors](../../tests/fixtures/sgp4/README.md).
+    A caller-supplied Tempoch context and WGS-72/AFSPC propagation give
+    TEME position and velocity for both the near-Earth (00005) and deep-space
+    (04632) cases. The component tolerances are 1e-6 km and 1e-9 km/s.
 
-The guard inspects normal target dependencies including the consumer.
-It rejects named std, clock and parallel features, legacy cheby, selected
-host packages and unexpected Siderust features. Core also rejects alloc.
-No target execution, firmware fit, stack, heap or timing budget follows
-from these builds. See the [validation guide](../../scripts/validation/README.md)
-for independent host references.
+These runs cover the listed smoke cases. Hardware execution, flashed image
+and partition fit, peak stack and heap, and execution-time budgets remain
+unmeasured. See the [validation guide](../../scripts/validation/README.md)
+for independent host references and broader scientific coverage.
 
 ## Maintaining the matrix
 
 - Update affected rows, example commands, evidence revision and CI in the
   same PR as any change to a module, feature, dependency or data family.
   Increment the matrix revision when the contract changes. Preserve defaults
-  unless a reviewed migration documents the change. Revision 2 preserves the defaults.
+  unless a reviewed migration documents the change. Revision 3 preserves the defaults.
 - On portable dependency edges set `default-features = false` and select
   only required capabilities. Forward `alloc` explicitly where optional.
   Let `std` include heap support and forward `dependency/std` or

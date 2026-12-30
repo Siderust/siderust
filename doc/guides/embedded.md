@@ -53,3 +53,7 @@ and [ELP2000](https://github.com/Siderust/archive/blob/main/reports/compact-luna
 The [ESP32 harness](../../scripts/compact-esp32) exercises the compact workload
 with a null allocator. Application peak stack use depends on the target,
 callers, and workload.
+
+See the [standalone firmware smoke tests](../reference/portability.md#standalone-firmware-smoke-tests)
+for compact ephemeris, caller-supplied Earth orientation and TLE propagation
+running in bare-metal QEMU targets.

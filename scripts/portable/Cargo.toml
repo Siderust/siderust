@@ -8,12 +8,39 @@ publish = false
 
 [features]
 offline = ["dep:siderust"]
+firmware = [
+    "dep:cortex-m-rt", "dep:riscv-rt", "dep:semihosting",
+    "dep:esp-hal", "dep:esp-println", "dep:esp-bootloader-esp-idf",
+]
+offline-firmware = ["firmware", "offline", "dep:linked_list_allocator"]
 
 [dependencies]
 qtty = { version = "0.10.1", default-features = false }
 siderust = { path = "../..", default-features = false, features = ["embedded-compact"], optional = true }
 
+[target.thumbv7em-none-eabihf.dependencies]
+cortex-m-rt = { version = "0.7.7", optional = true }
+
+[target.riscv32imac-unknown-none-elf.dependencies]
+riscv-rt = { version = "0.16.0", features = ["single-hart"], optional = true }
+
+[target.'cfg(all(target_os = "none", target_has_atomic = "ptr"))'.dependencies]
+semihosting = { version = "0.1.27", features = ["stdio"], optional = true }
+linked_list_allocator = { version = "0.10.6", optional = true }
+
+[target.riscv32imc-unknown-none-elf.dependencies]
+esp-hal = { version = "1.2.2", features = ["esp32c3"], optional = true }
+esp-println = { version = "0.18.0", default-features = false, features = ["esp32c3", "uart"], optional = true }
+esp-bootloader-esp-idf = { version = "0.6.0", default-features = false, features = ["esp32c3"], optional = true }
+
 [[bin]]
 name = "core-distance"
+required-features = ["firmware"]
+test = false
+bench = false
+
+[[bin]]
+name = "offline-astronomy"
+required-features = ["offline-firmware"]
 test = false
 bench = false
