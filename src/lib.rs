@@ -53,7 +53,7 @@
 //! - [`starlight`]               : Stellar surface-brightness HEALPix map builder and validators
 //! - [`targets`]                 : `CoordinateWithPM<T>` + `Trackable` trait for observation targets
 //! - [`time`]                    : Thin re-export facade over `tempoch`; adds TT-default [`JulianDate`] / [`J2000`] aliases
-//! - [`astro`]                   : Aberration, nutation, precession, sidereal time, conic helpers, event support, orbits, orbital mechanics
+//! - [`astro`]                   : Aberration, nutation, precession, sidereal time, conic helpers, event support, orbits, orbital mechanics, and optional DSST context adapters
 //! - [`ephemeris`]               : Ephemeris traits and backends (VSOP87, ELP2000, DE4xx, Pluto); coefficient tables from [`siderust_archive`]
 //! - [`event`]                   : Altitude/azimuth/lunar/solar/stellar event-search APIs
 //! - [`bodies`]                  : Planets, stars, satellites, asteroids, comets, and built-in catalogs
@@ -69,7 +69,7 @@
 //!
 //! Crates whose types form part of Siderust's public API are re-exported so
 //! applications do not need to add matching direct dependencies merely to name
-//! those types: [`affn`], [`chrono`], [`optica`], [`principia`], and [`tempoch`].
+//! those types: [`affn`], [`apside`], [`chrono`], [`optica`], [`principia`], and [`tempoch`].
 //! Typed quantities are available through Siderust's compatibility-enhanced
 //! [`qtty`] facade.
 //!
@@ -130,6 +130,7 @@ pub(crate) use ::qtty as ext_qtty;
 // used to compile Siderust. This follows the same pattern as `affn::qtty` and
 // avoids making consumers declare these crates solely to name API types.
 pub use affn;
+pub use apside;
 pub use chrono;
 pub use optica;
 pub use principia;

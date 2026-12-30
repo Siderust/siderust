@@ -1,7 +1,8 @@
 # Portable capability matrix
 
-**Revision 3 · Siderust 0.19.0**. The baseline library checks below are
-from `b1bce3a`. The standalone firmware checks use the consumer in this revision.
+**Revision 4 · Siderust 0.19.0**. The baseline library checks below are
+from `b1bce3a`. Revision 4 adds the optional `dsst` adapter row. The
+standalone firmware checks use the consumer in this revision.
 The [workspace lockfile](../../Cargo.lock) fixes the dependency versions for
 this snapshot. Use the matrix shipped with the revision you build. The
 [feature reference](features-and-data.md) describes the scientific models,
@@ -41,6 +42,7 @@ on a device, fits memory or achieves the required accuracy.
 | `qtty`, `coordinates`, `astro`, `time` | alloc | Typed quantities, transforms, Earth rotation and time conversions. Supply epochs and suitable time and EOP data. Check table coverage. A clock or file loader requires std. |
 | `ephemeris`, `bodies`, `targets` | alloc | Compact or full analytical series. Use the checked backend within its domain. Runtime file access and downloads require std. |
 | `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. See the firmware smoke cases below for two exercised TEME states. |
+| `astro::dsst` | alloc | Optional `dsst` adapters. Callers supply gravity, EOP, ephemeris, atmosphere, illumination and spacecraft properties. Tesseral spin uses ERA only. No trajectory propagation. |
 | `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts and spherical region windows) and sky indexing. The [shared spacecraft context](../../examples/README.md#shared-spacecraft-attitude) uses caller-supplied attitude and mass properties. [Target pointing](../../examples/README.md#target-pointing-and-yaw-steering) uses a caller-supplied trajectory, ephemeris and Earth-orientation context. Budget for collections. Applying a `TerrainMask` needs only alloc. The optional `gnss` solver requires std. |
 | `starlight`, `catalogs`, `checksum`, `formats` | alloc | In-memory data and TLE, SCK and SPK bytes. Filesystem access, CCSDS, IERS, IGS, ILRS, RINEX (including GPS phase tracking and LNAV evaluation) and VLBI modules require std. |
 | `atmosphere`, `photometry`, Lagrange centers | alloc candidates | Opt in with `atmosphere`, `photometry` or `lagrange-centers` respectively. The last enables serde. Only the atmosphere combination listed below was checked here. |
@@ -130,7 +132,7 @@ for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
   bash scripts/check-compact-features.sh "$target"
   cargo check --locked -p siderust --lib --target "$target" --no-default-features --features embedded-compact
 done
-for features in full-ephemeris,full-nutation full-ephemeris,full-nutation,serde,atmosphere; do
+for features in full-ephemeris,full-nutation full-ephemeris,full-nutation,serde,atmosphere full-ephemeris,full-nutation,dsst; do
   cargo check --locked -p siderust --lib --target thumbv7em-none-eabihf --no-default-features --features "$features"
 done
 cargo test --locked -p siderust --test compact_ephemeris --no-default-features --features embedded-compact
@@ -218,7 +220,7 @@ for independent host references and broader scientific coverage.
 - Update affected rows, example commands, evidence revision and CI in the
   same PR as any change to a module, feature, dependency or data family.
   Increment the matrix revision when the contract changes. Preserve defaults
-  unless a reviewed migration documents the change. Revision 3 preserves the defaults.
+  unless a reviewed migration documents the change. Revision 4 preserves the defaults.
 - On portable dependency edges set `default-features = false` and select
   only required capabilities. Forward `alloc` explicitly where optional.
   Let `std` include heap support and forward `dependency/std` or
