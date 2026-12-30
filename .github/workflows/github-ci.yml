@@ -56,23 +56,27 @@ jobs:
 
   check-no-default-features:
     name: Check (no_std + alloc)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: thumbv7em-none-eabihf,riscv32imac-unknown-none-elf
+          targets: thumbv7em-none-eabihf,riscv32imac-unknown-none-elf,riscv32imc-unknown-none-elf
       - run: cargo check --locked -p siderust --lib --target thumbv7em-none-eabihf --no-default-features --features embedded-compact
       - name: Verify compact target feature isolation
         run: bash scripts/check-compact-features.sh thumbv7em-none-eabihf
-      - name: Check standalone portable consumers
+      - name: Install system emulators
         run: |
-          cargo test --locked --manifest-path scripts/portable/Cargo.toml --lib --features offline
-          for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf; do
-            bash scripts/check-compact-features.sh "$target" core
-            bash scripts/check-compact-features.sh "$target" offline
-            cargo build --locked --manifest-path scripts/portable/Cargo.toml --target "$target" --release --bin core-distance
-            cargo build --locked --manifest-path scripts/portable/Cargo.toml --target "$target" --lib --features offline
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-system-riscv
+          qemu-system-arm --version
+          qemu-system-riscv32 --version
+      - name: Check standalone portable consumers
+        run: cargo test --locked --manifest-path scripts/portable/Cargo.toml --lib --features offline
+      - name: Run Cortex-M and RISC-V firmware and link ESP32-C3 firmware
+        run: |
+          for target in thumbv7em-none-eabihf riscv32imac-unknown-none-elf riscv32imc-unknown-none-elf; do
+            bash scripts/portable/smoke-firmware.sh "$target"
           done
       - run: cargo test --locked -p siderust --test compact_ephemeris --no-default-features --features embedded-compact
       - run: cargo check -p siderust --lib --no-default-features --features full-ephemeris,full-nutation

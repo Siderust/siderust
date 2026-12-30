@@ -242,6 +242,13 @@ and slant range for an explicitly radial lunar site. See
 runs the offline Sun, Moon, and Mars workflow. See the
 [compact guide](../doc/guides/embedded.md) for coverage and assumptions.
 
+## Bare-metal firmware
+
+Run the allocation-free distance and offline astronomy examples on emulated
+Cortex-M and RISC-V. The firmware guide lists the targets, commands, expected
+output and the ESP32-C3 link-only configuration.
+[Standalone firmware smoke tests](../doc/reference/portability.md#standalone-firmware-smoke-tests).
+
 ## Shared spacecraft attitude
 
 `cargo run --locked --example 36_spacecraft_context` runs an instantaneous
