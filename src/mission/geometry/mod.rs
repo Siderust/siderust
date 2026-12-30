@@ -81,6 +81,6 @@ pub use fov::{Fov, Instrument};
 pub use local_frame::LocalFrame;
 pub use occultation::{line_of_sight_obstructed, occultation_fraction};
 pub use orbit_relative::{beta_angle, local_solar_time, ltan};
-pub use sensor::{CircularFov, PointedCone, SensorError};
+pub use sensor::{CircularFov, PointedCone, SensorError, SensorPointingError};
 pub use surface::{coverage_windows, overflight_windows, SurfaceRegion, WindowSearch};
 pub use terrain_mask::TerrainMask;

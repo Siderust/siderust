@@ -248,3 +248,11 @@ Run the allocation-free distance and offline astronomy examples on emulated
 Cortex-M and RISC-V. The firmware guide lists the targets, commands, expected
 output and the ESP32-C3 link-only configuration.
 [Standalone firmware smoke tests](../doc/reference/portability.md#standalone-firmware-smoke-tests).
+
+## Shared spacecraft attitude
+
+`cargo run --locked --example 36_spacecraft_context` runs an instantaneous
+sensor and impulse example in ICRS axes at a supplied TT epoch. A quarter
+turn maps body +X to inertial +Y. The sensor points along +Y and the
+constant-mass impulse increases the +Y velocity from 7.5 to 7.55 km/s.
+[Example source](36_spacecraft_context.rs).

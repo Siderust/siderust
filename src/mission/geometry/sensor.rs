@@ -5,8 +5,8 @@
 //!
 //! The boresight is the instrument's +Z axis expressed in the caller's frame.
 //! Roll about that axis has no effect on a circular field of view. A spacecraft
-//! attitude provider can rotate a mounting axis into that frame before calling
-//! [`CircularFov::point`]. No roll convention or attitude dynamics are assumed.
+//! attitude provider can rotate a mounting axis into the inertial frame at the
+//! observation epoch through [`CircularFov::point_with_attitude`].
 //! For rectangular sensors the two transverse axes also matter.
 //!
 //! Containment tests only angular separation. An accepted ray can miss Earth,
@@ -58,7 +58,13 @@ use crate::qtty::{Real, Transcendental};
 use affn::cartesian::{Direction, Position, XYZ};
 use affn::ReferenceFrame;
 use core::f64::consts::FRAC_PI_2;
+use principia::{
+    attitude::{evaluate, Provider},
+    frames::InertialFrame,
+    PrincipiaError,
+};
 use qtty::{angular::Radians, length::LengthUnit};
+use tempoch::{ContinuousScale, Time};
 
 /// Invalid sensor configuration or geometry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -75,6 +81,17 @@ pub enum SensorError {
     /// A boresight or sight line is malformed.
     #[error("sensor direction must be a finite unit vector")]
     InvalidDirection,
+}
+
+/// Failure to point a circular sensor using a spacecraft attitude.
+#[derive(Debug, thiserror::Error)]
+pub enum SensorPointingError {
+    /// The mounting direction or pointed geometry is invalid.
+    #[error(transparent)]
+    Geometry(#[from] SensorError),
+    /// The provider failed or returned a sample for another epoch.
+    #[error("sensor attitude unavailable: {0}")]
+    Attitude(#[from] PrincipiaError),
 }
 
 /// A validated circular aperture independent of attitude and reference frame.
@@ -110,6 +127,27 @@ impl CircularFov {
     ) -> Result<PointedCone<F>, SensorError> {
         check_direction(&axis)?;
         Ok(PointedCone { fov: self, axis })
+    }
+
+    /// Rotate the instrument +Z mounting axis from body axes into the
+    /// inertial frame at the requested continuous epoch.
+    ///
+    /// The returned cone and any sight lines tested against it must use the
+    /// same axes and instant. The rotation acts on free directions independently
+    /// of the spacecraft position. Supply the epoch on the provider's scale.
+    ///
+    /// # Errors
+    /// Rejects invalid directions, provider failures and attitude samples
+    /// whose actual epoch differs from the requested one.
+    pub fn point_with_attitude<B: ReferenceFrame, F: InertialFrame, S: ContinuousScale>(
+        self,
+        mounting_axis: Direction<B>,
+        epoch: Time<S>,
+        provider: &impl Provider<B, F, S>,
+    ) -> Result<PointedCone<F>, SensorPointingError> {
+        check_direction(&mounting_axis)?;
+        let attitude = evaluate(provider, epoch)?;
+        Ok(self.point(attitude.basis().apply_direction(mounting_axis))?)
     }
 
     /// Point toward Earth's center along `−r / |r|` in the position's frame.

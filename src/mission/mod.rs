@@ -21,6 +21,8 @@
 //!   context aggregating instrument and site catalogs.
 //! - [`site`]: [`site::Location`] — observation-site / ground-station
 //!   metadata.
+//! - [`spacecraft`]: shared epoch-valid attitude and initial mass inputs for
+//!   sensors and maneuvers.
 //!
 //! ## References
 //!
@@ -34,3 +36,4 @@
 pub mod context;
 pub mod geometry;
 pub mod site;
+pub mod spacecraft;
