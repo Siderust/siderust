@@ -273,6 +273,14 @@ turn maps body +X to inertial +Y. The sensor points along +Y and the
 constant-mass impulse increases the +Y velocity from 7.5 to 7.55 km/s.
 [Example source](36_spacecraft_context.rs).
 
+## Maneuver trajectories
+
+`cargo run --locked --example 38_maneuver_trajectory` applies a 0.2 km/s
+transverse impulse on a circular LEO in ICRS axes at TT = 600 s. The example
+prints the incoming and outgoing speeds and the reported delta-v.
+[Example source](38_maneuver_trajectory.rs). See the
+[maneuver guide](../doc/guides/maneuver-propagation.md).
+
 ## Target pointing and yaw steering
 
 `cargo run --locked --example 37_target_pointing` evaluates Earth-centre and

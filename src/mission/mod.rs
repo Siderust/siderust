@@ -25,6 +25,8 @@
 //!   sensors and maneuvers.
 //! - [`pointing`]: prescribed Sun, Earth, terrestrial and celestial pointing
 //!   with yaw steering.
+//! - [`maneuver`]: maneuver scheduling, piecewise trajectories and propagator
+//!   capability checks.
 //! - [`environment`]: explicit atmosphere, radiation, gravity and magnetic
 //!   adapters for attitude-dependent drag, SRP, propulsion and torques.
 //!
@@ -40,6 +42,7 @@
 pub mod context;
 pub mod environment;
 pub mod geometry;
+pub mod maneuver;
 pub mod pointing;
 pub mod site;
 pub mod spacecraft;
