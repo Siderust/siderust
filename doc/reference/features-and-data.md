@@ -18,7 +18,7 @@ features below change the available models, platform requirements, or data.
 | `atmosphere`, `photometry` | Atmospheric optics and photometric interfaces. |
 | `gnss` | `mission::geometry::gnss` computes visibility and DOP from caller-supplied ECEF positions. Requires `std` and `faer`, independently of `pod`. No navigation files are needed. |
 | `pod`, `pod-parquet`, `pod-doris` | Precise orbit determination, optional Parquet output, and optional DORIS input. `pod` implies `std` and `serde`. |
-| `dsst` | Explicit adapters from gravity, Earth orientation, ephemeris, atmosphere, illumination and spacecraft properties to Apside DSST inputs. No trajectory API. |
+| `dsst` | Explicit adapters from gravity, Earth orientation, ephemeris, atmosphere, illumination and spacecraft properties to Apside DSST inputs, plus mean propagation and osculating Cartesian trajectory sampling. |
 
 Select at least one ephemeris feature when disabling defaults. See the
 [portability matrix](portability.md) for tested combinations and target limits. Cargo
