@@ -43,4 +43,5 @@ Yaw references include orbit transverse, velocity, orbit normal, Sun, Earth
 centre, and a caller-supplied inertial direction. Parallel or nearly parallel
 primary and secondary axes fail. A mismatched trajectory epoch fails.
 
-The resulting attitude can be borrowed by the shared spacecraft context.
+The resulting attitude can be borrowed by the shared spacecraft context
+and by the [attitude trajectory API](attitude-propagation.md).
