@@ -272,3 +272,12 @@ sensor and impulse example in ICRS axes at a supplied TT epoch. A quarter
 turn maps body +X to inertial +Y. The sensor points along +Y and the
 constant-mass impulse increases the +Y velocity from 7.5 to 7.55 km/s.
 [Example source](36_spacecraft_context.rs).
+
+## Target pointing and yaw steering
+
+`cargo run --locked --example 37_target_pointing` evaluates Earth-centre and
+Sun pointing for a circular LEO state in ICRS axes at J2000 TT. Earth-centre
+pointing with orbit-transverse yaw reuses the shared radial law. The example
+selects zero Earth-orientation corrections and geometric Sun directions.
+[Example source](37_target_pointing.rs). See the
+[pointing guide](../doc/guides/target-pointing.md).

@@ -11,7 +11,7 @@ and datasets.
 | `affn` | Affine geometry, coordinate and frame types, geometric operators, and conic geometry. |
 | `tempoch` | Time instants, scales, formats, intervals, and the interpretation of active time data. |
 | `siderust-archive` | Scientific datasets, manifests, provenance, coefficient accessors, and optional acquisition. |
-| `apside` | Two-body propagation, Kepler equation and anomaly solvers, Lambert transfers, and optional DSST mean-element models. |
+| `apside` | Two-body propagation, Kepler equation and anomaly solvers, Lambert transfers, orbit-relative alignment laws, and optional DSST mean-element models. |
 | `sinum` | Reusable Chebyshev approximation, evaluation, and calculus. |
 | `principia` | Numerical dynamics, force-model primitives, integrators, and covariance machinery. |
 | `optica` | Typed optics, spectra, and radiative-transfer primitives. |

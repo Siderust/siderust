@@ -23,6 +23,8 @@
 //!   metadata.
 //! - [`spacecraft`]: shared epoch-valid attitude and initial mass inputs for
 //!   sensors and maneuvers.
+//! - [`pointing`]: prescribed Sun, Earth, terrestrial and celestial pointing
+//!   with yaw steering.
 //!
 //! ## References
 //!
@@ -35,5 +37,6 @@
 
 pub mod context;
 pub mod geometry;
+pub mod pointing;
 pub mod site;
 pub mod spacecraft;
