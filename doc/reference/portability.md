@@ -1,8 +1,9 @@
 # Portable capability matrix
 
-**Revision 5 · Siderust 0.19.0**. The baseline library checks below are
+**Revision 6 · Siderust 0.19.0**. The baseline library checks below are
 from `b1bce3a`. Revision 4 adds the optional `dsst` adapter row. Revision 5
-records DSST mean propagation and osculating trajectory sampling. The
+records DSST mean propagation and osculating trajectory sampling. Revision 6
+records attitude-dependent environment loads. The
 standalone firmware checks use the consumer in this revision.
 The [workspace lockfile](../../Cargo.lock) fixes the dependency versions for
 this snapshot. Use the matrix shipped with the revision you build. The
@@ -44,7 +45,7 @@ on a device, fits memory or achieves the required accuracy.
 | `ephemeris`, `bodies`, `targets` | alloc | Compact or full analytical series. Use the checked backend within its domain. Runtime file access and downloads require std. |
 | `astro::orbit`, `astro::dynamics`, `astro::sgp4` | alloc | Orbital mechanics and TLE propagation including SDP4. Supply elements, gravity model and times. See the firmware smoke cases below for two exercised TEME states. |
 | `astro::dsst` | alloc | Optional `dsst` adapters and trajectory sampling. Callers supply gravity, EOP, ephemeris, atmosphere, illumination, spacecraft properties, models and numerical policy. Tesseral spin uses ERA only. Mean and osculating outputs stay distinct. |
-| `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts and spherical region windows) and sky indexing. The [shared spacecraft context](../../examples/README.md#shared-spacecraft-attitude) uses caller-supplied attitude and mass properties. [Target pointing](../../examples/README.md#target-pointing-and-yaw-steering) uses a caller-supplied trajectory, ephemeris and Earth-orientation context. Budget for collections. Applying a `TerrainMask` needs only alloc. The optional `gnss` solver requires std. |
+| `mission`, `event`, `healpix` | alloc | Geometry (including fixed-size observation covariance), searches (including disk contacts and spherical region windows) and sky indexing. The [shared spacecraft context](../../examples/README.md#shared-spacecraft-attitude) uses caller-supplied attitude and mass properties. [Target pointing](../../examples/README.md#target-pointing-and-yaw-steering) uses a caller-supplied trajectory, ephemeris and Earth-orientation context. [Attitude environment loads](../../examples/README.md#attitude-environment-loads) borrow explicit atmosphere, radiation, gravity and magnetic providers. Budget for collections. Applying a `TerrainMask` needs only alloc. The optional `gnss` solver requires std. |
 | `starlight`, `catalogs`, `checksum`, `formats` | alloc | In-memory data and TLE, SCK and SPK bytes. Filesystem access, CCSDS, IERS, IGS, ILRS, RINEX (including GPS phase tracking and LNAV evaluation) and VLBI modules require std. |
 | `atmosphere`, `photometry`, Lagrange centers | alloc candidates | Opt in with `atmosphere`, `photometry` or `lagrange-centers` respectively. The last enables serde. Only the atmosphere combination listed below was checked here. |
 | `terrain` | std | Generating a mask uses `geographiclib-rs` for direct geodesics. The caller provides elevations. |

@@ -375,6 +375,7 @@ the downstream crate's responsibility.
 ├─ mission/       # Mission-analysis building blocks
 │   ├─ geometry/     # AzElRange, Fov, PointedCone, TerrainMask, eclipse, orbit-relative geometry
 │   ├─ context.rs    # MissionContext — runtime aggregation of instruments and sites
+│   ├─ environment.rs # Attitude-dependent atmosphere, radiation, gravity and magnetic loads
 │   └─ site.rs       # Location — ground-station / observing-site metadata
 ├─ catalogs/      # Star catalogs and TOML-backed observatory catalog
 ├─ targets/       # Target<T> with time & ProperMotion

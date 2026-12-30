@@ -281,3 +281,13 @@ pointing with orbit-transverse yaw reuses the shared radial law. The example
 selects zero Earth-orientation corrections and geometric Sun directions.
 [Example source](37_target_pointing.rs). See the
 [pointing guide](../doc/guides/target-pointing.md).
+
+## Attitude environment loads
+
+`cargo run --locked --example 39_attitude_environment` evaluates drag, solar
+radiation, gravity-gradient, magnetic and propulsion loads for a circular LEO
+state in ICRS axes at J2000 TT. The example selects a constant density, the
+two-body Earth field, the 2020 tilted dipole and VSOP87. DSST and SGP4
+sources are outside this instantaneous load path.
+[Example source](39_attitude_environment.rs). See the
+[attitude environment guide](../doc/guides/attitude-environment.md).

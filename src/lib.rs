@@ -57,7 +57,7 @@
 //! - [`ephemeris`]               : Ephemeris traits and backends (VSOP87, ELP2000, DE4xx, Pluto); coefficient tables from [`siderust_archive`]
 //! - [`event`]                   : Altitude/azimuth/lunar/solar/stellar event-search APIs
 //! - [`bodies`]                  : Planets, stars, satellites, asteroids, comets, and built-in catalogs
-//! - [`mission`]                 : Mission geometry, runtime context, site metadata, spacecraft attitude, and target pointing
+//! - [`mission`]                 : Mission geometry, runtime context, site metadata, spacecraft attitude, target pointing, and attitude environment loads
 //! - [`catalogs`]`::observatories` : Predefined observatory locations (Roque, Paranal, Mauna Kea, La Silla)
 //! - [`qtty`]                    : Re-exports of typed quantity newtypes from the `qtty` crate
 //! - [`formats`]                 : Low-level binary file-format parsers (e.g. SPICE DAF/SPK)
