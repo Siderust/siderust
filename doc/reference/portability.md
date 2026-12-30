@@ -163,8 +163,8 @@ network or clock. Only the QEMU status messages and exit codes use semihosting.
 
 Use Rust **1.101.0** and QEMU **11.0.3** to reproduce the local runs on Linux.
 [CI](../../.github/workflows/github-ci.yml) uses stable Rust and the runner's
-QEMU packages. On Ubuntu 24.04 these are `qemu-system-arm` and
-`qemu-system-misc`. Run from the repository root:
+QEMU packages `qemu-system-arm` and `qemu-system-riscv` on Ubuntu 26.04.
+Run from the repository root:
 
 ```bash
 rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf riscv32imc-unknown-none-elf
