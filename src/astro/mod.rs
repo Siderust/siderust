@@ -34,6 +34,7 @@
 //! - [`cio`]: CIP `(X, Y)` coordinates and CIO locator `s`.
 //! - [`conic`], [`conic_equations`], [`orbit`]: conic-section and Keplerian orbital mechanics.
 //! - [`dynamics`]: spacecraft dynamics context, density, gravity, and force models.
+//! - `dsst`: DSST environment adapters (`dsst` feature).
 //! - [`earth_rotation`], [`earth_rotation_provider`], [`era`]: TT↔UT1, ERA,
 //!   and the composite ITRS→equatorial rotation.
 //! - [`eop`]: Earth Orientation Parameters backed by `tempoch` EOP data.
@@ -59,6 +60,8 @@ pub mod apparent;
 pub mod cio;
 pub mod conic;
 pub mod conic_equations;
+#[cfg(feature = "dsst")]
+pub mod dsst;
 pub mod dynamics;
 pub mod earth_rotation;
 pub mod earth_rotation_provider;

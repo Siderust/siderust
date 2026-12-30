@@ -47,8 +47,8 @@ fn battin_third_body_accel(r_s: [f64; 3], r_b: [f64; 3], mu: f64) -> [f64; 3] {
     ]
 }
 
-pub(super) fn sun_geocentric(
-    eph: &Arc<dyn DynEphemeris + Send + Sync>,
+pub(crate) fn sun_geocentric(
+    eph: &dyn DynEphemeris,
     jd: JulianDate,
 ) -> Result<Displacement<GCRS, Kilometer>, DynamicsError> {
     let sun_b = eph
@@ -71,8 +71,8 @@ pub(super) fn sun_geocentric(
         .to_unit::<Kilometer>())
 }
 
-pub(super) fn moon_geocentric(
-    eph: &Arc<dyn DynEphemeris + Send + Sync>,
+pub(crate) fn moon_geocentric(
+    eph: &dyn DynEphemeris,
     jd: JulianDate,
 ) -> Result<Displacement<GCRS, Kilometer>, DynamicsError> {
     let m = eph
@@ -120,7 +120,7 @@ impl ThirdBodyProvider for SunPerturbation {
         eph: &Arc<dyn DynEphemeris + Send + Sync>,
         epoch: JulianDate,
     ) -> Result<Displacement<GCRS, Kilometer>, DynamicsError> {
-        sun_geocentric(eph, epoch)
+        sun_geocentric(eph.as_ref(), epoch)
     }
 }
 
@@ -139,7 +139,7 @@ impl ThirdBodyProvider for MoonPerturbation {
         eph: &Arc<dyn DynEphemeris + Send + Sync>,
         epoch: JulianDate,
     ) -> Result<Displacement<GCRS, Kilometer>, DynamicsError> {
-        moon_geocentric(eph, epoch)
+        moon_geocentric(eph.as_ref(), epoch)
     }
 }
 

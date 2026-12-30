@@ -205,7 +205,8 @@ impl<S: EclipseModel> AccelerationModel<DynamicsContext, TT, Geocentric, GCRS>
         let eph = ctx
             .require_ephemeris()
             .map_err(DynamicsError::into_principia)?;
-        let sun = sun_geocentric(eph, s.epoch.to::<JD>()).map_err(DynamicsError::into_principia)?;
+        let sun = sun_geocentric(eph.as_ref(), s.epoch.to::<JD>())
+            .map_err(DynamicsError::into_principia)?;
         let r_sun_sat = Displacement::<GCRS, Kilometer>::new(
             s.position.x().value() - sun.x().value(),
             s.position.y().value() - sun.y().value(),
