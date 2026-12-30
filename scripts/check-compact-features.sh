@@ -6,8 +6,8 @@ target=${1:-thumbv7em-none-eabihf}
 profile=${2:-library}
 case "$profile" in
     library) args=(-p siderust --features embedded-compact) ;;
-    offline) args=(--manifest-path scripts/portable/Cargo.toml --features offline) ;;
-    core) args=(--manifest-path scripts/portable/Cargo.toml) ;;
+    offline) args=(--manifest-path scripts/portable/Cargo.toml --features offline-firmware) ;;
+    core) args=(--manifest-path scripts/portable/Cargo.toml --features firmware) ;;
     *) echo "Expected library, offline or core" >&2; exit 2 ;;
 esac
 cargo tree --color never --locked --target "$target" --no-default-features \

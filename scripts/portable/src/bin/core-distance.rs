@@ -1,32 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Bare-metal link probe. No board startup, memory map or global allocator.
-#![cfg_attr(target_os = "none", no_std, no_main)]
+//! Allocation-free bare-metal quantity conversion.
+#![no_std]
+#![no_main]
+
+mod support;
 
 use core::hint::black_box;
 use portable_consumer::range_m;
 use qtty::{unit::Kilometer, Quantity};
 
-fn main() {
-    black_box(range_m(black_box(Quantity::<Kilometer>::new(7000.0))));
-}
+#[cfg_attr(target_arch = "arm", cortex_m_rt::entry)]
+#[cfg_attr(all(target_arch = "riscv32", not(esp32c3)), riscv_rt::entry)]
+#[cfg_attr(esp32c3, esp_hal::main)]
+fn main() -> ! {
+    #[cfg(esp32c3)]
+    let _peripherals = esp_hal::init(esp_hal::Config::default());
 
-// This standalone binary supplies the only entry symbol, with no CRT.
-#[cfg(target_os = "none")]
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
-    main();
-    halt()
-}
-
-#[cfg(target_os = "none")]
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    halt()
-}
-
-#[cfg(target_os = "none")]
-fn halt() -> ! {
-    loop {
-        core::hint::spin_loop();
-    }
+    let range = range_m(black_box(Quantity::<Kilometer>::new(7000.0)));
+    assert_eq!(range.value(), 7_000_000.0);
+    support::finish("PASS core-distance: 7000000 m")
 }
