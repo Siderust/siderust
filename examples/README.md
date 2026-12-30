@@ -236,6 +236,14 @@ loads a DE440 SPK/BPC/FK configuration and prints geometric Sun/Earth Alt/Az
 and slant range for an explicitly radial lunar site. See
 [the full kernel, frame, time and validation guide](../doc/guides/spice-kernels.md).
 
+## DSST environment adapters
+
+`cargo run --locked --features dsst --example 36_dsst_context` translates the
+bundled low-degree gravity field, VSOP87/ELP2000 ephemerides, a constant
+density and an explicit zero-correction EOP provider into Apside DSST inputs.
+The example prints the recovered J2, tesseral count, ERA, Sun distance and a
+LEO density sample. It does not propagate a trajectory.
+
 ## Compact offline ephemerides
 
 `cargo run --locked --example 25_embedded_compact --no-default-features --features embedded-compact`
