@@ -51,12 +51,14 @@ supply observation-specific behavior independently.
 [`trajectory`](../../src/trajectory/contracts.rs) owns the contracts between
 code that produces typed samples and code that uses them.
 `Trajectory<T, S>` selects a physical projection at an absolute epoch.
-Geocentric position, Cartesian motion and attitude contracts supply their
-corresponding projections automatically. A coupled product can return
+The position and Cartesian motion projections supply their geocentric
+methods automatically. An attitude projection with coverage and a
+Principia provider supplies the attitude contract. A coupled product can return
 motion and attitude in one evaluation. Coverage, continuity and bounds
 remain separate promises.
 
-A restartable `Coast` advances an initial state between impulses. The
+`PropagateTo` advances a Cartesian state to a TT epoch. A restartable
+`Coast` additionally receives the current mass between impulses. The
 prepared model owns integration controls. SGP4 and DSST retain their
 model-specific initial conditions and participate through their output
 trajectories.

@@ -33,12 +33,13 @@ provider can deliver. Consumers require only the traits that they use.
   product with a coverage interval does not extrapolate. SGP4 has no fixed
   limit and loses accuracy away from the TLE epoch. Providers that report
   position jumps expose both limits for interval searches.
-- `StateTrajectory` adds the derivative of the position in the same frame.
+- `StateTrajectory<F>` supplies Cartesian motion in frame `F`. Velocity
+  is the derivative of position in that frame.
   `InFrame` includes the frame-rate transport for supported date-dependent
   celestial rotations and preserves the center. `KeplerTrajectory` and the
   numerical propagation facade require non-rotating axes.
-- `FiniteTrajectory` reports its closed validity interval.
-  `PiecewiseTrajectory` exposes its continuous segments. `state_on` selects a
+- `FiniteTrajectory<S>` reports a closed validity interval.
+  `PiecewiseTrajectory<T, S>` exposes continuous segments of sample `T`. `state_on` selects a
   side at a maneuver or switching boundary, and `boundaries` reports epochs
   at which a state or its derivatives may jump.
 - Pointwise physical loads use the supplied Cartesian state. Its fidelity

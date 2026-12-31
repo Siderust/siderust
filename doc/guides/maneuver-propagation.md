@@ -15,6 +15,10 @@ prepared `KeplerProblem`, a numerical `Propagator` or a custom `Coast`.
 Supply the initial massive state, TT end epoch, schedule, output cadence
 and default event side. The coast must return finite motion at the exact
 requested epoch. The schedule carries mass and applies each reset.
+`Coast::advance` receives the current `MassiveState`, including propellant
+consumed at earlier impulses. The built-in numerical implementation uses
+its configured parameters. For mass-dependent acceleration, implement
+`Coast` and derive the force parameters from the supplied mass each time.
 See [example 44](../../examples/44_trajectory_composition.rs).
 
 For `propagate_schedule`, supply the initial massive state, TT end epoch, inertial frame, gravitational

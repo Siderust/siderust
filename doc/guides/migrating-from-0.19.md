@@ -155,7 +155,11 @@ both the residual vector and its Jacobian first. See the
 [range-rate consumer](../../tests/observation_units.rs).
 
 Clock methods on `ProviderBundle` now return `Result` and both take a TT
-epoch. Missing clocks return `PodObservationsError::MissingClock` by default.
+epoch. Use `Time<TT>` for observation epochs, batches and all bundle
+lookups. Convert input Julian dates with `Into` at ingestion. The batch
+compares elapsed TT seconds with a strict 0.5 µs tolerance. A Julian date
+already rounded to a single float cannot recover sub-microsecond precision.
+Use `ObsType::Custom` for an external model identifier. Missing clocks return `PodObservationsError::MissingClock` by default.
 Choose `NullProviderBundle` for explicit zero biases. Station and satellite
 lookups are optional and default to `None`.
 
@@ -198,7 +202,8 @@ also implements `DensityProvider`. Import `AltitudeDensity` for direct
 altitude queries. For a location-dependent model, implement
 `DensityProvider::density_at(&AtmosphereRequest)` and `name`.
 Use `AtmosphereRequest::new(&state, altitude_model)?.density(provider)`
-for a validated query. The request keeps the TT epoch, GCRS position,
+for a validated query. Use `AtmosphereRequest::from_position(epoch, position, model)`
+when only the position is available. The request keeps the TT epoch, GCRS position,
 derived height and datum together. The model owns any extra data it needs.
 Negative or nonfinite density now produces
 `DynamicsError::InvalidDensity { density }`, wrapped in `ContextError::Dynamics`
@@ -290,10 +295,15 @@ Construct the accepted-step, step-size and event-output policy with
 the adaptive stepper, for example `Dop853::new(tolerances)`. The dedicated
 state-transition method retains Principia's own variational solver.
 
+Use `PropagateTo::propagate_to(&initial, epoch)` on a Kepler problem or
+a numerical propagator for a restartable Cartesian step. SGP4 and DSST
+expose prepared trajectories because their initial conditions differ.
 For impulse-only schedules, pass a prepared `KeplerProblem` or numerical
 `Propagator` to `mission::maneuver::propagate_impulses_with`. A custom
 `Coast` must restart from the supplied post-impulse Cartesian state.
-The schedule controls interpolation cadence and reset side. Use
+The schedule controls interpolation cadence and reset side. A custom coast
+receives the current `MassiveState` and returns motion. Recompute any
+mass-dependent coefficients after a propellant-consuming reset. Use
 `propagate_schedule` with numerical propagation for finite thrust.
 
 ### POD parameter covariance
@@ -315,6 +325,20 @@ For a maneuver, request `MassiveState` to include mass. For attitude, request
 `AttitudeSample`. `PlanetTrajectory::new(&provider, planet)` borrows a
 major-body ephemeris for barycentric TT evaluations. Tabulated Cartesian
 states keep their original center, frame and TDB epochs.
+
+Implement `Trajectory<Position<Geocentric, F, Kilometer>>` for a position
+provider and `Trajectory<DynamicsState<TT, Geocentric, F>>` for Cartesian
+motion. The corresponding `GeocentricTrajectory<F>` and `StateTrajectory<F>`
+methods are automatic. A provider with both projections can be used through
+either contract. A state-only trait object exposes the state projection.
+Use `BoundedTrajectory<F>` for a conservative envelope and
+`FiniteTrajectory<S>` for coverage. Implement `PiecewiseTrajectory<T, S>`
+for projections with continuous arcs. For prescribed attitude, implement
+Principia's `Provider`, `FiniteTrajectory<S>` and the typed attitude
+projection. The `AttitudeTrajectory` methods follow automatically.
+`InFrame::<Target, _, _, _>::new` infers the source frame from the
+position projection. For explicit target types, the final parameter of
+`OrbitalAltitudeTarget<T, Eop, F>` identifies the native frame.
 
 | Previous | Now |
 | --- | --- |

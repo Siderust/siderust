@@ -154,8 +154,9 @@ thresholds.
 
 ## Plug in another trajectory
 
-Implement `GeocentricTrajectory` with the native `Frame` and return a
-position at each supported TT epoch. Implement `BoundedTrajectory` when you
+Implement `Trajectory<Position<Geocentric, F, Kilometer>>` in the native
+frame `F`. This supplies `GeocentricTrajectory<F>` automatically. Implement
+`BoundedTrajectory<F>` when you
 can establish the radius and speed envelope over the full evaluation domain.
 Only position continuity is needed for geometric altitude. Impulsive
 maneuvers preserve position, so a maneuver trajectory can be searched directly.
