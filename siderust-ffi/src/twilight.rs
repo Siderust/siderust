@@ -3,7 +3,7 @@
 
 //! Twilight classification FFI.
 //!
-//! Mirrors [`siderust::TwilightPhase`] and [`siderust::twilight_classification`]
+//! Mirrors [`siderust::event::solar::TwilightPhase`] and [`siderust::event::solar::twilight_classification`]
 //! into a flat C ABI.
 
 use crate::error::SiderustStatus;

@@ -22,11 +22,11 @@ use crate::error::SiderustStatus;
 use crate::types::*;
 use qtty::angular::Degrees;
 use qtty::*;
+use siderust::event::altitude::AltitudeProvider;
+use siderust::event::azimuth::AzimuthProvider;
 use siderust::event::azimuth::{
     azimuth_crossings, azimuth_extrema, in_azimuth_range, outside_azimuth_range,
 };
-use siderust::AltitudeProvider;
-use siderust::AzimuthProvider;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Altitude, instantaneous
@@ -80,7 +80,7 @@ pub extern "C" fn siderust_above_threshold(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             periods_to_c(
-                siderust::above_threshold(
+                siderust::event::altitude::above_threshold(
                     p,
                     &ffi_try!(observer.try_to_rust()),
                     window,
@@ -113,7 +113,7 @@ pub extern "C" fn siderust_below_threshold(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             periods_to_c(
-                siderust::below_threshold(
+                siderust::event::altitude::below_threshold(
                     p,
                     &ffi_try!(observer.try_to_rust()),
                     window,
@@ -150,7 +150,7 @@ pub extern "C" fn siderust_crossings(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             crossings_to_c(
-                siderust::crossings(
+                siderust::event::altitude::crossings(
                     p,
                     &ffi_try!(observer.try_to_rust()),
                     window,
@@ -182,7 +182,7 @@ pub extern "C" fn siderust_culminations(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             culminations_to_c(
-                siderust::culminations(p, &ffi_try!(observer.try_to_rust()), window, opts),
+                siderust::event::altitude::culminations(p, &ffi_try!(observer.try_to_rust()), window, opts),
                 out,
                 count,
             )
@@ -214,7 +214,7 @@ pub extern "C" fn siderust_altitude_ranges(
         let opts = ffi_try!(opts.try_to_rust());
         dispatch_subject!(subject, |p| {
             periods_to_c(
-                siderust::altitude_ranges(
+                siderust::event::altitude::altitude_ranges(
                     p,
                     &ffi_try!(observer.try_to_rust()),
                     window,

@@ -33,7 +33,7 @@ pub(crate) fn periods_to_c(
 }
 
 pub(crate) fn crossings_to_c(
-    events: Vec<siderust::CrossingEvent>,
+    events: Vec<siderust::event::altitude::CrossingEvent>,
     out: *mut *mut SiderustCrossingEvent,
     count: *mut usize,
 ) -> SiderustStatus {
@@ -41,7 +41,7 @@ pub(crate) fn crossings_to_c(
 }
 
 pub(crate) fn culminations_to_c(
-    events: Vec<siderust::CulminationEvent>,
+    events: Vec<siderust::event::altitude::CulminationEvent>,
     out: *mut *mut SiderustCulminationEvent,
     count: *mut usize,
 ) -> SiderustStatus {
