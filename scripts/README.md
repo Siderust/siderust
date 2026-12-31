@@ -12,10 +12,18 @@ specify another directory.
 | [Compact target features](check-compact-features.sh) | Check the [portable dependency graph](../doc/reference/portability.md) for a target triple | Bash, Cargo, awk |
 | [Portable consumers](portable) | [Run and link bare-metal firmware smoke tests](../doc/reference/portability.md#standalone-firmware-smoke-tests) | Rust with Cortex-M and RISC-V targets, QEMU for execution |
 | [ESP32 harness](compact-esp32) | Build the compact workload for hardware measurements | Espressif Xtensa toolchain |
+| [Public API check](release/src/bin/check-public-api.rs) | Compare the Rust API with a Git revision and require declared breaking changes | Cargo, Git, [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks) |
 | [Markdown link checker](release/src/bin/check-doc-links.rs) | Check relative links and heading fragments in the manuals and reports | Cargo |
 
 Run the Markdown checker with
 `cargo run --locked -p siderust-release --bin check-doc-links`.
+
+Before opening a pull request that touches public items, run
+`cargo run --locked -p siderust-release --bin check-public-api -- origin/main`.
+It fails when the API breaks and no commit since that revision declares it.
+To compare with the published crate instead, run
+`cargo semver-checks --package siderust --all-features`. See the
+[stability policy](../doc/reference/stability.md).
 
 ## Releases
 

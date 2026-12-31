@@ -54,6 +54,24 @@ jobs:
           RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags"
         run: cargo doc -p siderust --all-features --no-deps
 
+  public-api:
+    name: Public API compatibility
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      - name: Require breaking changes to be declared
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: cargo run --locked -p siderust-release --bin check-public-api -- "$(git merge-base "$BASE_SHA" HEAD)"
+
   check-no-default-features:
     name: Check (no_std + alloc)
     runs-on: ubuntu-26.04
@@ -207,6 +225,11 @@ jobs:
 
       - name: Coverage (run, no report)
         run: cargo +nightly llvm-cov --workspace --all-features --doctests --no-report
+
+      # Nightly regenerates the header. Declarations must match the committed
+      # copy. Comment-only differences do not affect the ABI.
+      - name: Verify the committed C header
+        run: git diff --exit-code -I '^ *//' -- siderust-ffi/include/siderust_ffi.h
 
       - name: Coverage (Cobertura XML)
         run: cargo +nightly llvm-cov report --cobertura --output-path coverage.xml
