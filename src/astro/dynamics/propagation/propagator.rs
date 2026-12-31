@@ -6,7 +6,7 @@
 //! ## Scientific scope
 //!
 //! Wraps `principia`'s numerical integrators in an astronomy-typed facade:
-//! accepts and returns [`OrbitState`] (TT, geocentric, GCRS) so callers never
+//! accepts and returns [`OrbitState`] (TT, geocentric GCRS by default) so callers never
 //! need to touch raw `principia` types for standard orbit propagation.
 //!
 //! ## Technical scope
@@ -17,8 +17,12 @@
 //! compile time, consistent with the codebase's type-level model-selection
 //! convention.
 //!
-//! `PropagatorConfig` carries tolerances, output cadence, and step bounds
-//! independent of the integrator choice.
+//! The integrator owns its tolerances. `PropagatorConfig` controls step
+//! bounds and event sampling. Trajectory construction selects node spacing.
+//!
+//! [`Propagator::trajectory`] turns a propagation into a
+//! [`StateTrajectory`](crate::trajectory::StateTrajectory) that visibility,
+//! pointing, attitude and environment consumers accept directly.
 //!
 //! ## References
 //!
@@ -40,7 +44,8 @@ use crate::astro::dynamics::state::OrbitState;
 use crate::coordinates::centers::{Geocentric, ReferenceCenter};
 use crate::coordinates::frames::{ReferenceFrame, GCRS};
 use crate::qtty::Second;
-use crate::time::TT;
+use crate::time::{Time, TT};
+use crate::trajectory::NonRotatingFrame;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FixedRk4Adapter
@@ -104,28 +109,83 @@ where
 // PropagatorConfig
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Configuration for [`Propagator`], independent of the integrator choice.
+/// Step and output policy for [`Propagator`].
 ///
-/// The integrator algorithm is encoded in the type parameter `I` of
-/// [`Propagator`], not here.  This config carries only tunable knobs that are
-/// common to all integrators.
+/// Defaults are a 30 s initial guess, step magnitudes between 1 μs and one
+/// day, at most 1,000,000 accepted steps, and start and final output epochs.
+/// These controls apply to interval propagation. The selected integrator
+/// owns its tolerances and can impose tighter step bounds. The specialized
+/// state-transition method uses Principia's separate variational solver.
 #[derive(Debug, Clone)]
 pub struct PropagatorConfig {
-    /// Adaptive-step tolerances (used by DOPRI5 and DOP853; ignored by RK4).
-    pub tolerances: principia::IntegratorTolerances,
-    /// Maximum number of accepted steps before the propagation is aborted.
-    pub max_steps: usize,
-    /// Optional regular output sampling interval for event-recording runs.
-    pub event_dt: Option<Second>,
+    initial_step: Second,
+    min_step: Second,
+    max_step: Second,
+    max_steps: usize,
+    event_dt: Option<Second>,
 }
 
 impl Default for PropagatorConfig {
     fn default() -> Self {
         Self {
-            tolerances: principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9),
+            initial_step: Second::new(30.0),
+            min_step: Second::new(1.0e-6),
+            max_step: Second::new(86_400.0),
             max_steps: 1_000_000,
             event_dt: None,
         }
+    }
+}
+
+impl PropagatorConfig {
+    /// Initial integration step guess.
+    pub const fn initial_step(&self) -> Second {
+        self.initial_step
+    }
+
+    /// Minimum and maximum step magnitudes.
+    pub const fn step_bounds(&self) -> (Second, Second) {
+        (self.min_step, self.max_step)
+    }
+
+    /// Maximum number of accepted integration steps.
+    pub const fn max_steps(&self) -> usize {
+        self.max_steps
+    }
+
+    /// Regular output cadence for event-recording runs, when requested.
+    pub const fn event_dt(&self) -> Option<Second> {
+        self.event_dt
+    }
+
+    /// Set the initial step guess. Principia validates it at execution.
+    #[must_use]
+    pub const fn with_initial_step(mut self, step: Second) -> Self {
+        self.initial_step = step;
+        self
+    }
+
+    /// Set the positive ordered step bounds. Principia validates them at execution.
+    #[must_use]
+    pub const fn with_step_bounds(mut self, min: Second, max: Second) -> Self {
+        self.min_step = min;
+        self.max_step = max;
+        self
+    }
+
+    /// Set the accepted-step budget. Principia validates it at execution.
+    #[must_use]
+    pub const fn with_max_steps(mut self, max_steps: usize) -> Self {
+        self.max_steps = max_steps;
+        self
+    }
+
+    /// Set or clear regular output spacing for event-recording runs.
+    /// Principia validates the cadence at execution.
+    #[must_use]
+    pub const fn with_event_dt(mut self, event_dt: Option<Second>) -> Self {
+        self.event_dt = event_dt;
+        self
     }
 }
 
@@ -134,6 +194,9 @@ impl Default for PropagatorConfig {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Orbit propagator facade, typed over the integrator algorithm.
+///
+/// This facade integrates on non-rotating axes. A rotating-coordinate
+/// formulation with explicit inertial forces can use Principia directly.
 ///
 /// `I` must implement [`AdaptiveStepper`] for the
 /// `(DynamicsContext, TT, C, F)` tuple. Use the provided type aliases to
@@ -156,7 +219,7 @@ pub struct Propagator<I, C = Geocentric, F = GCRS, FM = principia::TwoBody>
 where
     I: AdaptiveStepper<DynamicsContext, TT, C, F>,
     C: ReferenceCenter,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
     integrator: I,
@@ -166,11 +229,30 @@ where
     _marker: PhantomData<(C, F)>,
 }
 
+impl<I, C, F, FM> super::PropagateTo<C, F> for Propagator<I, C, F, FM>
+where
+    I: AdaptiveStepper<DynamicsContext, TT, C, F>,
+    C: ReferenceCenter,
+    F: NonRotatingFrame,
+    FM: AccelerationModel<DynamicsContext, TT, C, F>,
+{
+    type Error = DynamicsError;
+    fn propagate_to(
+        &self,
+        initial: &OrbitState<C, F>,
+        epoch: Time<TT>,
+    ) -> Result<OrbitState<C, F>, Self::Error> {
+        let mut state = self.propagate(initial.clone(), epoch - initial.epoch)?;
+        state.epoch = epoch;
+        Ok(state)
+    }
+}
+
 impl<I, C, F, FM> Propagator<I, C, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, C, F>,
     C: ReferenceCenter,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
     /// Construct a propagator with the given integrator, force model,
@@ -186,52 +268,58 @@ where
     }
 }
 
-impl<I, FM> Propagator<I, Geocentric, GCRS, FM>
+impl<I, C, F, FM> Propagator<I, C, F, FM>
 where
-    I: AdaptiveStepper<DynamicsContext, TT, Geocentric, GCRS>,
-    FM: AccelerationModel<DynamicsContext, TT, Geocentric, GCRS>,
+    I: AdaptiveStepper<DynamicsContext, TT, C, F>,
+    C: ReferenceCenter,
+    F: NonRotatingFrame,
+    FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
-    /// Propagate `state` forward by `dt` seconds.
+    fn interval_config(
+        &self,
+        start: Time<TT>,
+        dt: Second,
+    ) -> PropagationConfig<DynamicsContext, TT, C, F> {
+        PropagationConfig::new(start, start + dt)
+            .with_initial_step(self.config.initial_step())
+            .with_min_step(self.config.min_step)
+            .with_max_step(self.config.max_step)
+            .with_max_steps(self.config.max_steps())
+    }
+
+    /// Propagate `state` by `dt` and return the final state.
     pub fn propagate(
         &self,
-        state: OrbitState<Geocentric, GCRS>,
+        state: OrbitState<C, F>,
         dt: Second,
-    ) -> Result<OrbitState<Geocentric, GCRS>, DynamicsError> {
-        let t_start = state.epoch;
-        let t_end = state.epoch + dt;
-        let h0 = Second::new(30.0);
-        let cfg = PropagationConfig::<DynamicsContext, TT, Geocentric, GCRS>::new(t_start, t_end)
-            .with_initial_step(h0)
-            .with_max_steps(self.config.max_steps)
-            .with_tolerances(self.config.tolerances);
-        let result = propagate(&self.integrator, &self.model, state, &cfg, &self.ctx)
-            .map_err(|e: principia::PropagationError| DynamicsError::from(e))?;
-        Ok(result
-            .samples
-            .into_iter()
-            .last()
-            .expect("propagation always produces at least one sample"))
+    ) -> Result<OrbitState<C, F>, DynamicsError> {
+        let cfg = self.interval_config(state.epoch, dt);
+        let result = propagate(
+            &self.integrator,
+            &self.model,
+            state.clone(),
+            &cfg,
+            &self.ctx,
+        )?;
+        // The final state is always the last sample; the initial state is the
+        // answer when there is nothing to integrate.
+        Ok(result.samples.into_iter().last().unwrap_or(state))
     }
 
     /// Propagate `state` forward by `dt` seconds, recording crossings of `event`.
     pub fn propagate_with_events<E>(
         &self,
-        state: OrbitState<Geocentric, GCRS>,
+        state: OrbitState<C, F>,
         dt: Second,
         event: E,
-    ) -> Result<PropagationResult<TT, Geocentric, GCRS>, DynamicsError>
+    ) -> Result<PropagationResult<TT, C, F>, DynamicsError>
     where
-        E: EventDetector<DynamicsContext, TT, Geocentric, GCRS> + 'static,
+        E: EventDetector<DynamicsContext, TT, C, F> + 'static,
     {
-        let t_start = state.epoch;
-        let t_end = state.epoch + dt;
-        let mut cfg =
-            PropagationConfig::<DynamicsContext, TT, Geocentric, GCRS>::new(t_start, t_end)
-                .with_initial_step(Second::new(30.0))
-                .with_max_steps(self.config.max_steps)
-                .with_tolerances(self.config.tolerances)
-                .with_event(Box::new(event));
-        if let Some(dt_ev) = self.config.event_dt {
+        let mut cfg = self
+            .interval_config(state.epoch, dt)
+            .with_event(Box::new(event));
+        if let Some(dt_ev) = self.config.event_dt() {
             cfg = cfg.with_output_every(dt_ev);
         }
         propagate(&self.integrator, &self.model, state, &cfg, &self.ctx).map_err(Into::into)
@@ -241,9 +329,9 @@ where
     /// together with its State Transition Matrix.
     pub fn propagate_with_stm(
         &self,
-        state: OrbitState<Geocentric, GCRS>,
+        state: OrbitState<C, F>,
         dt: Second,
-    ) -> Result<(OrbitState<Geocentric, GCRS>, StateTransitionMatrix<GCRS>), DynamicsError> {
+    ) -> Result<(OrbitState<C, F>, StateTransitionMatrix<F>), DynamicsError> {
         principia::propagate_stm(&self.model, state, dt, &self.ctx).map_err(Into::into)
     }
 }
@@ -314,13 +402,57 @@ mod tests {
     }
 
     #[test]
+    fn interval_policy_controls_steps_including_event_runs() {
+        use core::cell::RefCell;
+
+        struct RecordedRk4<'a>(&'a RefCell<alloc::vec::Vec<Second>>);
+
+        impl AdaptiveStepper<DynamicsContext, TT, Geocentric, GCRS> for RecordedRk4<'_> {
+            fn step<M: AccelerationModel<DynamicsContext, TT, Geocentric, GCRS>>(
+                &self,
+                model: &M,
+                state: &OrbitState,
+                step: Second,
+                ctx: &DynamicsContext,
+            ) -> Result<(OrbitState, Second, Second, u32), principia::PrincipiaError> {
+                self.0.borrow_mut().push(step);
+                Ok((
+                    rk4_step(model, state, step, ctx)?,
+                    step,
+                    Second::new(1.0),
+                    0,
+                ))
+            }
+        }
+
+        let config = PropagatorConfig::default()
+            .with_initial_step(Second::new(0.25))
+            .with_step_bounds(Second::new(0.01), Second::new(0.5))
+            .with_max_steps(10);
+        let requests = RefCell::new(alloc::vec::Vec::new());
+        let propagator = Propagator::new(
+            RecordedRk4(&requests),
+            TwoBody::new(GM_EARTH),
+            config,
+            DynamicsContext::empty(),
+        );
+        let (initial, _) = circular_state();
+        let event = principia::RadialThresholdEvent::new(Kilometers::new(8_000.0));
+        let result = propagator
+            .propagate_with_events(initial, Second::new(2.0), event)
+            .unwrap();
+        let event_steps = requests.take();
+        assert_eq!(event_steps, [0.25, 0.5, 0.5, 0.5, 0.25].map(Second::new));
+        let direct = propagator.propagate(initial, Second::new(2.0)).unwrap();
+        assert_eq!(requests.take(), event_steps);
+        assert_eq!(result.samples.last(), Some(&direct));
+    }
+
+    #[test]
     fn propagator_with_events_records_crossing() {
-        let cfg = PropagatorConfig {
-            event_dt: Some(Second::new(10.0)),
-            ..PropagatorConfig::default()
-        };
+        let cfg = PropagatorConfig::default().with_event_dt(Some(Second::new(10.0)));
         let p = Dop853Propagator::new(
-            Dop853::new(cfg.tolerances),
+            Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
             TwoBody::new(GM_EARTH),
             cfg,
             DynamicsContext::empty(),

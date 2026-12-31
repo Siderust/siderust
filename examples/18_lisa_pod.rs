@@ -14,7 +14,10 @@
 //!    backed by cubic Hermite interpolation.
 //! 3. Query a typed spacecraft state and compute a one-way light-time-corrected
 //!    inter-spacecraft range with
-//!    [`siderust::pod::observation::one_way_light_time_range`].
+//!    [`siderust::pod::observation::one_way_light_time_range`]. The range
+//!    model treats the shared heliocentric origin as fixed during light
+//!    propagation and applies a single light-time correction. It reports
+//!    lookup errors at the particular TDB epoch where they occur.
 //!
 //! ## Running the example
 //!

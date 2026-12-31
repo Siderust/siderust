@@ -127,6 +127,7 @@ pub struct Sample {
 
 /// Reason for a continuity boundary.
 #[derive(Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Reason {
     /// Epoch flag 1 (power failure).
     ReceiverReset,

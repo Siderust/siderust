@@ -10,8 +10,11 @@ Run the [instantaneous example](../../examples/37_target_pointing.rs) with
 
 ## Required context
 
-Supply the trajectory sample, TT epoch, inertial frame, Earth-orientation
-provider, ephemeris, and reference surface. Earth-centre pointing with
+Supply a trajectory, the inertial frame and a transform context with the
+Earth-orientation provider and ephemeris. `point` evaluates one state at its
+own epoch. `TargetPointing::evaluate` takes the epoch and accepts any
+[state trajectory](../../src/trajectory/contracts.rs) in that frame. The
+reference surface defaults to WGS84. Earth-centre pointing with
 orbit-transverse yaw reuses Apside's radial `Law::Center`. Other laws use
 Principia two-vector alignment. Angular rates are unavailable because the
 laws do not differentiate the trajectory.
@@ -41,7 +44,8 @@ local horizon. Terrain and finite disks are outside those tests.
 
 Yaw references include orbit transverse, velocity, orbit normal, Sun, Earth
 centre, and a caller-supplied inertial direction. Parallel or nearly parallel
-primary and secondary axes fail. A mismatched trajectory epoch fails.
+primary and secondary axes fail. An epoch outside the trajectory fails with
+the trajectory's own error as the source.
 
 The resulting attitude can be borrowed by the shared spacecraft context
 and by the [attitude trajectory API](attitude-propagation.md).

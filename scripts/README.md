@@ -17,6 +17,21 @@ specify another directory.
 Run the Markdown checker with
 `cargo run --locked -p siderust-release --bin check-doc-links`.
 
+## Public API checks
+
+To inspect Rust source compatibility locally, run
+[`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks)
+against the published version or a Git revision. For example, to compare
+all features with 0.19.0 during stabilization:
+
+```sh
+cargo semver-checks --package siderust --all-features --release-type minor --baseline-version 0.19.0
+```
+
+For the PR base, replace `--baseline-version 0.19.0` with
+`--baseline-rev origin/main`. Review the findings against the
+[migration guide](../doc/guides/migrating-from-0.19.md).
+
 ## Releases
 
 ```sh

@@ -514,7 +514,7 @@ pub fn moon_phase_topocentric<E: Ephemeris>(
     jd: JulianDate,
     site: Geodetic<frames::ECEF>,
 ) -> MoonPhaseGeometry {
-    let ctx = AstroContext::<E>::default();
+    let ctx = AstroContext::new();
     let moon = E::moon_geocentric(jd);
     let earth = E::earth_heliocentric(jd);
     let sun = cartesian::Position::<Geocentric, frames::EclipticMeanJ2000, AstronomicalUnit>::new(
@@ -614,6 +614,7 @@ fn elongation_at_mjd<E: Ephemeris>(mjd: ModifiedJulianDate) -> f64 {
 
 /// Search options for phase event detection.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct PhaseSearchOpts {
     /// Time tolerance for Brent root refinement (days).
     /// Default: ~86 µs (1 × 10⁻⁹ days ≈ 0.086 ms).
@@ -621,6 +622,22 @@ pub struct PhaseSearchOpts {
     /// Scan step for coarse bracketing (days).
     /// Default: 0.5 days.
     pub scan_step: Days,
+}
+
+impl PhaseSearchOpts {
+    /// Replace the refinement tolerance.
+    #[must_use]
+    pub const fn with_time_tolerance(mut self, tolerance: Days) -> Self {
+        self.time_tolerance = tolerance;
+        self
+    }
+
+    /// Replace the coarse bracketing step.
+    #[must_use]
+    pub const fn with_scan_step(mut self, step: Days) -> Self {
+        self.scan_step = step;
+        self
+    }
 }
 
 impl Default for PhaseSearchOpts {

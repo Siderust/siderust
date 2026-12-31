@@ -8,31 +8,28 @@ use siderust::coordinates::{
     frames::ECEF,
     transform::{context::DefaultEphemeris, AstroContext},
 };
-use siderust::event::altitude::{GeocentricTrajectory, OrbitMotionBounds};
 use siderust::mission::geometry::{surface::*, CircularFov};
 use siderust::qtty::{
     unit::{Kilometer, Second},
-    Kilometers, Quantity, Radians, Seconds,
+    Kilometers, Radians, Seconds,
 };
-use siderust::time::{Interval, JulianDate};
+use siderust::time::{Interval, ModifiedJulianDate, Time, TT};
+use siderust::trajectory::{ErasedTrajectory, EventSide, GeocentricTrajectory};
 
 type Context = AstroContext<DefaultEphemeris, NullEop>;
-type Query = Interval<JulianDate>;
+type Query = Interval<ModifiedJulianDate>;
 
-fn origin() -> JulianDate {
-    JulianDate::new(2451545.)
+fn origin() -> ModifiedJulianDate {
+    ModifiedJulianDate::new(51_544.5)
 }
-fn seconds(t: JulianDate) -> f64 {
-    (t - origin()).to::<Second>().value()
+fn seconds(t: impl Into<Time<TT>>) -> f64 {
+    (t.into() - Time::from(origin())).to::<Second>().value()
 }
 fn query(start: f64, end: f64) -> Query {
     Interval::new(origin() + Seconds::new(start), origin() + Seconds::new(end))
 }
 fn search(step: f64) -> WindowSearch {
-    WindowSearch {
-        step: Seconds::new(step),
-        tolerance: Seconds::new(0.001),
-    }
+    WindowSearch::new(Seconds::new(step), Seconds::new(0.001))
 }
 fn cone(deg: f64) -> CircularFov {
     CircularFov::new(Radians::new(deg.to_radians())).unwrap()
@@ -49,28 +46,20 @@ const TRACK: Track = Track {
     r: 7000.,
 };
 
-impl GeocentricTrajectory for Track {
-    type Frame = ECEF;
-    type Error = &'static str;
-    fn position_at(
-        &self,
-        t: JulianDate,
-    ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
+/// The analytic stream has no data beyond this epoch.
+#[derive(Debug, PartialEq, thiserror::Error)]
+#[error("end of stream")]
+struct EndOfStream;
+
+impl siderust::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for Track {
+    type Error = EndOfStream;
+    fn evaluate(&self, t: Time<TT>) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
         if seconds(t) > 80. {
-            return Err("end of stream");
+            return Err(EndOfStream);
         }
         let (s, c) = (self.lon + seconds(t)).to_radians().sin_cos();
         let (z, h) = self.lat.to_radians().sin_cos();
         Ok(Position::new(self.r * h * c, self.r * h * s, self.r * z))
-    }
-    fn motion_bounds(&self) -> OrbitMotionBounds {
-        OrbitMotionBounds::new(
-            Seconds::new(360.).to(),
-            Kilometers::new(self.r),
-            Kilometers::new(self.r),
-            Quantity::new(self.r * 1f64.to_radians()),
-        )
-        .unwrap()
     }
 }
 
@@ -223,7 +212,7 @@ fn rejected_inputs_and_late_errors() {
     assert!(matches!(
         run(query(0., 90.), 1.),
         Err(SearchError::Evaluation {
-            source: SurfaceError::Trajectory(_),
+            source: SurfaceError::Trajectory(EndOfStream),
             ..
         })
     ));
@@ -250,11 +239,7 @@ fn missing_orientation_is_fatal() {
     struct Missing;
     impl EopProvider for Missing {
         fn try_eop_at(&self, t: tempoch::JulianDate<UTC>) -> Result<EopValues, EopError> {
-            let jd_utc = t.try_raw_with(&tempoch::TimeContext::new())?.value();
-            Err(EopError::NoData {
-                jd_utc,
-                mjd_utc: jd_utc - 2400000.5,
-            })
+            Err(EopError::NoData { epoch: t })
         }
         fn eop_at(&self, _: tempoch::JulianDate<UTC>) -> EopValues {
             panic!("unexpected fallback")
@@ -307,4 +292,80 @@ fn spherical_vertex_conventions() {
     assert!(v.y().value() > 0.);
     assert!((v.z().value() - 3185.5).abs() < 1e-10);
     assert!(surface_vertex(&s, Degrees::new(0.), Degrees::new(91.)).is_err());
+}
+
+#[test]
+fn position_discontinuities_bound_a_sub_step_window_exactly() {
+    struct JumpTrack {
+        enter: Time<TT>,
+        exit: Time<TT>,
+    }
+
+    impl siderust::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for JumpTrack {
+        type Error = EndOfStream;
+
+        fn evaluate(
+            &self,
+            epoch: Time<TT>,
+        ) -> Result<Position<Geocentric, ECEF, Kilometer>, EndOfStream> {
+            self.position_on(epoch, EventSide::Right)
+        }
+
+        fn sample_boundaries(&self) -> Vec<Time<TT>> {
+            vec![self.enter, self.exit]
+        }
+
+        fn evaluate_on(
+            &self,
+            epoch: Time<TT>,
+            side: EventSide,
+        ) -> Result<Position<Geocentric, ECEF, Kilometer>, EndOfStream> {
+            let active = match side {
+                EventSide::Left => self.enter < epoch && epoch <= self.exit,
+                EventSide::Right => self.enter <= epoch && epoch < self.exit,
+            };
+            Ok(if active {
+                Position::new(7_000.0, 0.0, 0.0)
+            } else {
+                Position::new(0.0, 7_000.0, 0.0)
+            })
+        }
+    }
+
+    let expected = query(2.0, 3.0);
+    let trajectory = ErasedTrajectory::new(JumpTrack {
+        enter: expected.start().into(),
+        exit: expected.end().into(),
+    });
+    let area = region(strip(-5.0, 5.0));
+    let ctx = Context::default();
+    let q = query(0.0, 10.0);
+    let want = [expected];
+    assert_eq!(
+        overflight_windows(&&trajectory, &area, &ctx, q, search(10.0)).unwrap(),
+        want
+    );
+    assert_eq!(
+        coverage_windows(&trajectory, &area, cone(5.0), &ctx, q, search(10.0)).unwrap(),
+        want
+    );
+    let always_active = region(strip(-5.0, 95.0));
+    assert_eq!(
+        overflight_windows(&trajectory, &always_active, &ctx, q, search(10.0)).unwrap(),
+        [q],
+    );
+    assert_eq!(
+        overflight_windows(&trajectory, &area, &ctx, expected, search(10.0)).unwrap(),
+        want,
+    );
+    assert!(
+        overflight_windows(&trajectory, &area, &ctx, query(0.0, 2.0), search(10.0))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        overflight_windows(&trajectory, &area, &ctx, query(3.0, 3.0), search(10.0))
+            .unwrap()
+            .is_empty()
+    );
 }

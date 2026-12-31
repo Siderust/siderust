@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// Semantic kind of a single estimated parameter.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[non_exhaustive]
 pub enum ParameterKind {
     /// X component of Cartesian position at a reference epoch.
     StatePositionX,

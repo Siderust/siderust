@@ -53,7 +53,7 @@ use crate::coordinates::frames::{
     CIRS, ECEF, EME2000, FK4B1950, GCRS as GCRSFrame, ICRF, ICRS, ITRF, TEME, TIRS,
 };
 use crate::coordinates::transform::context::{AstroContext, TransformContext};
-use crate::ephemeris::Ephemeris;
+use crate::ephemeris::DynEphemeris;
 use crate::qtty::{CipCoordinates, Radians};
 use crate::time::JulianDate;
 use affn::Rotation3;
@@ -86,7 +86,12 @@ mod frames_teme;
 /// v_F2 = rotation(F1 → F2) * v_F1
 /// ```
 pub trait FrameRotationProvider<F1, F2> {
-    /// Computes the rotation matrix from frame `F1` to frame `F2`.
+    /// Whether this route reads Earth orientation. Implementors must propagate
+    /// this requirement from every rotation used by the route.
+    const REQUIRES_EOP: bool;
+
+    /// Computes the rotation using the context's infallible EOP policy.
+    /// Use [`try_frame_rotation_with`] to require a validated sample.
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
@@ -100,25 +105,78 @@ pub trait FrameRotationProvider<F1, F2> {
 /// array in [`AstronomicalUnit`](crate::qtty::AstronomicalUnit), matching the
 /// canonical unit of the ephemeris providers.
 pub trait CenterShiftProvider<C1, C2, F> {
-    /// Computes a translation, preserving unavailable-capability and evaluation errors.
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    /// Whether the shift reads Earth orientation in its output frame.
+    /// Implementors must propagate the requirement from every rotation used.
+    const REQUIRES_EOP: bool;
+
+    /// Computes a shift using one validated EOP sample where required.
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+        jd: JulianDate,
+        ctx: &AstroContext<Eph, Eop>,
+    ) -> Result<AuShift, CenterShiftError> {
+        let checked = checked_context(jd, ctx, Self::REQUIRES_EOP)?;
+        Self::try_shift_with_eop_policy::<_, _, Nut>(jd, &checked)
+    }
+
+    /// Computes a shift, returning ephemeris errors and using the context's
+    /// infallible EOP policy. This also serves the strict path after validation.
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<[crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3], CenterShiftError>;
 
     /// Computes a translation, panicking if the selected backend cannot supply it.
     /// Use [`Self::try_shift`] to handle missing data or evaluation errors.
-    fn shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3] {
-        Self::try_shift::<Eph, Eop, Nut>(jd, ctx).expect("center translation unavailable")
+        Self::try_shift_with_eop_policy::<Eph, Eop, Nut>(jd, ctx)
+            .expect("center translation unavailable")
     }
 }
 
-/// Failure to obtain a center translation from the selected ephemeris.
-#[derive(Debug)]
+/// Failure to rotate between reference frames at a TT epoch.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum FrameRotationError {
+    /// The epoch is non-finite.
+    #[error("rotation requires a finite TT epoch")]
+    InvalidEpoch,
+    /// The selected Earth-orientation provider could not supply a valid sample.
+    #[error("Earth orientation: {0}")]
+    EarthOrientation(#[from] crate::astro::eop::EopError),
+}
+
+pub(crate) fn checked_context<Eph, Eop: EopProvider>(
+    jd: JulianDate,
+    ctx: &AstroContext<Eph, Eop>,
+    requires_eop: bool,
+) -> Result<
+    AstroContext<crate::ephemeris::BorrowedEphemeris<'_, Eph>, crate::astro::eop::FixedEop>,
+    FrameRotationError,
+> {
+    if !jd.raw().value().is_finite() {
+        return Err(FrameRotationError::InvalidEpoch);
+    }
+    let eop = if requires_eop {
+        ctx.try_eop_at_tt(jd)?
+    } else {
+        // This route does not consult the EOP provider.
+        Default::default()
+    };
+    Ok(AstroContext::from_providers(
+        crate::ephemeris::BorrowedEphemeris(ctx.ephemeris()),
+        crate::astro::eop::FixedEop(eop),
+    ))
+}
+
+/// Failure to obtain a center translation with the selected context.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum CenterShiftError {
+    /// The translation could not be rotated into the requested frame.
+    Rotation(FrameRotationError),
     /// A fundamental body state could not be evaluated.
     Ephemeris(crate::ephemeris::EphemerisError),
     /// A planetary capability is unavailable or failed to evaluate.
@@ -131,6 +189,7 @@ pub enum CenterShiftError {
 impl core::fmt::Display for CenterShiftError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::Rotation(err) => err.fmt(f),
             Self::Ephemeris(err) => err.fmt(f),
             Self::Planet(err) => err.fmt(f),
             #[cfg(feature = "lagrange-centers")]
@@ -142,6 +201,7 @@ impl core::fmt::Display for CenterShiftError {
 impl core::error::Error for CenterShiftError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
+            Self::Rotation(err) => Some(err),
             Self::Ephemeris(err) => Some(err),
             Self::Planet(err) => Some(err),
             #[cfg(feature = "lagrange-centers")]
@@ -150,6 +210,11 @@ impl core::error::Error for CenterShiftError {
     }
 }
 
+impl From<FrameRotationError> for CenterShiftError {
+    fn from(err: FrameRotationError) -> Self {
+        Self::Rotation(err)
+    }
+}
 impl From<crate::ephemeris::EphemerisError> for CenterShiftError {
     fn from(err: crate::ephemeris::EphemerisError) -> Self {
         Self::Ephemeris(err)
@@ -172,6 +237,8 @@ impl<F> FrameRotationProvider<F, F> for ()
 where
     F: affn::ReferenceFrame,
 {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -187,8 +254,10 @@ where
     C: affn::ReferenceCenter,
     F: affn::ReferenceFrame,
 {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -247,7 +316,7 @@ fn add_shifts(lhs: AuShift, rhs: AuShift) -> AuShift {
 
 /// Returns `shift(C1→C2)` by negating `shift(C2→C1)`.
 #[inline]
-fn try_inverse_shift<C1, C2, F, Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+fn try_inverse_shift<C1, C2, F, Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
     jd: JulianDate,
     ctx: &AstroContext<Eph, Eop>,
 ) -> Result<AuShift, CenterShiftError>
@@ -255,13 +324,15 @@ where
     (): CenterShiftProvider<C2, C1, F>,
 {
     Ok(negate_shift(
-        <() as CenterShiftProvider<C2, C1, F>>::try_shift::<Eph, Eop, Nut>(jd, ctx)?,
+        <() as CenterShiftProvider<C2, C1, F>>::try_shift_with_eop_policy::<Eph, Eop, Nut>(
+            jd, ctx,
+        )?,
     ))
 }
 
 /// Composes two center shifts: `C1 → CM → C2`.
 #[inline]
-fn try_compose_shift<C1, CM, C2, F, Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+fn try_compose_shift<C1, CM, C2, F, Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
     jd: JulianDate,
     ctx: &AstroContext<Eph, Eop>,
 ) -> Result<AuShift, CenterShiftError>
@@ -269,8 +340,12 @@ where
     (): CenterShiftProvider<C1, CM, F>,
     (): CenterShiftProvider<CM, C2, F>,
 {
-    let left = <() as CenterShiftProvider<C1, CM, F>>::try_shift::<Eph, Eop, Nut>(jd, ctx)?;
-    let right = <() as CenterShiftProvider<CM, C2, F>>::try_shift::<Eph, Eop, Nut>(jd, ctx)?;
+    let left = <() as CenterShiftProvider<C1, CM, F>>::try_shift_with_eop_policy::<Eph, Eop, Nut>(
+        jd, ctx,
+    )?;
+    let right = <() as CenterShiftProvider<CM, C2, F>>::try_shift_with_eop_policy::<Eph, Eop, Nut>(
+        jd, ctx,
+    )?;
     Ok(add_shifts(left, right))
 }
 
@@ -350,6 +425,9 @@ where
 macro_rules! impl_via_icrs_bidirectional {
     ($src:ty, $dst:ty) => {
         impl FrameRotationProvider<$src, $dst> for () {
+            const REQUIRES_EOP: bool = <() as FrameRotationProvider<$src, ICRS>>::REQUIRES_EOP
+                || <() as FrameRotationProvider<ICRS, $dst>>::REQUIRES_EOP;
+
             #[inline]
             fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
@@ -360,6 +438,8 @@ macro_rules! impl_via_icrs_bidirectional {
         }
 
         impl FrameRotationProvider<$dst, $src> for () {
+            const REQUIRES_EOP: bool = <() as FrameRotationProvider<$src, $dst>>::REQUIRES_EOP;
+
             #[inline]
             fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
@@ -391,8 +471,15 @@ macro_rules! impl_reverse_center_shifts {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -405,8 +492,15 @@ macro_rules! impl_reverse_center_shifts {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -419,8 +513,15 @@ macro_rules! impl_reverse_center_shifts {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -433,8 +534,15 @@ macro_rules! impl_reverse_center_shifts {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -447,8 +555,15 @@ macro_rules! impl_reverse_center_shifts {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -467,8 +582,15 @@ macro_rules! impl_reverse_center_shifts_without_geocentric {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -481,8 +603,15 @@ macro_rules! impl_reverse_center_shifts_without_geocentric {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -495,8 +624,15 @@ macro_rules! impl_reverse_center_shifts_without_geocentric {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -550,7 +686,7 @@ pub fn center_shift_with<C1, C2, F, Ctx>(
 ) -> [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3]
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
     (): CenterShiftProvider<C1, C2, F>,
 {
     <() as CenterShiftProvider<C1, C2, F>>::shift::<Ctx::Eph, Ctx::Eop, Ctx::Nut>(
@@ -568,7 +704,7 @@ pub fn center_shift_as<C1, C2, F, Nut, Eph, Eop>(
 ) -> [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3]
 where
     Nut: NutationModel,
-    Eph: Ephemeris,
+    Eph: DynEphemeris,
     Eop: EopProvider,
     (): CenterShiftProvider<C1, C2, F>,
 {
@@ -584,8 +720,8 @@ where
     frame_rotation_with::<F1, F2, AstroContext>(jd, ctx)
 }
 
-/// Computes the rotation matrix from frame `F1` to frame `F2` using the
-/// model bound to `ctx`.
+/// Computes the rotation using the model bound to `ctx` and the provider's
+/// infallible EOP policy. Use [`try_frame_rotation_with`] for strict evaluation.
 #[inline]
 pub fn frame_rotation_with<F1, F2, Ctx>(jd: JulianDate, ctx: &Ctx) -> Rotation3
 where
@@ -596,6 +732,27 @@ where
         jd,
         ctx.astro_context(),
     )
+}
+
+/// Computes a frame rotation at a TT epoch, querying the selected EOP
+/// provider exactly once if the route requires Earth orientation.
+pub fn try_frame_rotation_with<F1, F2, Ctx>(
+    jd: JulianDate,
+    ctx: &Ctx,
+) -> Result<Rotation3, FrameRotationError>
+where
+    Ctx: TransformContext,
+    (): FrameRotationProvider<F1, F2>,
+{
+    let checked = checked_context(
+        jd,
+        ctx.astro_context(),
+        <() as FrameRotationProvider<F1, F2>>::REQUIRES_EOP,
+    )?;
+    Ok(frame_rotation_with::<F1, F2, _>(
+        jd,
+        &checked.with_model::<Ctx::Nut>(),
+    ))
 }
 
 /// Computes the rotation matrix from frame `F1` to frame `F2` with an

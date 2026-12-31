@@ -14,16 +14,24 @@ Supply the geocentric ICRS state, TT epoch, attitude law or propagated
 sample, and every environment source the selected load needs. Empty
 provider slots stay empty. Solar pressure at 1 AU, the astronomical unit,
 altitude model, atmosphere rotation, gravity frame and Earth-rotation
-policy are caller-selected.
+policy are caller-selected. `EnvironmentInputs::with_context` takes the
+providers of a [`DynamicsContext`](../../src/astro/dynamics/context.rs), so a
+propagator and the loads can share one configuration. A load whose provider
+is missing returns `EnvironmentError::Dynamics` with
+`DynamicsError::MissingProvider`. See
+[provider configuration](../../examples/43_provider_configuration.rs).
 
-GCRS samples can be copied onto ICRS under the IAU directional alignment.
+Use `trajectory::gcrs_to_icrs_axes` for a GCRS state. The two frames have the
+same axes by IAU definition, and the conversion keeps the geocentric origin.
 Prescribed laws such as `Fixed` and propagated `attitude::State` samples
 both satisfy the attitude contract.
 
 ## Supported loads
 
-- **Atmosphere.** Density is queried at a spherical or WGS-84 identity
-  altitude. Relative wind uses either an inertial atmosphere or co-rotation
+- **Atmosphere.** The density request carries the TT epoch, GCRS
+  position and spherical or WGS-84 identity altitude. Models requiring
+  Earth-fixed coordinates must apply their own Earth orientation data.
+  Drag, mission loads and DSST use the same request contract. Relative wind uses either an inertial atmosphere or co-rotation
   about inertial +Z.
 - **Radiation.** The selected ephemeris supplies the geocentric Sun.
   Eclipse fraction is independent of facet visibility.
@@ -35,11 +43,14 @@ both satisfy the attitude contract.
   approximation.
 - **Propulsion.** Body-fixed mounts produce inertial force and body torque.
 
-## Unsupported sources
+## Trajectory input
 
-DSST mean elements, DSST osculating reconstructions and SGP4/TLE states are
-rejected. Those products do not carry an independent osculating geometry
-for facet loads.
+Drag and the gravity-gradient adapter accept a `StateTrajectory` on
+geocentric ICRS axes. Magnetic torque and direct radiation pressure accept
+a position-only `GeocentricTrajectory` in the same frame. A DSST reconstruction can be evaluated directly within the fidelity of its
+short-period model. SGP4 supplies Cartesian states on TEME axes and requires
+a kinematic frame transformation before evaluation. Evaluating loads at a
+supplied state does not configure the theory that propagated it.
 
 ## Limits
 

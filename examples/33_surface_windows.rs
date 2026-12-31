@@ -11,7 +11,7 @@ use siderust::qtty::{
     unit::{Radian, Second},
     Degrees, Hours, Kilometers, Seconds,
 };
-use siderust::time::{Interval, JulianDate, JD, TT};
+use siderust::time::{Interval, ModifiedJulianDate, MJD, TT};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tle = parse_3le(
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
     )?;
     let orbit = TlePropagator::from_tle(&tle)?;
-    let start: JulianDate = tle.epoch.to::<TT>().to::<JD>();
+    let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
     let query = Interval::new(start, start + Hours::new(2.));
     let ctx = AstroContext::<DefaultEphemeris, NullEop>::default();
     let sphere = earth_sphere(Kilometers::new(6371.))?;
@@ -33,10 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let polygon = Polygon::try_from_vertices(&sphere, vertices, InteriorSelection::Oriented, [])?;
     let region = SurfaceRegion::try_new([polygon])?;
     let sensor = CircularFov::new(Degrees::new(23.5).to::<Radian>())?;
-    let search = WindowSearch {
-        step: Seconds::new(10.),
-        tolerance: Seconds::new(0.01),
-    };
+    let search = WindowSearch::new(Seconds::new(10.), Seconds::new(0.01));
     let passes = overflight_windows(&orbit, &region, &ctx, query, search)?;
     let coverage = coverage_windows(&orbit, &region, sensor, &ctx, query, search)?;
     // For this fixture the cap reaches the region before the ground track.

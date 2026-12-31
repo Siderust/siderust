@@ -3,10 +3,12 @@
 
 //! # Siderust
 //!
-//! Typed coordinates and ephemerides for observation planning and orbit analysis.
+//! Strongly typed astronomy, astrodynamics, and mission analysis.
 //!
-//! The [Siderust manual](https://github.com/Siderust/siderust/tree/main/doc)
-//! covers usage, model selection, and scientific conventions.
+//! Compose typed scientific providers, trajectories, and analysis workflows
+//! on stable public contracts. The
+//! [Siderust manual](https://github.com/Siderust/siderust/tree/main/doc)
+//! covers usage, model selection, scientific conventions, and validation evidence.
 //!
 //! ## Scientific scope
 //!
@@ -26,8 +28,23 @@
 //! - **Transforms**: frame rotations + center shifts with compile-time guarantees.
 //! - **Altitude API**: `AltitudeProvider` plus `above_threshold`, `below_threshold`,
 //!   and `altitude_ranges` for crossings, culminations, and altitude periods.
-//! - **Ephemeris backends**: `Ephemeris` trait with VSOP87/ELP2000 and optional DE440/DE441.
+//! - **Ephemeris backends**: static [`ephemeris::Ephemeris`] models and
+//!   borrowed [`ephemeris::DynEphemeris`] providers, including runtime JPL DE4xx.
 //! - **Serde**: optional `serde` feature for public types.
+//!
+//! ## Import paths
+//!
+//! Every item has one canonical path, inside the module that owns it, for
+//! example [`event::altitude::crossings`]. The crate root re-exports only the
+//! modules, the public dependencies and the epoch names [`J2000`],
+//! [`JulianDate`] and [`ModifiedJulianDate`] with their format markers.
+//!
+//! - [`prelude`] brings the extension and provider traits into scope.
+//! - [`coordinates::prelude`] adds the coordinate type aliases.
+//! - [`mission::prelude`] adds the trajectory, attitude and pointing types.
+//!
+//! The [stability policy](https://github.com/Siderust/siderust/blob/main/doc/reference/stability.md)
+//! states which items downstream code can rely on.
 //!
 //! ## Crate composition
 //!
@@ -48,7 +65,7 @@
 //!
 //! ## Crate Modules
 //!
-//! - [`coordinates`]             : Cartesian & Spherical coordinate types and transformations; includes [`SkyGrid`] sampling utility
+//! - [`coordinates`]             : Cartesian & Spherical coordinate types and transformations; includes the [`SkyGrid`](coordinates::SkyGrid) sampling utility
 //! - [`healpix`]                 : Typed HEALPix full-sky grid, index, and map primitives
 //! - [`starlight`]               : Stellar surface-brightness HEALPix map builder and validators
 //! - [`targets`]                 : `CoordinateWithPM<T>` + `Trackable` trait for observation targets
@@ -58,7 +75,9 @@
 //! - [`event`]                   : Altitude/azimuth/lunar/solar/stellar event-search APIs
 //! - [`bodies`]                  : Planets, stars, satellites, asteroids, comets, and built-in catalogs
 //! - [`mission`]                 : Mission geometry, runtime context, site metadata, spacecraft attitude, target pointing, maneuver trajectories, attitude environment loads, and attitude or coupled spacecraft trajectories
+//! - [`trajectory`]              : Trajectory contracts shared by propagators, event searches, pointing, maneuvers, and attitude
 //! - [`catalogs`]`::observatories` : Predefined observatory locations (Roque, Paranal, Mauna Kea, La Silla)
+//! - [`prelude`]                 : Traits needed by most programs
 //! - [`qtty`]                    : Re-exports of typed quantity newtypes from the `qtty` crate
 //! - [`formats`]                 : Low-level binary file-format parsers (e.g. SPICE DAF/SPK)
 //! - `atmosphere` *(optional)* : Atmospheric refraction, extinction, airmass, and optical-depth models (`atmosphere` feature)
@@ -155,75 +174,45 @@ pub mod mission;
 pub mod photometry;
 #[cfg(feature = "pod")]
 pub mod pod;
+pub mod prelude;
 pub mod qtty;
 #[cfg(feature = "spice")]
 pub mod spice;
 pub mod starlight;
 pub mod targets;
 pub mod time;
+pub mod trajectory;
 
 pub(crate) use siderust_archive as archive;
 
-// Ergonomic re-exports of common time markers / epoch (`siderust::J2000` in rustdoc examples).
+// The epoch types every API takes. Everything else is named through its module
+// or through `prelude`.
 pub use time::{JulianDate, ModifiedJulianDate, J2000, JD, MJD};
 
-// Convenience re-export: sky sampling utilities.
-pub use coordinates::{SkyGrid, SkyGridCell};
-
 pub(crate) mod macros;
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: unified azimuth API
-// ---------------------------------------------------------------------------
-pub use event::azimuth::{
-    azimuth_crossings, azimuth_extrema, azimuth_periods as compute_azimuth_periods, azimuth_ranges,
-    in_azimuth_range, outside_azimuth_range, AzimuthCrossingDirection, AzimuthCrossingEvent,
-    AzimuthExtremum, AzimuthExtremumKind, AzimuthProvider, AzimuthQuery,
-};
-pub use event::solar::{twilight, Twilight};
-pub use event::solar::{twilight_classification, TwilightPhase};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: unified altitude API
-// ---------------------------------------------------------------------------
-pub use affn::conic::ConicKind;
-pub use astro::conic::{ConicError, ConicOrbit, MeanMotionOrbit};
-pub use astro::orbit::{KeplerianOrbit, PreparedOrbit};
-pub use event::altitude::{
-    above_threshold, altitude_ranges, below_threshold, crossings, culminations, AltitudeEventsExt,
-    AltitudeProvider, CrossingDirection, CrossingEvent, CulminationEvent, CulminationKind,
-    SearchOpts,
-};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: lunar phase API
-// ---------------------------------------------------------------------------
-pub use event::lunar::phase::{
-    find_phase_events, illumination_above, illumination_below, illumination_range,
-    moon_phase_geocentric, moon_phase_topocentric, MoonPhaseGeometry, MoonPhaseLabel,
-    MoonPhaseSeries, PhaseEvent, PhaseKind, PhaseSearchOpts, PhaseThresholds,
-};
-pub use event::lunar::photometry::{
-    lunar_albedo_jones2013, lunar_full_moon_albedo_jones2013, lunar_phase_attenuation_jones2013,
-    reflected_lunar_spectral_irradiance_jones2013, reflected_lunar_spectral_radiance_jones2013,
-};
-pub use event::lunar::position_angle::{moon_bright_limb_position_angle, LunarObservationCenter};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: planetary physical orientation
-// ---------------------------------------------------------------------------
-pub use event::planetary::{
-    body_orientation, mars_orientation, saturn_ring_orientation, saturn_rings, BodyOrientation,
-    MarsOrientation, ObservationGeometry, PlanetaryObservationCenter, SaturnRingOrientation,
-    SkyOrientationFrame, ORIENTATION_CORRECTIONS,
-};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: target abstractions
-// ---------------------------------------------------------------------------
-pub use targets::{CoordinateWithPM, Trackable};
 
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 #[path = "../benches/support/internals.rs"]
 pub mod bench_internals;
+
+// Compile the Rust blocks of the manual with the documentation tests, so the
+// published snippets follow the API. The migration guide is not listed because
+// its blocks are fragments.
+#[cfg(all(doctest, feature = "full-ephemeris", feature = "full-nutation"))]
+mod manual {
+    #[doc = include_str!("../README.md")]
+    mod readme {}
+    #[doc = include_str!("../doc/getting-started/quickstart.md")]
+    mod quickstart {}
+    #[doc = include_str!("../doc/guides/coordinate-transformations.md")]
+    mod coordinate_transformations {}
+    #[doc = include_str!("../doc/guides/satellite-visibility.md")]
+    mod satellite_visibility {}
+    #[doc = include_str!("astro/dynamics/README.md")]
+    mod dynamics {}
+    #[doc = include_str!("astro/sgp4/README.md")]
+    mod sgp4 {}
+    #[doc = include_str!("event/solar/README.md")]
+    mod solar {}
+}

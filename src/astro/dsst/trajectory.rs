@@ -18,9 +18,8 @@
 //! integration limit, conversion tolerance and motion bound. This module
 //! installs no gravity, atmosphere or spacecraft default.
 //!
-//! GCRS samples are accepted by copying components onto ICRS, following the
-//! IAU alignment already used by the DSST environment adapters. The native
-//! trajectory frame remains ICRS. Visibility searches rotate that frame to
+//! GCRS samples are accepted through
+//! [`gcrs_to_icrs_axes`]. The native trajectory frame remains ICRS. Visibility searches rotate that frame to
 //! ECEF with the caller-supplied Earth-orientation context.
 //!
 //! Apside DSST currently accepts prograde ellipses with `e ≤ 0.8` and
@@ -43,29 +42,77 @@ use apside::{
 };
 use principia::DynamicsState;
 
-use crate::coordinates::cartesian::{Position, Velocity};
+use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::{GCRS, ICRS};
-use crate::event::altitude::OrbitMotionBounds;
-use crate::qtty::GravitationalParameter;
-use crate::time::{JulianDate, Time, TT};
+use crate::qtty::{unit::Kilometer, GravitationalParameter};
+use crate::time::{Time, TT};
+use crate::trajectory::{gcrs_to_icrs_axes, GeocentricTrajectory};
 
 /// Numerical policy for mean propagation and osculating conversion.
+///
+/// There is no default: the tolerances and limits decide the accuracy of the
+/// result and belong to the caller.
 #[derive(Clone, Copy)]
 pub struct DsstTrajectoryPolicy {
-    /// Adaptive integration limits for the mean equations.
-    pub integration: Integration,
-    /// Absolute conversion residuals used when initializing from osculating
-    /// elements and when checking later reconstructions.
-    pub conversion: Tolerance,
-    /// Maximum Picard updates for the osculating-to-mean inverse.
-    pub conversion_updates: u32,
-    /// Kepler solver used to recover true longitude before the Cartesian map.
-    pub anomaly: AnomalyOptions,
+    integration: Integration,
+    conversion: Tolerance,
+    conversion_updates: u32,
+    anomaly: AnomalyOptions,
+}
+
+impl DsstTrajectoryPolicy {
+    /// Select the integration limits of the mean equations, the absolute
+    /// residuals of the osculating/mean conversion and the maximum number of
+    /// Picard updates of its inverse.
+    ///
+    /// The Kepler solver uses Apside's default options.
+    /// Apside validates every value when the policy is used.
+    #[must_use]
+    pub fn new(integration: Integration, conversion: Tolerance, conversion_updates: u32) -> Self {
+        Self {
+            integration,
+            conversion,
+            conversion_updates,
+            anomaly: AnomalyOptions::default(),
+        }
+    }
+
+    /// Replace the Kepler solver that recovers the true longitude.
+    #[must_use]
+    pub const fn with_anomaly(mut self, anomaly: AnomalyOptions) -> Self {
+        self.anomaly = anomaly;
+        self
+    }
+
+    /// Integration limits of the mean equations.
+    #[must_use]
+    pub const fn integration(&self) -> &Integration {
+        &self.integration
+    }
+
+    /// Absolute conversion residuals.
+    #[must_use]
+    pub const fn conversion(&self) -> &Tolerance {
+        &self.conversion
+    }
+
+    /// Maximum Picard updates of the osculating-to-mean inverse.
+    #[must_use]
+    pub const fn conversion_updates(&self) -> u32 {
+        self.conversion_updates
+    }
+
+    /// Kepler solver options.
+    #[must_use]
+    pub const fn anomaly(&self) -> &AnomalyOptions {
+        &self.anomaly
+    }
 }
 
 /// Recoverable DSST trajectory failures.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum DsstTrajectoryError {
     /// The supplied Cartesian sample is not finite.
     #[error("DSST trajectory state is not finite")]
@@ -87,41 +134,26 @@ pub enum DsstTrajectoryError {
     Anomaly(#[from] AnomalyError),
 }
 
-/// Copy a GCRS Cartesian sample onto ICRS axes.
-///
-/// The two frames share the IAU directional alignment used by the DSST
-/// adapters. The returned state keeps the original TT epoch.
-pub fn icrs_from_gcrs(
-    state: &DynamicsState<TT, Geocentric, GCRS>,
-) -> DynamicsState<TT, Geocentric, ICRS> {
-    DynamicsState::new(
-        state.epoch,
-        Position::<Geocentric, ICRS, crate::qtty::Kilometer>::new(
-            state.position.x().value(),
-            state.position.y().value(),
-            state.position.z().value(),
-        ),
-        Velocity::<ICRS, crate::qtty::KmPerSecond>::new(
-            state.velocity.x().value(),
-            state.velocity.y().value(),
-            state.velocity.z().value(),
-        ),
-    )
-}
-
 /// Mean DSST trajectory that can emit osculating Cartesian samples.
+///
+/// Trajectory consumers receive reconstructed positions and their
+/// kinematic derivative. [`Self::osculating_at`] retains the velocity
+/// defined by the reconstructed osculating conic. [`Self::mean_at`] returns
+/// the mean elements with their own type.
+///
+/// Pointwise analyses can use the reconstructed state within the fidelity of
+/// the short-period model. DSST propagation accepts averaged perturbations
+/// through its own propagation configuration.
 pub struct DsstTrajectory<'m> {
     models: Models<'m, TT, Geocentric, ICRS>,
     initial: Averaged<'m, TT, Geocentric, ICRS>,
     policy: DsstTrajectoryPolicy,
-    bounds: OrbitMotionBounds,
 }
 
 impl<'m> DsstTrajectory<'m> {
     /// Initialize a mean trajectory from an osculating ICRS state.
     ///
     /// `mu` must match the gravitational parameter of every selected model.
-    /// `bounds` must remain valid over every later evaluation window.
     ///
     /// # Errors
     /// Returns [`DsstTrajectoryError`] when the Cartesian state is not a
@@ -132,7 +164,6 @@ impl<'m> DsstTrajectory<'m> {
         state: &DynamicsState<TT, Geocentric, ICRS>,
         mu: GravitationalParameter,
         policy: DsstTrajectoryPolicy,
-        bounds: OrbitMotionBounds,
     ) -> Result<Self, DsstTrajectoryError> {
         if !state.is_finite() {
             return Err(DsstTrajectoryError::NonFinite);
@@ -154,7 +185,6 @@ impl<'m> DsstTrajectory<'m> {
             models,
             initial,
             policy,
-            bounds,
         })
     }
 
@@ -167,9 +197,8 @@ impl<'m> DsstTrajectory<'m> {
         state: &DynamicsState<TT, Geocentric, GCRS>,
         mu: GravitationalParameter,
         policy: DsstTrajectoryPolicy,
-        bounds: OrbitMotionBounds,
     ) -> Result<Self, DsstTrajectoryError> {
-        Self::from_osculating(models, &icrs_from_gcrs(state), mu, policy, bounds)
+        Self::from_osculating(models, &gcrs_to_icrs_axes(state), mu, policy)
     }
 
     /// Epoch of the stored mean initial state.
@@ -215,25 +244,37 @@ impl<'m> DsstTrajectory<'m> {
             cartesian.velocity,
         ))
     }
+}
 
-    /// Caller-supplied motion bounds used by event searches.
-    pub fn motion_bounds(&self) -> OrbitMotionBounds {
-        self.bounds
+impl crate::trajectory::Trajectory<Position<Geocentric, ICRS, Kilometer>> for DsstTrajectory<'_> {
+    type Error = DsstTrajectoryError;
+
+    fn evaluate(
+        &self,
+        epoch: Time<TT>,
+    ) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
+        Ok(self.osculating_at(epoch)?.position)
     }
 }
 
-impl crate::event::altitude::GeocentricTrajectory for DsstTrajectory<'_> {
-    type Frame = ICRS;
+impl crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, ICRS>> for DsstTrajectory<'_> {
     type Error = DsstTrajectoryError;
-
-    fn position_at(
+    /// Kinematic derivative of the reconstructed position, computed with a
+    /// centered 1 s TT stencil. This second-order approximation requires
+    /// coverage of both sides of the epoch. Use [`Self::osculating_at`] for
+    /// the velocity of the osculating conic at this epoch.
+    fn evaluate(
         &self,
-        epoch_tt: JulianDate,
-    ) -> Result<Position<Geocentric, ICRS, crate::qtty::Kilometer>, Self::Error> {
-        Ok(self.osculating_at(epoch_tt.into())?.position)
-    }
-
-    fn motion_bounds(&self) -> OrbitMotionBounds {
-        self.bounds
+        epoch: Time<TT>,
+    ) -> Result<DynamicsState<TT, Geocentric, ICRS>, Self::Error> {
+        let h = crate::qtty::Seconds::new(0.5);
+        let before = self.position_at(epoch - h)?;
+        let position = self.position_at(epoch)?;
+        let after = self.position_at(epoch + h)?;
+        Ok(DynamicsState::new(
+            epoch,
+            position,
+            (after - before).div_quantity(h * 2.0),
+        ))
     }
 }

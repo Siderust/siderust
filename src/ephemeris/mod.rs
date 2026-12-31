@@ -98,6 +98,7 @@ pub type AuPerDay = crate::qtty::Per<AstronomicalUnit, Day>;
 
 /// Ephemeris evaluation error.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum EphemerisError {
     /// The requested epoch is not finite or lies outside the ephemeris
     /// segment coverage.
@@ -210,7 +211,8 @@ pub enum PlanetPoint {
 }
 
 /// Errors from major-planet ephemeris APIs.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum PlanetEphemerisError {
     /// A body outside the major-planet selector is unavailable (e.g. Pluto).
     UnsupportedBody {
@@ -226,6 +228,8 @@ pub enum PlanetEphemerisError {
     },
     /// Segment evaluation failed for the requested epoch.
     Ephemeris(EphemerisError),
+    /// A runtime kernel could not resolve the target-center chain.
+    Kernel(crate::formats::spice::SpkKernelError),
 }
 
 impl core::fmt::Display for PlanetEphemerisError {
@@ -238,6 +242,7 @@ impl core::fmt::Display for PlanetEphemerisError {
             ),
             Self::UnsupportedBody { target_id } => write!(f, "ephemeris backend does not provide body center {target_id}"),
             Self::Ephemeris(err) => err.fmt(f),
+            Self::Kernel(err) => err.fmt(f),
         }
     }
 }
@@ -246,6 +251,7 @@ impl core::error::Error for PlanetEphemerisError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Ephemeris(err) => Some(err),
+            Self::Kernel(err) => Some(err),
             Self::UnsupportedPoint { .. } | Self::UnsupportedBody { .. } => None,
         }
     }
@@ -369,6 +375,34 @@ pub trait Ephemeris {
     fn moon_geocentric(jd: JulianDate) -> Position<Geocentric, EclipticMeanJ2000, Kilometer>;
 }
 
+/// Borrowed barycentric position of a planet center in J2000 ecliptic axes.
+/// The provider retains ownership of its kernel and selects its own coverage.
+pub struct PlanetTrajectory<'a, P: ?Sized> {
+    provider: &'a P,
+    planet: MajorPlanet,
+}
+
+impl<'a, P: DynEphemeris + ?Sized> PlanetTrajectory<'a, P> {
+    /// Select a physical planet center. Coverage and support are checked on evaluation.
+    pub fn new(provider: &'a P, planet: MajorPlanet) -> Self {
+        Self { provider, planet }
+    }
+}
+
+impl<P: DynEphemeris + ?Sized>
+    crate::trajectory::Trajectory<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>>
+    for PlanetTrajectory<'_, P>
+{
+    type Error = PlanetEphemerisError;
+    fn evaluate(
+        &self,
+        epoch: crate::time::Time<crate::time::TT>,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, Self::Error> {
+        self.provider
+            .try_planet_barycentric(self.planet, epoch.to::<crate::JD>())
+    }
+}
+
 /// Trait abstracting over ephemeris backends for fundamental body states
 /// (**runtime, dynamic dispatch**).
 ///
@@ -380,8 +414,14 @@ pub trait Ephemeris {
 ///
 /// Every type implementing [`Ephemeris`] automatically implements `DynEphemeris`
 /// (the `&self` receiver is ignored since `Ephemeris` uses associated functions).
-/// This means `Vsop87Ephemeris`, `RuntimeEphemeris`, etc. can all be used as
-/// `&dyn DynEphemeris` with zero additional code.
+/// Generic consumers can use analytical and loaded providers through static
+/// dispatch. Use a trait object to choose implementations at runtime. Shared
+/// `Arc<T>` and boxed or borrowed trait objects forward the same methods.
+///
+/// Implement the checked `try_*` methods with coverage and capability
+/// errors. The infallible conveniences panic when evaluation fails by
+/// default. All epochs are TT and all output axes use the canonical J2000
+/// ecliptic convention documented by [`Ephemeris`].
 ///
 /// ## Example
 ///
@@ -397,6 +437,30 @@ pub trait Ephemeris {
 /// let sun = rt.sun_barycentric(jd);
 /// ```
 pub trait DynEphemeris {
+    /// Barycentric position of the physical planet center, in canonical J2000
+    /// ecliptic axes and AU. A system barycenter does not satisfy this request.
+    fn try_planet_barycentric(
+        &self,
+        planet: MajorPlanet,
+        _jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        Err(PlanetEphemerisError::UnsupportedPoint {
+            planet,
+            point: PlanetPoint::Center,
+        })
+    }
+
+    /// Barycentric position of Pluto's physical center, in canonical J2000
+    /// ecliptic axes and AU.
+    fn try_pluto_barycentric(
+        &self,
+        _jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        Err(PlanetEphemerisError::UnsupportedBody { target_id: 999 })
+    }
+
     /// Fallible Sun barycentric position in ecliptic coordinates (AU).
     fn try_sun_barycentric(
         &self,
@@ -407,7 +471,10 @@ pub trait DynEphemeris {
     fn sun_barycentric(
         &self,
         jd: JulianDate,
-    ) -> Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>;
+    ) -> Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit> {
+        self.try_sun_barycentric(jd)
+            .expect("ephemeris sun barycentric unavailable")
+    }
 
     /// Fallible Earth barycentric position in ecliptic coordinates (AU).
     fn try_earth_barycentric(
@@ -419,7 +486,10 @@ pub trait DynEphemeris {
     fn earth_barycentric(
         &self,
         jd: JulianDate,
-    ) -> Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>;
+    ) -> Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit> {
+        self.try_earth_barycentric(jd)
+            .expect("ephemeris earth barycentric unavailable")
+    }
 
     /// Fallible Earth heliocentric position in ecliptic coordinates (AU).
     fn try_earth_heliocentric(
@@ -431,7 +501,10 @@ pub trait DynEphemeris {
     fn earth_heliocentric(
         &self,
         jd: JulianDate,
-    ) -> Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit>;
+    ) -> Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit> {
+        self.try_earth_heliocentric(jd)
+            .expect("ephemeris earth heliocentric unavailable")
+    }
 
     /// Fallible Earth barycentric velocity in ecliptic coordinates (AU/day).
     fn try_earth_barycentric_velocity(
@@ -440,7 +513,10 @@ pub trait DynEphemeris {
     ) -> Result<Velocity<EclipticMeanJ2000, AuPerDay>, EphemerisError>;
 
     /// Earth's velocity in barycentric ecliptic coordinates (AU/day).
-    fn earth_barycentric_velocity(&self, jd: JulianDate) -> Velocity<EclipticMeanJ2000, AuPerDay>;
+    fn earth_barycentric_velocity(&self, jd: JulianDate) -> Velocity<EclipticMeanJ2000, AuPerDay> {
+        self.try_earth_barycentric_velocity(jd)
+            .expect("ephemeris earth barycentric velocity unavailable")
+    }
 
     /// Fallible Moon geocentric position in ecliptic coordinates (km).
     fn try_moon_geocentric(
@@ -449,13 +525,35 @@ pub trait DynEphemeris {
     ) -> Result<Position<Geocentric, EclipticMeanJ2000, Kilometer>, EphemerisError>;
 
     /// Moon's position in geocentric ecliptic coordinates (km).
-    fn moon_geocentric(&self, jd: JulianDate)
-        -> Position<Geocentric, EclipticMeanJ2000, Kilometer>;
+    fn moon_geocentric(
+        &self,
+        jd: JulianDate,
+    ) -> Position<Geocentric, EclipticMeanJ2000, Kilometer> {
+        self.try_moon_geocentric(jd)
+            .expect("ephemeris moon geocentric unavailable")
+    }
 }
 
 /// Blanket implementation: every static `Ephemeris` backend automatically
 /// implements `DynEphemeris`.
 impl<T: Ephemeris> DynEphemeris for T {
+    fn try_planet_barycentric(
+        &self,
+        planet: MajorPlanet,
+        jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        <T as Ephemeris>::try_planet_barycentric(planet, jd)
+    }
+
+    fn try_pluto_barycentric(
+        &self,
+        jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        <T as Ephemeris>::try_pluto_barycentric(jd)
+    }
+
     #[inline]
     fn try_sun_barycentric(
         &self,
@@ -533,6 +631,103 @@ impl<T: Ephemeris> DynEphemeris for T {
         <T as Ephemeris>::moon_geocentric(jd)
     }
 }
+
+// Fundamental pointers cannot have a generic forwarding implementation
+// alongside the blanket implementation for static Ephemeris backends.
+macro_rules! forward_instance_ephemeris {
+    (($($generics:tt)*) $pointer:ty, $this:ident => $access:expr) => {
+        impl<$($generics)*> DynEphemeris for $pointer {
+            fn try_planet_barycentric(
+                &self,
+                planet: MajorPlanet,
+                jd: JulianDate,
+            ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError> {
+                { let $this = self; $access }.try_planet_barycentric(planet, jd)
+            }
+
+            fn try_pluto_barycentric(
+                &self,
+                jd: JulianDate,
+            ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError> {
+                { let $this = self; $access }.try_pluto_barycentric(jd)
+            }
+
+            fn try_sun_barycentric(
+                &self,
+                jd: JulianDate,
+            ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, EphemerisError> {
+                { let $this = self; $access }.try_sun_barycentric(jd)
+            }
+
+            fn sun_barycentric(
+                &self,
+                jd: JulianDate,
+            ) -> Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit> {
+                { let $this = self; $access }.sun_barycentric(jd)
+            }
+
+            fn try_earth_barycentric(
+                &self,
+                jd: JulianDate,
+            ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, EphemerisError> {
+                { let $this = self; $access }.try_earth_barycentric(jd)
+            }
+
+            fn earth_barycentric(
+                &self,
+                jd: JulianDate,
+            ) -> Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit> {
+                { let $this = self; $access }.earth_barycentric(jd)
+            }
+
+            fn try_earth_heliocentric(
+                &self,
+                jd: JulianDate,
+            ) -> Result<Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit>, EphemerisError> {
+                { let $this = self; $access }.try_earth_heliocentric(jd)
+            }
+
+            fn earth_heliocentric(
+                &self,
+                jd: JulianDate,
+            ) -> Position<Heliocentric, EclipticMeanJ2000, AstronomicalUnit> {
+                { let $this = self; $access }.earth_heliocentric(jd)
+            }
+
+            fn try_earth_barycentric_velocity(
+                &self,
+                jd: JulianDate,
+            ) -> Result<Velocity<EclipticMeanJ2000, AuPerDay>, EphemerisError> {
+                { let $this = self; $access }.try_earth_barycentric_velocity(jd)
+            }
+
+            fn earth_barycentric_velocity(&self, jd: JulianDate) -> Velocity<EclipticMeanJ2000, AuPerDay> {
+                { let $this = self; $access }.earth_barycentric_velocity(jd)
+            }
+
+            fn try_moon_geocentric(
+                &self,
+                jd: JulianDate,
+            ) -> Result<Position<Geocentric, EclipticMeanJ2000, Kilometer>, EphemerisError> {
+                { let $this = self; $access }.try_moon_geocentric(jd)
+            }
+
+            fn moon_geocentric(&self, jd: JulianDate)
+        -> Position<Geocentric, EclipticMeanJ2000, Kilometer> {
+                { let $this = self; $access }.moon_geocentric(jd)
+            }
+        }
+    };
+}
+
+pub(crate) struct BorrowedEphemeris<'a, E>(pub(crate) &'a E);
+
+forward_instance_ephemeris!((E: DynEphemeris) BorrowedEphemeris<'_, E>, this => this.0);
+forward_instance_ephemeris!(() &dyn DynEphemeris, this => *this);
+forward_instance_ephemeris!(() &(dyn DynEphemeris + Send + Sync), this => *this);
+forward_instance_ephemeris!(() alloc::boxed::Box<dyn DynEphemeris + '_>, this => &**this);
+forward_instance_ephemeris!(() alloc::boxed::Box<dyn DynEphemeris + Send + Sync + '_>, this => &**this);
+forward_instance_ephemeris!((T: DynEphemeris + ?Sized) alloc::sync::Arc<T>, this => &**this);
 
 #[cfg(test)]
 mod tests {
@@ -663,6 +858,21 @@ mod tests {
             end_jd: 3.0,
         });
         assert!(wrapped.source().is_some());
+    }
+
+    #[test]
+    fn planet_trajectory_preserves_provider_results() {
+        use crate::trajectory::Trajectory;
+        let provider: &dyn DynEphemeris =
+            &crate::coordinates::transform::context::DefaultEphemeris::default();
+        let trajectory = PlanetTrajectory::new(provider, MajorPlanet::Mars);
+        let actual = trajectory.evaluate(jd().into());
+        let expected = provider.try_planet_barycentric(MajorPlanet::Mars, jd());
+        match (actual, expected) {
+            (Ok(position), Ok(reference)) => assert_eq!(position, reference),
+            (Err(error), Err(reference)) => assert_eq!(error.to_string(), reference.to_string()),
+            _ => panic!("trajectory and provider disagree"),
+        }
     }
 
     #[test]

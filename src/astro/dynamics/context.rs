@@ -15,455 +15,253 @@
 //! across different provider configurations (e.g. a Vsop87 context in tests, a
 //! DE440 context in production) without any code duplication.
 //!
+//! Every slot starts empty. A calculation that needs an absent provider fails
+//! with [`DynamicsError::MissingProvider`]; no model is substituted.
+//!
 //! ## Usage
 //!
 //! ```rust
-//! use siderust::astro::dynamics::context::{DynamicsContext, DynamicsContextBuilder};
+//! use std::sync::Arc;
+//! use siderust::astro::dynamics::{DynamicsContext, DynamicsError, LowDegreeEarth, ProviderKind};
+//! use siderust::astro::eop::NullEop;
 //!
-//! // Minimal context with no providers (useful for two-body propagation).
-//! let ctx = DynamicsContext::empty();
-//! assert!(ctx.require_ephemeris().is_err());
-//! assert!(ctx.require_atmosphere().is_err());
-//! assert!(ctx.require_gravity_field().is_err());
+//! // Two-body propagation needs no provider.
+//! let empty = DynamicsContext::empty();
+//! assert!(matches!(
+//!     empty.require_gravity_field(),
+//!     Err(DynamicsError::MissingProvider(ProviderKind::Gravity))
+//! ));
 //!
-//! // Builder with explicit providers.
-//! let ctx = DynamicsContextBuilder::new()
-//!     // .with_ephemeris(Arc::new(my_ephemeris))
+//! // Providers are shared, so one configuration serves many calculations.
+//! let context = DynamicsContext::builder()
+//!     .with_gravity(Arc::new(LowDegreeEarth))
+//!     .with_eop(Arc::new(NullEop))
 //!     .build();
-//! assert!(ctx.require_ephemeris().is_err());
+//! assert!(context.require_gravity_field().is_ok());
+//! assert!(context.require_eop().is_ok());
 //! ```
 
 use alloc::sync::Arc;
+use core::fmt;
 
-use crate::astro::eop::EopValues;
+use crate::astro::eop::EopProvider;
 use crate::ephemeris::DynEphemeris;
-use crate::time::JulianDate;
 
 use super::density::DensityProvider;
-use super::errors::DynamicsError;
+use super::errors::{DynamicsError, ProviderKind};
 use super::gravity::GravityFieldProvider;
 
-// =============================================================================
-// Placeholder provider traits
-// =============================================================================
-
-/// Earth Orientation Parameters provider.
-///
-/// Interface for supplying Earth Orientation Parameters (EOP) to dynamics
-/// computations.  The trait exists so [`DynamicsContext`] can carry an optional
-/// `Arc<dyn EarthOrientationProvider>` without creating a hard dependency on
-/// any particular EOP backend.
-///
-/// Downstream crates that supply real EOP data should implement this trait and
-/// inject the implementation via [`DynamicsContextBuilder::with_eop`].
-///
-/// # Default implementations
-///
-/// All methods provide default implementations that return `None`, so existing
-/// marker implementations continue to compile unchanged.  Override only the
-/// methods relevant to your provider.
-pub trait EarthOrientationProvider: Send + Sync {
-    /// EOP values at the given UTC Julian Date.
-    ///
-    /// Returns `None` if data is unavailable for the requested epoch.
-    ///
-    /// # Time-scale contract
-    /// `jd_utc` **must** be a UTC Julian Date. Passing a TT or UT1 Julian
-    /// Date will silently return incorrect (or no) EOP values.
-    fn eop_at(&self, _jd_utc: JulianDate) -> Option<EopValues> {
-        None
-    }
-}
-
-/// Solar activity (F10.7 flux, Ap) provider.
-///
-/// Interface for supplying space-weather indices to atmospheric density models
-/// such as NRLMSISE-00 or JB2008.  The trait exists so [`DynamicsContext`] can
-/// carry an optional `Arc<dyn SolarActivityProvider>` without creating a hard
-/// dependency on any particular space-weather backend.
-///
-/// Downstream crates that supply real solar-activity indices should implement
-/// this trait and inject the implementation via
-/// [`DynamicsContextBuilder::with_solar_activity`].
-///
-/// # Default implementations
-///
-/// All methods provide default implementations that return `None`, so existing
-/// marker implementations continue to compile unchanged.  Override only the
-/// methods relevant to your provider.
-pub trait SolarActivityProvider: Send + Sync {
-    /// F10.7 solar flux index (solar flux units, SFU) at the given UTC Julian Date.
-    ///
-    /// Returns `None` if data is unavailable for the requested epoch.
-    fn f107_sfu(&self, _jd_utc: JulianDate) -> Option<f64> {
-        None
-    }
-
-    /// Daily Ap geomagnetic index at the given UTC Julian Date.
-    ///
-    /// Returns `None` if data is unavailable for the requested epoch.
-    fn ap_daily(&self, _jd_utc: JulianDate) -> Option<f64> {
-        None
-    }
-}
-
-// =============================================================================
-// Conventions
-// =============================================================================
-
-/// IAU precession model selection.
-///
-/// Controls which precession/nutation model is used when transforming between
-/// inertial and Earth-fixed frames.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PrecessionModel {
-    /// IAU 2006/2000A precession-nutation model (recommended for modern work).
-    #[default]
-    IAU2006,
-
-    /// IAU 2000 precession-nutation model.
-    IAU2000,
-}
-
-/// Hint for the default time scale used in dynamics computations.
-///
-/// This is a placeholder for future work; concrete time-scale semantics are
-/// managed by [`tempoch`](https://docs.rs/tempoch) typed instants.  The hint
-/// allows a context to advertise its preference without enforcing it at the
-/// type level today.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TimeScaleHint {
-    /// Terrestrial Time (TT) — the preferred scale for dynamics.
-    #[default]
-    TT,
-
-    /// Geocentric Coordinate Time (TCG).
-    TCG,
-
-    /// Barycentric Dynamical Time (TDB).
-    TDB,
-}
-
-/// Convention metadata bundled into a [`DynamicsContext`].
-///
-/// Collects choices that affect numerical results but are not tied to a
-/// single force model (e.g. which IAU precession model to use, what time
-/// scale computations default to).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Conventions {
-    /// Precession/nutation model to use for frame transforms.
-    pub iau_precession_model: PrecessionModel,
-
-    /// Default time scale for dynamics computations.
-    pub time_scale_default: TimeScaleHint,
-}
-
-impl Default for Conventions {
-    /// Returns IAU 2006 precession with TT as the default time scale.
-    fn default() -> Self {
-        Self {
-            iau_precession_model: PrecessionModel::IAU2006,
-            time_scale_default: TimeScaleHint::TT,
-        }
-    }
-}
-
-// =============================================================================
-// DynamicsContext
-// =============================================================================
+/// Shared ephemeris provider.
+pub type SharedEphemeris = Arc<dyn DynEphemeris + Send + Sync>;
+/// Shared atmospheric density provider.
+pub type SharedAtmosphere = Arc<dyn DensityProvider + Send + Sync>;
+/// Shared gravity-field provider.
+pub type SharedGravity = Arc<dyn GravityFieldProvider + Send + Sync>;
+/// Shared Earth-orientation provider.
+pub type SharedEop = Arc<dyn EopProvider + Send + Sync>;
 
 /// Runtime context passed by reference to every force-model call.
 ///
-/// All provider slots are optional [`Arc`]-wrapped trait objects.  Use
-/// [`DynamicsContext::empty()`] when no providers are needed (e.g. pure
-/// two-body propagation) or [`DynamicsContext::builder()`] to construct a
-/// fully populated context.
+/// All provider slots are optional.  Use [`DynamicsContext::empty()`] when no
+/// provider is needed (e.g. pure two-body propagation) or
+/// [`DynamicsContext::builder()`] to configure them. Cloning shares the
+/// providers.
 ///
-/// Convenience accessors ([`require_ephemeris`][Self::require_ephemeris],
-/// [`require_atmosphere`][Self::require_atmosphere],
-/// [`require_gravity_field`][Self::require_gravity_field]) return a typed
-/// [`DynamicsError`] when the requested provider is absent, allowing force
-/// models to propagate the error cleanly without `unwrap`.
+/// `ephemeris()`, `atmosphere()`, `gravity()` and `eop()` report whether a
+/// provider is present. The `require_*` accessors turn an absent provider into
+/// [`DynamicsError::MissingProvider`].
+#[derive(Clone, Default)]
 pub struct DynamicsContext {
-    /// Ephemeris provider for third-body and SRP computations.
-    pub ephemeris: Option<Arc<dyn DynEphemeris + Send + Sync>>,
+    ephemeris: Option<SharedEphemeris>,
+    atmosphere: Option<SharedAtmosphere>,
+    gravity: Option<SharedGravity>,
+    eop: Option<SharedEop>,
+}
 
-    /// Atmospheric density provider for drag force models.
-    pub atmosphere: Option<Arc<dyn DensityProvider + Send + Sync>>,
+impl fmt::Debug for DynamicsContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DynamicsContext")
+            .field("ephemeris", &self.ephemeris.is_some())
+            .field("atmosphere", &self.atmosphere.as_ref().map(|a| a.name()))
+            .field("gravity", &self.gravity.is_some())
+            .field("eop", &self.eop.is_some())
+            .finish()
+    }
+}
 
-    /// Geopotential field provider for high-fidelity gravity models.
-    pub gravity: Option<Arc<dyn GravityFieldProvider + Send + Sync>>,
+macro_rules! provider_accessors {
+    ($($slot:ident, $require:ident, $provider:ty, $kind:ident, $what:literal;)+) => {$(
+        #[doc = concat!("Configured ", $what, " provider, if any.")]
+        #[must_use]
+        pub const fn $slot(&self) -> Option<&$provider> {
+            self.$slot.as_ref()
+        }
 
-    /// Earth Orientation Parameters provider.
-    pub eop: Option<Arc<dyn EarthOrientationProvider + Send + Sync>>,
-
-    /// Solar activity provider for atmosphere-density and SRP modelling.
-    pub solar_activity: Option<Arc<dyn SolarActivityProvider + Send + Sync>>,
-
-    /// Convention choices (precession model, default time scale, …).
-    pub conventions: Conventions,
+        #[doc = concat!("Configured ", $what, " provider.")]
+        ///
+        /// # Errors
+        ///
+        #[doc = concat!("[`DynamicsError::MissingProvider`] with [`ProviderKind::", stringify!($kind), "`] when")]
+        /// the slot is empty.
+        pub fn $require(&self) -> Result<&$provider, DynamicsError> {
+            self.$slot
+                .as_ref()
+                .ok_or(DynamicsError::MissingProvider(ProviderKind::$kind))
+        }
+    )+};
 }
 
 impl DynamicsContext {
-    /// Construct an empty context with no providers and default conventions.
+    /// Construct an empty context with no providers.
     ///
     /// Useful for two-body propagation or unit tests that do not need real
     /// provider data.
+    #[must_use]
     pub fn empty() -> Self {
-        Self {
-            ephemeris: None,
-            atmosphere: None,
-            gravity: None,
-            eop: None,
-            solar_activity: None,
-            conventions: Conventions::default(),
-        }
+        Self::default()
     }
 
     /// Start building a [`DynamicsContext`] with an explicit provider set.
+    #[must_use]
     pub fn builder() -> DynamicsContextBuilder {
         DynamicsContextBuilder::new()
     }
 
-    // ---- Convenience accessors ----
-
-    /// Return a reference to the ephemeris provider, or an
-    /// [`DynamicsError::EphemerisUnavailable`] error if none is configured.
-    pub fn require_ephemeris(&self) -> Result<&Arc<dyn DynEphemeris + Send + Sync>, DynamicsError> {
-        self.ephemeris
-            .as_ref()
-            .ok_or(DynamicsError::EphemerisUnavailable {
-                body: "(any)",
-                source: None,
-            })
+    /// Continue building from this context, keeping its providers.
+    #[must_use]
+    pub fn into_builder(self) -> DynamicsContextBuilder {
+        DynamicsContextBuilder { context: self }
     }
 
-    /// Return a reference to the atmosphere density provider, or an
-    /// [`DynamicsError::AtmosphereProviderError`]-wrapped error if none is
-    /// configured.
-    ///
-    /// The error is wrapped in a minimal `io::Error` to keep the
-    /// `Box<dyn Error + Send + Sync>` type requirement satisfied.
-    pub fn require_atmosphere(
-        &self,
-    ) -> Result<&Arc<dyn DensityProvider + Send + Sync>, DynamicsError> {
-        self.atmosphere.as_ref().ok_or_else(|| {
-            DynamicsError::AtmosphereProviderError(crate::astro::dynamics::errors::msg_err(
-                "no atmosphere provider in DynamicsContext",
-            ))
-        })
-    }
-
-    /// Return a reference to the gravity field provider, or
-    /// [`DynamicsError::GravityFieldUnavailable`] if none is configured.
-    pub fn require_gravity_field(
-        &self,
-    ) -> Result<&Arc<dyn GravityFieldProvider + Send + Sync>, DynamicsError> {
-        self.gravity
-            .as_ref()
-            .ok_or(DynamicsError::GravityFieldUnavailable)
+    provider_accessors! {
+        ephemeris, require_ephemeris, SharedEphemeris, Ephemeris, "ephemeris";
+        atmosphere, require_atmosphere, SharedAtmosphere, Atmosphere, "atmospheric density";
+        gravity, require_gravity_field, SharedGravity, Gravity, "gravity-field";
+        eop, require_eop, SharedEop, EarthOrientation, "Earth-orientation";
     }
 }
-
-// =============================================================================
-// DynamicsContextBuilder
-// =============================================================================
 
 /// Builder for [`DynamicsContext`].
 ///
 /// Construct via [`DynamicsContext::builder()`] or [`DynamicsContextBuilder::new()`].
 /// Call the `with_*` methods to set providers, then call [`build`][Self::build]
 /// to obtain the finished context.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct DynamicsContextBuilder {
-    ephemeris: Option<Arc<dyn DynEphemeris + Send + Sync>>,
-    atmosphere: Option<Arc<dyn DensityProvider + Send + Sync>>,
-    gravity: Option<Arc<dyn GravityFieldProvider + Send + Sync>>,
-    eop: Option<Arc<dyn EarthOrientationProvider + Send + Sync>>,
-    solar_activity: Option<Arc<dyn SolarActivityProvider + Send + Sync>>,
-    conventions: Conventions,
+    context: DynamicsContext,
 }
 
 impl DynamicsContextBuilder {
-    /// Create a builder with no providers and default conventions.
+    /// Create a builder with no providers.
+    #[must_use]
     pub fn new() -> Self {
-        Self {
-            ephemeris: None,
-            atmosphere: None,
-            gravity: None,
-            eop: None,
-            solar_activity: None,
-            conventions: Conventions::default(),
-        }
+        Self::default()
     }
 
     /// Set the ephemeris provider.
-    pub fn with_ephemeris(mut self, e: Arc<dyn DynEphemeris + Send + Sync>) -> Self {
-        self.ephemeris = Some(e);
+    #[must_use]
+    pub fn with_ephemeris(mut self, ephemeris: SharedEphemeris) -> Self {
+        self.context.ephemeris = Some(ephemeris);
         self
     }
 
     /// Set the atmosphere density provider.
-    pub fn with_atmosphere(mut self, a: Arc<dyn DensityProvider + Send + Sync>) -> Self {
-        self.atmosphere = Some(a);
+    #[must_use]
+    pub fn with_atmosphere(mut self, atmosphere: SharedAtmosphere) -> Self {
+        self.context.atmosphere = Some(atmosphere);
         self
     }
 
     /// Set the gravity field provider.
-    pub fn with_gravity(mut self, g: Arc<dyn GravityFieldProvider + Send + Sync>) -> Self {
-        self.gravity = Some(g);
+    #[must_use]
+    pub fn with_gravity(mut self, gravity: SharedGravity) -> Self {
+        self.context.gravity = Some(gravity);
         self
     }
 
     /// Set the Earth Orientation Parameters provider.
-    pub fn with_eop(mut self, e: Arc<dyn EarthOrientationProvider + Send + Sync>) -> Self {
-        self.eop = Some(e);
-        self
-    }
-
-    /// Set the solar activity provider.
-    pub fn with_solar_activity(mut self, s: Arc<dyn SolarActivityProvider + Send + Sync>) -> Self {
-        self.solar_activity = Some(s);
-        self
-    }
-
-    /// Override the convention metadata.
-    pub fn with_conventions(mut self, c: Conventions) -> Self {
-        self.conventions = c;
+    ///
+    /// Any [`EopProvider`] is accepted, so the provider that configures an
+    /// [`AstroContext`](crate::coordinates::transform::AstroContext) can be
+    /// shared here.
+    #[must_use]
+    pub fn with_eop(mut self, eop: SharedEop) -> Self {
+        self.context.eop = Some(eop);
         self
     }
 
     /// Consume the builder and produce a [`DynamicsContext`].
+    #[must_use]
     pub fn build(self) -> DynamicsContext {
-        DynamicsContext {
-            ephemeris: self.ephemeris,
-            atmosphere: self.atmosphere,
-            gravity: self.gravity,
-            eop: self.eop,
-            solar_activity: self.solar_activity,
-            conventions: self.conventions,
-        }
+        self.context
     }
 }
-
-// =============================================================================
-// Tests
-// =============================================================================
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::astro::dynamics::density::ExponentialAtmosphere;
     use crate::astro::dynamics::gravity::TwoBodyEarth;
-
-    // ---- empty() ----
+    use crate::astro::eop::NullEop;
+    use crate::coordinates::transform::context::DefaultEphemeris;
 
     #[test]
-    fn empty_has_no_providers() {
+    fn empty_context_classifies_every_missing_provider() {
         let ctx = DynamicsContext::empty();
-        assert!(ctx.ephemeris.is_none());
-        assert!(ctx.atmosphere.is_none());
-        assert!(ctx.gravity.is_none());
-        assert!(ctx.eop.is_none());
-        assert!(ctx.solar_activity.is_none());
-    }
-
-    #[test]
-    fn empty_uses_default_conventions() {
-        let ctx = DynamicsContext::empty();
-        assert_eq!(
-            ctx.conventions.iau_precession_model,
-            PrecessionModel::IAU2006
-        );
-        assert_eq!(ctx.conventions.time_scale_default, TimeScaleHint::TT);
-    }
-
-    // ---- builder roundtrip ----
-
-    #[test]
-    fn builder_with_gravity_roundtrip() {
-        let g: Arc<dyn GravityFieldProvider + Send + Sync> = Arc::new(TwoBodyEarth);
-        let ctx = DynamicsContextBuilder::new().with_gravity(g).build();
-        assert!(ctx.gravity.is_some());
-        assert!(ctx.ephemeris.is_none());
-        assert!(ctx.atmosphere.is_none());
-    }
-
-    #[test]
-    fn builder_with_atmosphere_roundtrip() {
-        let a: Arc<dyn DensityProvider + Send + Sync> = Arc::new(ExponentialAtmosphere::LEO_500KM);
-        let ctx = DynamicsContextBuilder::new().with_atmosphere(a).build();
-        assert!(ctx.atmosphere.is_some());
-        assert!(ctx.ephemeris.is_none());
-        assert!(ctx.gravity.is_none());
-    }
-
-    #[test]
-    fn builder_with_conventions() {
-        let c = Conventions {
-            iau_precession_model: PrecessionModel::IAU2000,
-            time_scale_default: TimeScaleHint::TDB,
+        assert!(ctx.ephemeris().is_none() && ctx.atmosphere().is_none());
+        assert!(ctx.gravity().is_none() && ctx.eop().is_none());
+        let kind = |error: Option<DynamicsError>| match error {
+            Some(DynamicsError::MissingProvider(kind)) => kind,
+            other => panic!("expected a missing provider, got {other:?}"),
         };
-        let ctx = DynamicsContextBuilder::new().with_conventions(c).build();
+        assert_eq!(kind(ctx.require_ephemeris().err()), ProviderKind::Ephemeris);
         assert_eq!(
-            ctx.conventions.iau_precession_model,
-            PrecessionModel::IAU2000
+            kind(ctx.require_atmosphere().err()),
+            ProviderKind::Atmosphere
         );
-        assert_eq!(ctx.conventions.time_scale_default, TimeScaleHint::TDB);
+        assert_eq!(
+            kind(ctx.require_gravity_field().err()),
+            ProviderKind::Gravity
+        );
+        assert_eq!(
+            kind(ctx.require_eop().err()),
+            ProviderKind::EarthOrientation
+        );
     }
 
     #[test]
-    fn context_builder_shorthand() {
-        let ctx = DynamicsContext::builder().build();
-        assert!(ctx.ephemeris.is_none());
+    fn builder_sets_only_the_requested_slot() {
+        let gravity = DynamicsContext::builder()
+            .with_gravity(Arc::new(TwoBodyEarth))
+            .build();
+        assert!(gravity.require_gravity_field().is_ok());
+        assert!(gravity.require_ephemeris().is_err());
+        assert!(gravity.require_atmosphere().is_err());
+
+        let atmosphere = DynamicsContext::builder()
+            .with_atmosphere(Arc::new(ExponentialAtmosphere::LEO_500KM))
+            .build();
+        assert!(atmosphere.require_atmosphere().is_ok());
+        assert!(atmosphere.require_gravity_field().is_err());
     }
 
-    // ---- require_* accessors ----
-
     #[test]
-    fn require_ephemeris_returns_error_when_absent() {
-        let ctx = DynamicsContext::empty();
-        let result = ctx.require_ephemeris();
-        assert!(result.is_err());
-        assert!(matches!(
-            result.err().unwrap(),
-            DynamicsError::EphemerisUnavailable { .. }
+    fn into_builder_keeps_and_shares_existing_providers() {
+        let gravity: SharedGravity = Arc::new(TwoBodyEarth);
+        let first = DynamicsContext::builder()
+            .with_gravity(Arc::clone(&gravity))
+            .build();
+        let second = first
+            .clone()
+            .into_builder()
+            .with_eop(Arc::new(NullEop))
+            .with_ephemeris(Arc::new(DefaultEphemeris::default()))
+            .build();
+        assert!(Arc::ptr_eq(
+            second.require_gravity_field().unwrap(),
+            &gravity
         ));
-    }
-
-    #[test]
-    fn require_atmosphere_returns_error_when_absent() {
-        let ctx = DynamicsContext::empty();
-        let result = ctx.require_atmosphere();
-        assert!(result.is_err());
-        assert!(matches!(
-            result.err().unwrap(),
-            DynamicsError::AtmosphereProviderError(_)
-        ));
-    }
-
-    #[test]
-    fn require_gravity_field_returns_error_when_absent() {
-        let ctx = DynamicsContext::empty();
-        let result = ctx.require_gravity_field();
-        assert!(result.is_err());
-        assert!(matches!(
-            result.err().unwrap(),
-            DynamicsError::GravityFieldUnavailable
-        ));
-    }
-
-    #[test]
-    fn require_gravity_field_returns_ok_when_present() {
-        let g: Arc<dyn GravityFieldProvider + Send + Sync> = Arc::new(TwoBodyEarth);
-        let ctx = DynamicsContextBuilder::new().with_gravity(g).build();
-        assert!(ctx.require_gravity_field().is_ok());
-    }
-
-    #[test]
-    fn require_atmosphere_returns_ok_when_present() {
-        let a: Arc<dyn DensityProvider + Send + Sync> = Arc::new(ExponentialAtmosphere::LEO_500KM);
-        let ctx = DynamicsContextBuilder::new().with_atmosphere(a).build();
-        assert!(ctx.require_atmosphere().is_ok());
+        assert!(second.require_eop().is_ok() && second.require_ephemeris().is_ok());
+        assert!(first.require_eop().is_err());
     }
 }

@@ -620,9 +620,7 @@ mod tests {
             ModifiedJulianDate::new(60300.0),
             ModifiedJulianDate::new(60330.0),
         );
-        let opts = SearchOpts {
-            time_tolerance: Days::new(1e-6),
-        };
+        let opts = SearchOpts::default().with_time_tolerance(Days::new(1e-6));
         let internal = InternalSearchConfig::from_public_opts(opts);
         let reference = InternalSearchConfig::scan_brent_baseline_config(opts);
         let tolerance = opts.time_tolerance * 2.0;

@@ -10,10 +10,9 @@ use siderust::{
     },
     astro::dynamics::GM_EARTH,
     coordinates::centers::Geocentric,
-    event::altitude::GeocentricTrajectory,
     mission::maneuver::{
-        continuous_windows, propagate_schedule, EventSide, FiniteCommand, ImpulseCommand,
-        ManeuverClass, ManeuverSchedule, PropagatorKind, RunStatus, SamplingPolicy,
+        propagate_schedule, FiniteCommand, ImpulseCommand, ManeuverClass, ManeuverError,
+        ManeuverSchedule, PropagatorKind, RunStatus, SamplingPolicy, StopCause,
     },
     principia::{
         mass::{Exhaust, Mass, MassiveState},
@@ -22,16 +21,22 @@ use siderust::{
     },
     qtty::{Kilograms, Kilometers, Second},
     tempoch::{Time, TT},
+    time::Interval,
+    trajectory::{
+        EventSide, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory, StateTrajectory,
+    },
+    MJD,
 };
 
 fn policy() -> SamplingPolicy {
-    SamplingPolicy {
-        cadence: Second::new(30.0),
-        reset_side: EventSide::Right,
-        finite_step: Second::new(1.0),
-        tolerances: IntegratorTolerances::uniform(1e-12, 1e-9, 1e-12),
-        max_steps: 100_000,
-    }
+    SamplingPolicy::new(
+        Second::new(30.0),
+        Second::new(1.0),
+        IntegratorTolerances::uniform(1e-12, 1e-9, 1e-12),
+        100_000,
+        EventSide::Right,
+    )
+    .unwrap()
 }
 
 fn circular(epoch: Time<TT>, mass: f64, dry: Option<f64>) -> MassiveState<TT, Geocentric, ICRS> {
@@ -83,13 +88,11 @@ fn kepler_impulse_reaches_the_vis_viva_apoapsis() {
     let speed = (GM_EARTH.value() / radius).sqrt();
     let delta = 0.2;
     let schedule = ManeuverSchedule::new(
-        vec![ImpulseCommand {
-            id: 1,
-            priority: 0,
-            epoch: burn,
-            delta: Velocity::<ICRS>::new(0.0, delta, 0.0),
-            engine: None,
-        }],
+        vec![ImpulseCommand::new(
+            1,
+            burn,
+            Velocity::<ICRS>::new(0.0, delta, 0.0),
+        )],
         Vec::new(),
         siderust::apside::sequence::Policy::Reject,
     )
@@ -111,16 +114,13 @@ fn kepler_impulse_reaches_the_vis_viva_apoapsis() {
     )
     .unwrap();
 
-    assert_eq!(trajectory.status(), &RunStatus::Complete);
-    let left = trajectory.state_at(burn, EventSide::Left).unwrap();
-    let right = trajectory.state_at(burn, EventSide::Right).unwrap();
-    assert!((left.motion.position.x().value() - right.motion.position.x().value()).abs() < 1e-12);
-    assert!(
-        (right.motion.velocity.y().value() - left.motion.velocity.y().value() - delta).abs()
-            < 1e-12
-    );
-    let apo = trajectory.state_at(end, EventSide::Right).unwrap();
-    let measured = apo.motion.position_norm();
+    assert!(trajectory.status().is_complete());
+    let left = trajectory.state_on(burn, EventSide::Left).unwrap();
+    let right = trajectory.state_on(burn, EventSide::Right).unwrap();
+    assert!((left.position.x().value() - right.position.x().value()).abs() < 1e-12);
+    assert!((right.velocity.y().value() - left.velocity.y().value() - delta).abs() < 1e-12);
+    let apo = trajectory.state_on(end, EventSide::Right).unwrap();
+    let measured = apo.position_norm();
     // Declared before evaluation: 1e-3 km against the vis-viva apoapsis.
     assert!(
         (measured - apoapsis).abs() < 1e-3,
@@ -137,13 +137,11 @@ fn numerical_and_kepler_impulses_agree_within_declared_tolerance() {
     let burn = Time::<TT>::new(300.0);
     let end = Time::<TT>::new(900.0);
     let schedule = ManeuverSchedule::new(
-        vec![ImpulseCommand {
-            id: 7,
-            priority: 0,
-            epoch: burn,
-            delta: Velocity::<ICRS>::new(0.0, 0.05, 0.0),
-            engine: None,
-        }],
+        vec![ImpulseCommand::new(
+            7,
+            burn,
+            Velocity::<ICRS>::new(0.0, 0.05, 0.0),
+        )],
         Vec::new(),
         siderust::apside::sequence::Policy::Reject,
     )
@@ -166,11 +164,11 @@ fn numerical_and_kepler_impulses_agree_within_declared_tolerance() {
         GM_EARTH,
     )
     .unwrap();
-    let left = kepler.state_at(end, EventSide::Right).unwrap();
-    let right = numerical.state_at(end, EventSide::Right).unwrap();
-    let dx = left.motion.position.x().value() - right.motion.position.x().value();
-    let dy = left.motion.position.y().value() - right.motion.position.y().value();
-    let dz = left.motion.position.z().value() - right.motion.position.z().value();
+    let left = kepler.state_on(end, EventSide::Right).unwrap();
+    let right = numerical.state_on(end, EventSide::Right).unwrap();
+    let dx = left.position.x().value() - right.position.x().value();
+    let dy = left.position.y().value() - right.position.y().value();
+    let dz = left.position.z().value() - right.position.z().value();
     let residual = (dx * dx + dy * dy + dz * dz).sqrt();
     // Declared before evaluation: 1e-3 km after 900 s of two-body flight.
     assert!(residual < 1e-3, "Kepler/numerical residual {residual} km");
@@ -186,14 +184,14 @@ fn finite_burns_are_rejected_outside_numerical_propagation() {
     .unwrap();
     let schedule = ManeuverSchedule::new(
         Vec::new(),
-        vec![FiniteCommand {
-            id: 2,
-            start: Time::<TT>::new(10.0),
-            stop: Time::<TT>::new(20.0),
-            thrust: siderust::principia::finite_thrust::Thrust::new(10.0),
-            direction: Direction::<ICRS>::new(0.0, 1.0, 0.0).unwrap(),
+        vec![FiniteCommand::new(
+            2,
+            Time::<TT>::new(10.0),
+            Time::<TT>::new(20.0),
+            siderust::principia::finite_thrust::Thrust::new(10.0),
+            Direction::<ICRS>::new(0.0, 1.0, 0.0).unwrap(),
             exhaust,
-        }],
+        )],
         siderust::apside::sequence::Policy::Reject,
     )
     .unwrap();
@@ -210,7 +208,7 @@ fn finite_burns_are_rejected_outside_numerical_propagation() {
             policy(),
             GM_EARTH,
         ) {
-            Err(siderust::mission::maneuver::ManeuverError::Unsupported { .. }) => {}
+            Err(ManeuverError::Unsupported { .. }) => {}
             Err(error) => panic!("unexpected error: {error}"),
             Ok(_) => panic!("unsupported propagator accepted a finite burn"),
         }
@@ -229,14 +227,14 @@ fn finite_burn_mass_matches_the_constant_flow_rocket_equation() {
     let duration = 10.0;
     let schedule = ManeuverSchedule::new(
         Vec::new(),
-        vec![FiniteCommand {
-            id: 3,
-            start: Time::<TT>::new(5.0),
-            stop: Time::<TT>::new(5.0 + duration),
-            thrust: siderust::principia::finite_thrust::Thrust::new(thrust),
-            direction: Direction::<ICRS>::new(0.0, 1.0, 0.0).unwrap(),
+        vec![FiniteCommand::new(
+            3,
+            Time::<TT>::new(5.0),
+            Time::<TT>::new(5.0 + duration),
+            siderust::principia::finite_thrust::Thrust::new(thrust),
+            Direction::<ICRS>::new(0.0, 1.0, 0.0).unwrap(),
             exhaust,
-        }],
+        )],
         siderust::apside::sequence::Policy::Reject,
     )
     .unwrap();
@@ -249,11 +247,11 @@ fn finite_burn_mass_matches_the_constant_flow_rocket_equation() {
         GM_EARTH,
     )
     .unwrap();
-    assert_eq!(trajectory.status(), &RunStatus::Complete);
+    assert!(trajectory.status().is_complete());
     let expected_flow = thrust / exhaust.speed().value();
     let expected_mass = 500.0 - expected_flow * duration;
     let measured = trajectory
-        .state_at(Time::<TT>::new(15.0), EventSide::Right)
+        .massive_state_on(Time::<TT>::new(15.0), EventSide::Right)
         .unwrap()
         .mass
         .total()
@@ -276,13 +274,9 @@ fn dry_mass_impulse_keeps_the_committed_coast() {
     )
     .unwrap();
     let schedule = ManeuverSchedule::new(
-        vec![ImpulseCommand {
-            id: 9,
-            priority: 0,
-            epoch: burn,
-            delta: Velocity::<ICRS>::new(0.0, 0.1, 0.0),
-            engine: Some(exhaust),
-        }],
+        vec![
+            ImpulseCommand::new(9, burn, Velocity::<ICRS>::new(0.0, 0.1, 0.0)).with_engine(exhaust),
+        ],
         Vec::new(),
         siderust::apside::sequence::Policy::Reject,
     )
@@ -296,14 +290,14 @@ fn dry_mass_impulse_keeps_the_committed_coast() {
         GM_EARTH,
     )
     .unwrap();
-    assert_eq!(
+    assert!(matches!(
         trajectory.status(),
-        &RunStatus::Partial {
+        RunStatus::Partial {
             failed_id: Some(9),
-            reason: "impulse reset failed",
+            cause: StopCause::Failed(ManeuverError::Impulse(_)),
         }
-    );
-    assert_eq!(trajectory.end(), burn);
+    ));
+    assert_eq!(trajectory.validity().end(), burn);
     assert!(trajectory.reports().is_empty());
 }
 
@@ -313,13 +307,11 @@ fn event_windows_split_before_at_and_after_an_impulse() {
     let burn = Time::<TT>::new(600.0);
     let end = Time::<TT>::new(1_200.0);
     let schedule = ManeuverSchedule::new(
-        vec![ImpulseCommand {
-            id: 4,
-            priority: 0,
-            epoch: burn,
-            delta: Velocity::<ICRS>::new(0.0, 0.15, 0.0),
-            engine: None,
-        }],
+        vec![ImpulseCommand::new(
+            4,
+            burn,
+            Velocity::<ICRS>::new(0.0, 0.15, 0.0),
+        )],
         Vec::new(),
         siderust::apside::sequence::Policy::Reject,
     )
@@ -333,24 +325,28 @@ fn event_windows_split_before_at_and_after_an_impulse() {
         GM_EARTH,
     )
     .unwrap();
-    let windows = continuous_windows(
-        &trajectory,
-        start.to::<siderust::JD>(),
-        end.to::<siderust::JD>(),
-    )
-    .unwrap();
-    assert_eq!(windows.len(), 2);
-
-    let segments = trajectory.continuous_segments();
+    let segments = trajectory.segments();
     assert_eq!(segments.len(), 2);
-    let before = segments[0]
-        .position_at(Time::<TT>::new(300.0).to::<siderust::JD>())
-        .unwrap();
-    let at_left = segments[0].position_at(burn.to::<siderust::JD>()).unwrap();
-    let at_right = segments[1].position_at(burn.to::<siderust::JD>()).unwrap();
-    let after = segments[1]
-        .position_at(Time::<TT>::new(900.0).to::<siderust::JD>())
-        .unwrap();
+    let query = Interval::new(start.to::<MJD>(), end.to::<MJD>());
+    let windows: Vec<_> = segments
+        .iter()
+        .filter_map(|segment| segment.clip(query))
+        .collect();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0].start(), query.start());
+    assert_eq!(windows[1].end(), query.end());
+
+    let before = segments[0].position_at(Time::<TT>::new(300.0)).unwrap();
+    let at_left = segments[0].position_at(burn).unwrap();
+    let at_right = segments[1].position_at(burn).unwrap();
+    let after = segments[1].position_at(Time::<TT>::new(900.0)).unwrap();
+    // Neither arc can be sampled across the impulse.
+    assert!(segments[0].position_at(Time::<TT>::new(900.0)).is_err());
+    assert!(segments[1].position_at(Time::<TT>::new(300.0)).is_err());
+    // The velocity jump belongs to the arc, not to the caller's choice.
+    let jump = segments[1].state_at(burn).unwrap().velocity.y().value()
+        - segments[0].state_at(burn).unwrap().velocity.y().value();
+    assert!((jump - 0.15).abs() < 1e-12);
     assert!(before.distance().value() > 6_900.0);
     assert!((at_left.x().value() - at_right.x().value()).abs() < 1e-9);
     assert!(after.distance().value() > at_right.distance().value());
@@ -366,11 +362,7 @@ fn event_windows_split_before_at_and_after_an_impulse() {
         })
         .map(|sample| sample.state.motion.position_norm())
         .fold(0.0, f64::max);
-    let outgoing = trajectory
-        .state_at(end, EventSide::Right)
-        .unwrap()
-        .motion
-        .position_norm();
+    let outgoing = trajectory.state_at(end).unwrap().position_norm();
     assert!(incoming_max < threshold.value());
     assert!(outgoing > threshold.value());
 }
@@ -386,6 +378,6 @@ fn empty_schedule_still_samples_the_coast() {
         GM_EARTH,
     )
     .unwrap();
-    assert_eq!(trajectory.status(), &RunStatus::Complete);
+    assert!(trajectory.status().is_complete());
     assert!(trajectory.samples().len() >= 3);
 }

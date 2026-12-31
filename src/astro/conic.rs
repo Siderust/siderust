@@ -61,6 +61,7 @@ pub use affn::conic::ConicKind;
 /// Validation and propagation errors for conic-based orbit models.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[non_exhaustive]
 pub enum ConicError {
     /// Eccentricity must be finite and non-negative.
     InvalidEccentricity,

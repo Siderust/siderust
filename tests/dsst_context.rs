@@ -5,14 +5,13 @@
 use siderust::{
     astro::{
         dsst::{
-            air_sample, drag_properties, gravity_identity, moon_source, radiation_optics,
-            require_atmosphere, require_ephemeris, require_gravity, solar_sample, sun_source,
-            tesseral_spin, tesseral_terms, zonal_coefficients, AltitudeModel, AtmosphereRotation,
-            ContextError, Illumination,
+            air_sample, gravity_identity, moon_source, radiation_optics, solar_sample, sun_source,
+            tesseral_spin, tesseral_terms, zonal_coefficients, ContextError, Illumination,
         },
         dynamics::{
-            density::ConstantDensity, gravity::LowDegreeEarth, state::SpacecraftProperties,
-            DynamicsContext, DynamicsContextBuilder,
+            density::ConstantDensity, forces::OMEGA_EARTH_RAD_S, gravity::LowDegreeEarth,
+            state::SpacecraftProperties, AltitudeModel, AtmosphereRotation, DynamicsContext,
+            DynamicsContextBuilder, DynamicsError, ProviderKind,
         },
         eop::NullEop,
     },
@@ -23,7 +22,10 @@ use siderust::{
     },
     ephemeris::{AuPerDay, DynEphemeris, EphemerisError, Vsop87Ephemeris},
     principia::DynamicsState,
-    qtty::{density::KilogramsPerCubicMeter, AstronomicalUnit, Kilometer, Kilometers, Pascals},
+    qtty::{
+        density::KilogramsPerCubicMeter, AstronomicalUnit, Kilograms, Kilometer, Kilometers,
+        Pascals, SquareMeters,
+    },
     tempoch::JulianDate as UtcJulianDate,
     time::{JulianDate, Time, TT, UTC},
 };
@@ -141,11 +143,7 @@ impl siderust::astro::eop::EopProvider for FailingEop {
         &self,
         jd_utc: UtcJulianDate<UTC>,
     ) -> Result<siderust::astro::eop::EopValues, siderust::astro::eop::EopError> {
-        let _ = jd_utc;
-        Err(siderust::astro::eop::EopError::NoData {
-            jd_utc: 2_451_545.0,
-            mjd_utc: 51_544.5,
-        })
+        Err(siderust::astro::eop::EopError::NoData { epoch: jd_utc })
     }
 
     fn eop_at(&self, jd_utc: UtcJulianDate<UTC>) -> siderust::astro::eop::EopValues {
@@ -157,16 +155,16 @@ impl siderust::astro::eop::EopProvider for FailingEop {
 fn empty_context_reports_each_missing_provider() {
     let context = DynamicsContext::empty();
     assert!(matches!(
-        require_gravity(&context),
-        Err(ContextError::Missing("gravity field"))
+        context.require_gravity_field(),
+        Err(DynamicsError::MissingProvider(ProviderKind::Gravity))
     ));
     assert!(matches!(
-        require_ephemeris(&context),
-        Err(ContextError::Missing("ephemeris"))
+        context.require_ephemeris(),
+        Err(DynamicsError::MissingProvider(ProviderKind::Ephemeris))
     ));
     assert!(matches!(
-        require_atmosphere(&context),
-        Err(ContextError::Missing("atmosphere"))
+        context.require_atmosphere(),
+        Err(DynamicsError::MissingProvider(ProviderKind::Atmosphere))
     ));
 }
 
@@ -177,18 +175,26 @@ fn gravity_truncation_and_identity_are_checked() {
     assert_eq!(identity.max_degree, 4);
     assert!(matches!(
         gravity_identity(&field, "  "),
-        Err(ContextError::Mismatch("empty gravity revision"))
+        Err(ContextError::EmptyGravityRevision)
     ));
 
     let zonal = zonal_coefficients(&field, 4).unwrap();
     assert!((zonal[0] - 1.082_626_68e-3).abs() / 1.082_626_68e-3 < 1e-7);
     assert!(matches!(
         zonal_coefficients(&field, 6),
-        Err(ContextError::Mismatch("zonal degree outside field"))
+        Err(ContextError::ZonalDegree {
+            requested: 6,
+            available: 4
+        })
     ));
     assert!(matches!(
         tesseral_terms(&field, 6, 6),
-        Err(ContextError::Mismatch("tesseral truncation outside field"))
+        Err(ContextError::TesseralTruncation {
+            degree: 6,
+            order: 6,
+            max_degree: 4,
+            max_order: 4
+        })
     ));
     let terms = tesseral_terms(&field, 4, 4).unwrap();
     assert!(!terms.is_empty());
@@ -214,7 +220,7 @@ fn tesseral_spin_requires_eop_coverage_and_valid_rates() {
             siderust::qtty::angular_rate::AngularRate::new(0.0),
             band
         ),
-        Err(ContextError::Mismatch("invalid tesseral spin rate or band"))
+        Err(ContextError::InvalidSpin { .. })
     ));
 }
 
@@ -229,11 +235,15 @@ fn ephemeris_adapters_preserve_epoch_and_reject_gaps() {
 
     assert!(matches!(
         sun_source(&OutOfRangeEphemeris, epoch()),
-        Err(ContextError::Coverage("solar ephemeris"))
+        Err(ContextError::Dynamics(
+            DynamicsError::EphemerisUnavailable { .. }
+        ))
     ));
     assert!(matches!(
         moon_source(&OutOfRangeEphemeris, epoch()),
-        Err(ContextError::Coverage("lunar ephemeris"))
+        Err(ContextError::Dynamics(
+            DynamicsError::EphemerisUnavailable { .. }
+        ))
     ));
 }
 
@@ -249,7 +259,7 @@ fn atmosphere_and_illumination_require_explicit_models() {
             radius: Kilometers::new(6378.137),
         },
         AtmosphereRotation::Corotating {
-            omega: siderust::qtty::angular_rate::AngularRate::new(7.292_115_146_706_979e-5),
+            omega: OMEGA_EARTH_RAD_S,
         },
     )
     .unwrap();
@@ -270,7 +280,9 @@ fn atmosphere_and_illumination_require_explicit_models() {
             },
             AtmosphereRotation::Inertial,
         ),
-        Err(ContextError::Coverage("spacecraft below atmosphere datum"))
+        Err(ContextError::Dynamics(
+            DynamicsError::AltitudeBelowSurface { .. }
+        ))
     ));
 
     let sun = solar_sample::<siderust::astro::dynamics::forces::NoEclipse>(
@@ -294,10 +306,20 @@ fn atmosphere_and_illumination_require_explicit_models() {
 #[test]
 fn spacecraft_properties_reject_invalid_mass_and_keep_explicit_optics() {
     let properties = SpacecraftProperties::demo_leo();
-    let (cd, area, mass) = drag_properties(&properties).unwrap();
-    assert_eq!(cd, properties.cd);
-    assert_eq!(area, properties.drag_area);
-    assert_eq!(mass, properties.mass);
+    let rejected = |mass, area| {
+        SpacecraftProperties::new(
+            Kilograms::new(mass),
+            SquareMeters::new(area),
+            properties.drag_coefficient(),
+            properties.srp_area(),
+            properties.srp_coefficient(),
+        )
+        .is_err()
+    };
+    for (mass, area) in [(0.0, 1.0), (-1.0, 1.0), (f64::NAN, 1.0), (500.0, -1.0)] {
+        assert!(rejected(mass, area), "{mass} kg, {area} m2");
+    }
+    assert!(!rejected(500.0, 1.0));
 
     let optics = radiation_optics(
         &properties,
@@ -305,11 +327,13 @@ fn spacecraft_properties_reject_invalid_mass_and_keep_explicit_optics() {
         Kilometers::new(149_597_870.7),
     )
     .unwrap();
-    assert_eq!(optics.cr, properties.cr);
+    assert_eq!(optics.cr, properties.srp_coefficient());
+    assert_eq!(optics.area, properties.srp_area());
+    assert_eq!(optics.mass, properties.mass());
 
     assert!(matches!(
         radiation_optics(&properties, Pascals::new(4.56e-6), Kilometers::new(0.0)),
-        Err(ContextError::Mismatch("invalid radiation properties"))
+        Err(ContextError::SolarPressure { .. })
     ));
 }
 
@@ -322,7 +346,7 @@ fn configured_context_exposes_the_same_providers() {
         }))
         .with_ephemeris(Arc::new(Vsop87Ephemeris))
         .build();
-    assert!(require_gravity(&context).is_ok());
-    assert!(require_atmosphere(&context).is_ok());
-    assert!(require_ephemeris(&context).is_ok());
+    assert!(context.require_gravity_field().is_ok());
+    assert!(context.require_atmosphere().is_ok());
+    assert!(context.require_ephemeris().is_ok());
 }

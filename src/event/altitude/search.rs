@@ -21,11 +21,29 @@ use crate::qtty::*;
 // ---------------------------------------------------------------------------
 
 /// Options for controlling search precision.
-#[derive(Debug, Clone, Copy)]
+///
+/// ```
+/// use siderust::event::altitude::SearchOpts;
+/// use siderust::qtty::{Day, Seconds};
+///
+/// let opts = SearchOpts::default().with_time_tolerance(Seconds::new(1.0).to::<Day>());
+/// assert!(opts.time_tolerance > SearchOpts::default().time_tolerance);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct SearchOpts {
     /// Time tolerance for root/extremum refinement (days).
     /// Default: ~86 µs (1e-9 days).
     pub time_tolerance: Days,
+}
+
+impl SearchOpts {
+    /// Replace the refinement tolerance.
+    #[must_use]
+    pub const fn with_time_tolerance(mut self, tolerance: Days) -> Self {
+        self.time_tolerance = tolerance;
+        self
+    }
 }
 
 impl Default for SearchOpts {

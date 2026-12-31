@@ -233,6 +233,7 @@ impl<'a> IntoIterator for &'a ObservatoryCatalog {
 /// Errors produced while reading, parsing, validating, or composing an
 /// observatory catalog.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ObservatoryCatalogError {
     /// The external catalog file could not be read.
     #[cfg(all(feature = "serde", feature = "std"))]

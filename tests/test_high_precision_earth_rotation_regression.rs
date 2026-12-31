@@ -8,7 +8,7 @@
 //! - terrestrial to celestial chain: transpose of ERFA c2t06a, followed by
 //!   the J2000 frame bias from bp06
 
-use siderust::astro::eop::{EopProvider, EopValues, NullEop};
+use siderust::astro::eop::{EopError, EopProvider, EopValues, NullEop};
 #[cfg(feature = "full-nutation")]
 use siderust::astro::nutation::Iau2006A;
 use siderust::astro::nutation::{Iau2000B, NutationModel};
@@ -145,6 +145,10 @@ fn topocentric_site_vector_matches_sofa_chain_roque_2020() {
 struct ParanalEop;
 
 impl EopProvider for ParanalEop {
+    fn try_eop_at(&self, utc: tempoch::JulianDate<tempoch::UTC>) -> Result<EopValues, EopError> {
+        Ok(self.eop_at(utc))
+    }
+
     fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
         EopValues {
             dut1: Seconds::new(0.4),
@@ -227,6 +231,10 @@ fn topocentric_composition_preserves_site_range_and_context() {
 struct OffsetEop;
 
 impl EopProvider for OffsetEop {
+    fn try_eop_at(&self, utc: tempoch::JulianDate<tempoch::UTC>) -> Result<EopValues, EopError> {
+        Ok(self.eop_at(utc))
+    }
+
     fn eop_at(&self, utc: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
         EopValues {
             dx: MilliArcseconds::new(300.0),

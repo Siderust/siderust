@@ -105,13 +105,10 @@ fn problem_covariance_diagonal_roundtrip() {
             })
             .collect(),
     };
-    let cov = ParameterCovariance {
-        params: ordering,
-        data,
-    };
+    let cov = ParameterCovariance::new(ordering, data).unwrap();
     assert_eq!(cov.n(), n);
     for (i, &s) in sigmas.iter().enumerate() {
-        let diag = cov.data[i * n + i];
+        let diag = cov.data()[i * n + i];
         assert!(
             (diag - s * s).abs() < 1e-12,
             "variance[{i}] = {diag}, expected {}",
@@ -293,4 +290,26 @@ fn synthetic_pod_cycle_problem_run_estimation() {
         result.update[2]
     );
     assert!(result.reduced_chi2().is_finite());
+}
+
+#[test]
+fn rejected_wls_row_preserves_the_accumulator() {
+    let mut equations = NormalEquations::new(2);
+    equations.add_row(&[(0, 1.0), (1, 2.0)], 3.0, 1.0).unwrap();
+    let error = equations
+        .add_row(&[(0, 1.0), (2, 1.0)], 7.0, 1.0)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        WlsSolverError::InvalidIndex {
+            index: 2,
+            n_params: 2
+        }
+    ));
+    assert_eq!(equations.normal_entry(0, 0), Some(1.0));
+    assert_eq!(equations.normal_entry(1, 0), Some(2.0));
+    assert_eq!(equations.normal_entry(2, 0), None);
+    assert_eq!(equations.rhs_entry(0), Some(3.0));
+    assert_eq!(equations.chi2(), 9.0);
+    assert_eq!(equations.n_obs(), 1);
 }

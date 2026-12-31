@@ -3,14 +3,23 @@
 Use [`observe_star`](https://docs.rs/siderust/latest/siderust/coordinates/observation/fn.observe_star.html),
 [`observe_direction`](https://docs.rs/siderust/latest/siderust/coordinates/observation/fn.observe_direction.html),
 and [`observe_solar_system`](https://docs.rs/siderust/latest/siderust/coordinates/observation/fn.observe_solar_system.html)
-when a calculation needs one explicit observation class. The request carries
-the TT reception epoch, observer center, class, optional refraction, and the
-same [`AstroContext`](https://docs.rs/siderust/latest/siderust/coordinates/transform/struct.AstroContext.html)
+when a calculation needs one explicit observation class. Create the request
+with `ObservationRequest::new(epoch, center, class, &context)` and add
+refraction with `with_refraction`. `at` returns the same request for another
+epoch. The context is the same [`AstroContext`](https://docs.rs/siderust/latest/siderust/coordinates/transform/struct.AstroContext.html)
 for ephemeris, Earth orientation, and nutation.
 
 ```bash
 cargo run --example 35_apparent_observation
 ```
+
+Topocentric observations require one complete EOP sample at the reception
+epoch. For an offline approximation, choose `NullEop` when constructing
+the context or call `with_approximate_eop()` to use the provider's
+infallible policy. Geocentric observations need no EOP lookup. A runtime
+ephemeris bound to the context supplies Earth, Sun, Moon, and supported
+planet-center states. Missing capabilities and out-of-coverage epochs are
+reported by the selected backend.
 
 ## What each class means
 
@@ -37,7 +46,7 @@ Every result carries [`AppliedCorrections`](https://docs.rs/siderust/latest/side
 `applied` lists the stages that actually ran. A catalogue star without proper
 motion does not report `PROPER_MOTION` as applied. A solar target does not
 report solar light deflection as applied. Refraction requested for a
-geocentric observer returns an error.
+geocentric observer returns `ObservationError::RefractionWithoutSite`.
 
 ## Existing paths and their current fidelity
 

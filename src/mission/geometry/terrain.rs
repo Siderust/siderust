@@ -54,6 +54,7 @@ pub struct HorizonSampling {
 
 /// Failure to obtain a complete terrain horizon. No partial mask is returned.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum HorizonError<E> {
     /// Non-finite or inconsistent spacing or range.
     #[error("invalid terrain sampling steps or distance")]

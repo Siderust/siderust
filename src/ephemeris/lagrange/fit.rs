@@ -100,6 +100,7 @@ pub struct FittedPoint {
 
 /// Errors returned by Chebyshev fitting.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum FitError {
     /// The supplied fitting configuration is invalid.
     InvalidConfig,
@@ -129,7 +130,14 @@ impl fmt::Display for FitError {
     }
 }
 
-impl core::error::Error for FitError {}
+impl core::error::Error for FitError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Solver(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl From<SolverError> for FitError {
     fn from(value: SolverError) -> Self {

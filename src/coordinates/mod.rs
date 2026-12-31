@@ -33,19 +33,37 @@
 //! | Center kind         | Params    | Frame/Center type safety | Parameter equality  |
 //! |---------------------|-----------|--------------------------|---------------------|
 //! | `Geocentric` etc.   | `()`      | compile-time             | compile-time (trivial `()`) |
-//! | `Topocentric`       | `Geodetic<ECEF>`    | compile-time     | **runtime** (`assert!` or `Result`) |
-//! | `Bodycentric`       | `BodycentricParams` | compile-time   | **runtime** (`assert!` or `Result`) |
+//! | `Topocentric`       | `Geodetic<ECEF>`    | compile-time     | **runtime** (`Result`) |
+//! | `Bodycentric`       | `BodycentricParams` | compile-time   | **runtime** (`Result`) |
 //! | `SurfaceObserver<B>`| `SurfaceObserverParams` | compile-time (body in `B`) | **runtime** |
 //!
 //! Generic body-surface Alt/Az lives in [`surface`] and
 //! [`transform::surface_horizontal`].
 //!
-//! Operations that require matching parameters (e.g., `Position - Position`, `distance_to`)
-//! **panic** by default on mismatch in all build profiles. Non-panicking alternatives are
-//! available via `checked_sub()` and `try_distance_to()`.
+//! `Position - Position` compiles only for centers without parameters. For the other centers,
+//! `checked_sub()` and `try_distance_to()` return an error when the parameters differ.
 //!
 //! Use [`Geodetic::<ECEF>::from_canonical`](affn::ellipsoidal::Position::from_canonical)
 //! to validate geographic coordinates before constructing topocentric positions.
+//!
+//! Positions with different centers cannot be subtracted, and quantities with
+//! different dimensions cannot be mixed:
+//!
+//! ```compile_fail,E0277
+//! use siderust::coordinates::{cartesian::Position, centers::{Geocentric, Heliocentric}, frames::ICRS};
+//! use siderust::qtty::unit::Kilometer;
+//! fn mixed(
+//!     a: Position<Geocentric, ICRS, Kilometer>,
+//!     b: Position<Heliocentric, ICRS, Kilometer>,
+//! ) {
+//!     let _ = a - b;
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! use siderust::qtty::{Kilometers, Seconds};
+//! let _ = Kilometers::new(1.0) + Seconds::new(1.0);
+//! ```
 //!
 //! ## Module Organization
 //!

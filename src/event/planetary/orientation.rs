@@ -315,9 +315,9 @@ impl PlanetaryObservationCenter for Geocentric {
         E: PlanetState<Body>,
         F: SkyOrientationFrame,
     {
-        let ctx = AstroContext::<E>::default();
-        let states = light_time_states::<E, Body>(&jd, &ctx, None);
-        finish_geocentric_geometry::<Body, E, F>(&jd, &ctx, &states)
+        let ctx = AstroContext::new();
+        let states = light_time_states::<E, Body>(&jd, None);
+        finish_geocentric_geometry::<Body, _, F>(&jd, &ctx, &states)
     }
 }
 
@@ -330,10 +330,10 @@ impl PlanetaryObservationCenter for Topocentric {
         E: PlanetState<Body>,
         F: SkyOrientationFrame,
     {
-        let ctx = AstroContext::<E>::default();
+        let ctx = AstroContext::new();
         let site_ecl = site_geocentric_ecliptic_au(site, jd, &ctx);
-        let states = light_time_states::<E, Body>(&jd, &ctx, Some(&site_ecl));
-        finish_topocentric_geometry::<Body, E, F>(&jd, site, &ctx, &states)
+        let states = light_time_states::<E, Body>(&jd, Some(&site_ecl));
+        finish_topocentric_geometry::<Body, _, F>(&jd, site, &ctx, &states)
     }
 }
 
@@ -591,7 +591,6 @@ fn site_geocentric_ecliptic_au<E: Ephemeris>(
 
 fn light_time_states<E, Body>(
     jd_reception: &JulianDate,
-    _ctx: &AstroContext<E>,
     site_ecliptic: Option<&GeoEcliptic>,
 ) -> LightTimeStates
 where

@@ -3,7 +3,7 @@
 
 //! Translate explicit Siderust providers into DSST model inputs.
 //!
-//! Run with: `cargo run --locked --features dsst --example 36_dsst_context`
+//! Run with: `cargo run --locked --features dsst --example 41_dsst_context`
 //!
 //! The example uses the bundled EGM2008 low-degree field, VSOP87/ELP2000
 //! ephemerides, a constant density, and an explicit zero-correction EOP
@@ -16,17 +16,19 @@ use siderust::{
     astro::{
         dsst::{
             air_sample, gravity_identity, solar_sample, sun_source, tesseral_spin, tesseral_terms,
-            zonal_coefficients, AltitudeModel, AtmosphereRotation, Illumination,
+            zonal_coefficients, Illumination,
         },
-        dynamics::{density::ConstantDensity, gravity::LowDegreeEarth},
+        dynamics::{
+            density::ConstantDensity, forces::OMEGA_EARTH_RAD_S, gravity::LowDegreeEarth,
+            AltitudeModel, AtmosphereRotation, OrbitState,
+        },
         eop::NullEop,
     },
     coordinates::centers::Geocentric,
     coordinates::frames::ICRS,
     ephemeris::Vsop87Ephemeris,
-    principia::DynamicsState,
     qtty::{density::KilogramsPerCubicMeter, Kilometers},
-    time::{JulianDate, TT},
+    time::JulianDate,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -51,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         epoch,
         Illumination::FullSun,
     )?;
-    let state = DynamicsState::<TT, Geocentric, ICRS>::new(
+    let state = OrbitState::<Geocentric, ICRS>::new(
         epoch,
         siderust::affn::cartesian::Position::new(7000.0, 0.0, 0.0),
         siderust::affn::cartesian::Velocity::new(0.0, 7.5, 0.0),
@@ -64,7 +66,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AltitudeModel::Spherical {
             radius: Kilometers::new(6378.137),
         },
-        AtmosphereRotation::Corotating { omega: spin.speed },
+        AtmosphereRotation::Corotating {
+            omega: OMEGA_EARTH_RAD_S,
+        },
     )?;
 
     println!("gravity revision: {}", identity.revision);

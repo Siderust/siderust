@@ -28,7 +28,7 @@
 //! ## Time scales and Earth orientation
 //!
 //! Search windows are `ModifiedJulianDate` values on the **TT** axis, as for
-//! every altitude event.  Each [`GeocentricTrajectory`] receives the TT epoch
+//! every altitude event.  Each trajectory receives the TT epoch
 //! and owns the conversion it needs (SGP4 converts to UTC and rejects
 //! leap-second labels).  The frame rotation to ECEF uses the context's
 //! nutation model and an explicit Earth-orientation provider.  With the
@@ -41,28 +41,13 @@
 //!
 //! ## Technical scope
 //!
-//! * [`GeocentricTrajectory`] — typed, fallible geocentric position provider
-//!   plus conservative [`OrbitMotionBounds`].  Implemented for
-//!   [`TlePropagator`](crate::astro::sgp4::TlePropagator); anything else (a
-//!   numerical integrator, an SP3 interpolator, …) can be plugged in without
-//!   touching the search code.
-//! * [`OrbitalAltitudeTarget`] — adapts a trajectory to
-//!   [`TryAltitudeProvider`] so that `try_above_threshold`,
-//!   `try_below_threshold`, `try_altitude_ranges`, `try_crossings` and
-//!   `try_culminations` work exactly like their astronomical counterparts.
-//!
-//! ## Search strategy
-//!
-//! The 12-hour Chebyshev segments and 10-20 minute scans used for diurnal
-//! bodies cannot be used for satellites.  Discovery is *target aware*: the
-//! motion bounds of the trajectory limit how fast the line of sight can move
-//! (`|dh/dt| ≤ V/ρ`), which certifies large parts of the window as free of
-//! crossings and forces refinement only near passes, including short and
-//! near-grazing ones and two crossings inside one coarse interval.  Roots are
-//! refined with the shared Brent routine to `SearchOpts::time_tolerance`.
-//! Intervals are assembled with the shared period algebra, so results are
-//! sorted, non-overlapping and clipped to the window.  Details and guarantees
-//! are documented in `event::search::orbital`.
+//! Use [`OrbitalAltitudeTarget::with_eop`] for an analytical trajectory
+//! with a conservative envelope, [`OrbitalAltitudeTarget::with_assumed_bounds`]
+//! for a caller-justified envelope, or an explicitly heuristic constructor.
+//! Motion envelopes support adaptive interval pruning where relative motion
+//! satisfies them. The modeled terrestrial rotation rate and finite search
+//! resolution limit completeness. Culmination detection is sampled in every
+//! mode. Sampled searches can miss crossings between two evaluations.
 //!
 //! ## References
 //!
@@ -77,7 +62,7 @@ use super::search::SearchOpts;
 use super::try_provider::{ErrorSlot, TryAltitudeProvider};
 use super::types::{CrossingEvent, CulminationEvent};
 use crate::astro::dynamics::OMEGA_EARTH_RAD_S;
-use crate::astro::eop::{EopError, EopProvider, IersEop};
+use crate::astro::eop::{strict_eop_at_tt, EopError, EopProvider, FixedEop, IersEop};
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::{Geocentric, Geodetic};
 use crate::coordinates::frames::ECEF;
@@ -93,152 +78,36 @@ use crate::qtty::unit::{Meter, Second as SecondUnit};
 use crate::qtty::velocity::Velocity;
 use crate::qtty::*;
 use crate::time::{Interval, JulianDate, ModifiedJulianDate};
-use affn::ReferenceFrame;
+use crate::trajectory::{
+    BoundedTrajectory, GeocentricTrajectory, MotionBoundsEstimate, OrbitMotionBounds,
+};
 use alloc::vec::Vec;
 use core::fmt;
 
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 
-/// Lower limit of the slant-range bound used by the search. Protects the rate
-/// bound `V/ρ` from degenerate (sub-surface) trajectory bounds.
-const MIN_RANGE_FLOOR: Meters = Meters::new(10_000.0);
-/// Culmination scan resolution: samples per orbital period.
-const CULMINATION_SAMPLES_PER_PERIOD: u32 = 120;
-/// Culmination scan step lower limit.
-const MIN_CULMINATION_STEP: Seconds = Seconds::new(5.0);
+/// Default seeding and culmination cadence for adaptive orbital searches.
+const ADAPTIVE_STEPS: (Seconds, Seconds) = (Seconds::new(300.0), Seconds::new(30.0));
 
-// ---------------------------------------------------------------------------
-// Motion bounds
-// ---------------------------------------------------------------------------
+/// The scan step is smaller than the search engine's minimum cadence or is non-finite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("heuristic search step must be finite and at least 0.0864 seconds")]
+pub struct InvalidOrbitalSearchStep;
 
-/// Error raised by [`OrbitMotionBounds::new`] for non-physical inputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OrbitMotionBoundsError {
-    /// A bound is not finite and strictly positive.
-    NotPositiveFinite,
-    /// `min_radius > max_radius`.
-    InvertedRadii,
-}
-
-impl fmt::Display for OrbitMotionBoundsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotPositiveFinite => f.write_str("orbit motion bounds must be finite and > 0"),
-            Self::InvertedRadii => f.write_str("minimum geocentric radius exceeds the maximum"),
-        }
-    }
-}
-
-impl core::error::Error for OrbitMotionBoundsError {}
-
-/// Conservative kinematic envelope of a geocentric trajectory.
-///
-/// The event search uses it to bound how fast the line of sight from a
-/// ground station can move.  **The bounds must hold over the whole search
-/// window**; if a sampled trajectory contradicts them the search fails with
-/// [`OrbitalAltitudeError::MotionBoundsViolated`] rather than returning a
-/// possibly incomplete answer.  Over-estimating `max_speed` or
-/// under-estimating `min_radius` is always safe and only costs additional
-/// trajectory evaluations.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OrbitMotionBounds {
-    period: Days,
-    min_radius: Kilometers,
-    max_radius: Kilometers,
-    max_speed: Quantity<KmPerSecond>,
-}
-
-impl OrbitMotionBounds {
-    /// Build bounds from the orbital period, the geocentric radius range and
-    /// the maximum inertial speed.
-    ///
-    /// # Errors
-    ///
-    /// [`OrbitMotionBoundsError`] when a value is non-finite, non-positive, or
-    /// the radii are inverted.
-    pub fn new(
-        period: Days,
-        min_radius: Kilometers,
-        max_radius: Kilometers,
-        max_speed: Quantity<KmPerSecond>,
-    ) -> Result<Self, OrbitMotionBoundsError> {
-        for v in [
-            period.value(),
-            min_radius.value(),
-            max_radius.value(),
-            max_speed.value(),
-        ] {
-            if !v.is_finite() || v <= 0.0 {
-                return Err(OrbitMotionBoundsError::NotPositiveFinite);
-            }
-        }
-        if min_radius.value() > max_radius.value() {
-            return Err(OrbitMotionBoundsError::InvertedRadii);
-        }
-        Ok(Self {
-            period,
-            min_radius,
-            max_radius,
-            max_speed,
-        })
-    }
-
-    /// Orbital (or characteristic revisit) period.
-    pub fn period(&self) -> Days {
-        self.period
-    }
-
-    /// Lower bound of the geocentric distance.
-    pub fn min_radius(&self) -> Kilometers {
-        self.min_radius
-    }
-
-    /// Upper bound of the geocentric distance.
-    pub fn max_radius(&self) -> Kilometers {
-        self.max_radius
-    }
-
-    /// Upper bound of the inertial speed.
-    pub fn max_speed(&self) -> Quantity<KmPerSecond> {
-        self.max_speed
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Trajectory trait
-// ---------------------------------------------------------------------------
-
-/// A time-dependent geocentric position, independent of how it is produced.
-///
-/// Implementors return the position in their *native* frame (`Frame`), e.g.
-/// TEME for SGP4, and the adapter rotates it to ECEF with the Earth
-/// orientation of the evaluation context.  Evaluation is fallible so that
-/// propagation failures reach the caller.
-pub trait GeocentricTrajectory {
-    /// Reference frame of the returned positions.
-    type Frame: ReferenceFrame;
-    /// Error reported by [`position_at`](Self::position_at).
-    type Error;
-
-    /// Geocentric position at a **TT** epoch.
-    ///
-    /// # Errors
-    ///
-    /// Implementation-defined: propagation failure, epoch outside the
-    /// validity of the model, time-scale conversion failure, …
-    fn position_at(
-        &self,
-        epoch_tt: JulianDate,
-    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error>;
-
-    /// Conservative kinematic envelope used to drive the event search.
-    fn motion_bounds(&self) -> OrbitMotionBounds;
+#[derive(Debug, Clone, Copy)]
+enum OrbitalSearch {
+    Bounded(OrbitMotionBounds),
+    Estimated(MotionBoundsEstimate),
+    Sampled(Days),
 }
 
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
+
+/// Sampled look-window failure, with evaluation offsets from the TT query start.
+pub type LookWindowError<E> = sinum::events::SearchError<Seconds, OrbitalAltitudeError<E>>;
 
 /// Failure while predicting events for an orbital target.
 #[derive(Debug)]
@@ -251,6 +120,8 @@ pub enum OrbitalAltitudeError<E> {
     EarthOrientation(EopError),
     /// The query epoch or window is not a finite instant.
     InvalidEpoch,
+    /// A position jump in or at the edge of the window requires one-sided searches.
+    PositionDiscontinuity,
     /// The declared [`OrbitMotionBounds`] are contradicted by the trajectory.
     MotionBoundsViolated {
         /// Mid-point of the offending interval (TT).
@@ -267,6 +138,9 @@ impl<E: fmt::Display> fmt::Display for OrbitalAltitudeError<E> {
         match self {
             Self::Trajectory(e) => write!(f, "trajectory evaluation failed: {e}"),
             Self::EarthOrientation(e) => write!(f, "Earth orientation unavailable: {e}"),
+            Self::PositionDiscontinuity => {
+                f.write_str("split the search at the trajectory position discontinuity")
+            }
             Self::InvalidEpoch => f.write_str("query epoch or window is not finite"),
             Self::MotionBoundsViolated {
                 mjd,
@@ -315,6 +189,20 @@ impl SiteGeometry {
     }
 }
 
+/// Geometric topocentric direction and distance of an orbiting target.
+///
+/// Refraction, light time and aberration are not applied.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct LookAngles {
+    /// Azimuth from geodetic north, positive towards east, in `[0, 2π)`.
+    pub azimuth: Radians,
+    /// Elevation above the geodetic horizon.
+    pub elevation: Radians,
+    /// Slant range.
+    pub range: Meters,
+}
+
 /// Adapts a [`GeocentricTrajectory`] to the fallible altitude-event API.
 ///
 /// See the [satellite visibility guide](https://github.com/Siderust/siderust/blob/main/doc/guides/satellite-visibility.md) for conventions.
@@ -336,7 +224,9 @@ impl SiteGeometry {
 ///     "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
 ///     "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
 /// ).unwrap();
-/// let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle).unwrap());
+/// let orbit = TlePropagator::from_tle(&tle).unwrap();
+/// let estimate = orbit.motion_bounds_estimate().unwrap();
+/// let iss = OrbitalAltitudeTarget::with_estimated_bounds(orbit, estimate, NullEop);
 ///
 /// let station = Geodetic::<ECEF>::new(Degrees::new(-3.7), Degrees::new(40.4), Meters::new(650.0)).unwrap();
 /// let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
@@ -350,41 +240,90 @@ impl SiteGeometry {
 /// }
 /// ```
 #[derive(Debug, Clone)]
-pub struct OrbitalAltitudeTarget<T: GeocentricTrajectory, Eop: EopProvider = IersEop> {
+pub struct OrbitalAltitudeTarget<
+    T,
+    Eop: EopProvider = IersEop,
+    F = crate::coordinates::frames::TEME,
+> {
+    frame: core::marker::PhantomData<F>,
     trajectory: T,
     ctx: AstroContext<DefaultEphemeris, Eop>,
-    bounds: OrbitMotionBounds,
+    search: OrbitalSearch,
 }
 
-impl<T: GeocentricTrajectory> OrbitalAltitudeTarget<T, IersEop> {
+impl<F: affn::ReferenceFrame, T: BoundedTrajectory<F>> OrbitalAltitudeTarget<T, IersEop, F> {
     /// Create a target with the default (strict) IERS Earth orientation.
     ///
     /// Predictions fail with [`OrbitalAltitudeError::EarthOrientation`] when
     /// the active IERS table does not cover a requested epoch.
     pub fn new(trajectory: T) -> Self {
-        Self::with_eop(trajectory)
+        Self::with_eop(trajectory, IersEop)
     }
 }
 
-impl<T: GeocentricTrajectory, Eop: EopProvider + Default> OrbitalAltitudeTarget<T, Eop> {
-    /// Create a target with an explicit Earth-orientation provider type, e.g.
+impl<F: affn::ReferenceFrame, T: BoundedTrajectory<F>, Eop: EopProvider>
+    OrbitalAltitudeTarget<T, Eop, F>
+{
+    /// Create a target with an explicit Earth-orientation provider, e.g.
     /// [`NullEop`](crate::astro::eop::NullEop) for UT1 ≡ UTC.
-    pub fn with_eop(trajectory: T) -> Self {
+    pub fn with_eop(trajectory: T, eop: Eop) -> Self {
         let bounds = trajectory.motion_bounds();
-        Self {
-            trajectory,
-            ctx: AstroContext::default(),
-            bounds,
-        }
+        Self::with_assumed_bounds(trajectory, bounds, eop)
     }
 }
 
-impl<T: GeocentricTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
-    /// Override the trajectory-declared motion bounds.
-    #[must_use]
-    pub fn with_motion_bounds(mut self, bounds: OrbitMotionBounds) -> Self {
-        self.bounds = bounds;
-        self
+impl<F: affn::ReferenceFrame, T: GeocentricTrajectory<F>, Eop: EopProvider>
+    OrbitalAltitudeTarget<T, Eop, F>
+{
+    /// Use a caller-justified motion envelope. The caller must establish
+    /// that it holds over each search window. Sampled consistency checks
+    /// can detect some violations.
+    pub fn with_assumed_bounds(trajectory: T, bounds: OrbitMotionBounds, eop: Eop) -> Self {
+        Self::with_search(trajectory, eop, OrbitalSearch::Bounded(bounds))
+    }
+
+    /// Use an empirical envelope for adaptive heuristic searching.
+    ///
+    /// Intervals may be skipped on the basis of the estimate. A successful
+    /// search can therefore miss crossings. If evaluated samples contradict
+    /// the estimate, the search reports a motion-envelope violation.
+    pub fn with_estimated_bounds(trajectory: T, estimate: MotionBoundsEstimate, eop: Eop) -> Self {
+        Self::with_search(trajectory, eop, OrbitalSearch::Estimated(estimate))
+    }
+
+    /// Uniform heuristic search for trajectories without justified bounds.
+    ///
+    /// Sign changes between sampled epochs are refined to the requested time
+    /// tolerance. Crossings or culminations inside one sample interval may
+    /// be missed, so choose the step using the geometry and duration of
+    /// interest.
+    ///
+    /// # Errors
+    ///
+    /// The step must be finite and at least 0.0864 seconds.
+    pub fn heuristic(
+        trajectory: T,
+        eop: Eop,
+        step: Seconds,
+    ) -> Result<Self, InvalidOrbitalSearchStep> {
+        let days = step.to::<Day>();
+        if !days.value().is_finite() || days.value() < 1e-6 {
+            return Err(InvalidOrbitalSearchStep);
+        }
+        Ok(Self::with_search(
+            trajectory,
+            eop,
+            OrbitalSearch::Sampled(days),
+        ))
+    }
+
+    fn with_search(trajectory: T, eop: Eop, search: OrbitalSearch) -> Self {
+        Self {
+            frame: core::marker::PhantomData,
+            trajectory,
+            ctx: AstroContext::from_eop(eop),
+            search,
+        }
     }
 
     /// Wrapped trajectory.
@@ -392,37 +331,124 @@ impl<T: GeocentricTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
         &self.trajectory
     }
 
-    /// Motion bounds in effect.
-    pub fn motion_bounds(&self) -> OrbitMotionBounds {
-        self.bounds
+    /// Conservative motion envelope in effect, if the selected mode has one.
+    pub fn motion_bounds(&self) -> Option<OrbitMotionBounds> {
+        match self.search {
+            OrbitalSearch::Bounded(bounds) => Some(bounds),
+            OrbitalSearch::Estimated(_) | OrbitalSearch::Sampled(_) => None,
+        }
+    }
+
+    fn ensure_continuous(
+        &self,
+        window: Interval<ModifiedJulianDate>,
+    ) -> Result<(), OrbitalAltitudeError<T::Error>> {
+        validate_window(window)?;
+        let start = crate::time::Time::<crate::time::TT>::from(window.start().to::<crate::JD>());
+        let end = crate::time::Time::<crate::time::TT>::from(window.end().to::<crate::JD>());
+        if start < end
+            && self
+                .trajectory
+                .position_discontinuities()
+                .into_iter()
+                .any(|epoch| start <= epoch && epoch <= end)
+        {
+            return Err(OrbitalAltitudeError::PositionDiscontinuity);
+        }
+        Ok(())
     }
 }
 
-impl<T, Eop> OrbitalAltitudeTarget<T, Eop>
+impl<T, Eop, F: affn::ReferenceFrame> OrbitalAltitudeTarget<T, Eop, F>
 where
-    T: GeocentricTrajectory,
+    T: GeocentricTrajectory<F>,
     Eop: EopProvider,
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
+    /// Geometric azimuth, elevation and range from `observer`.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`TryAltitudeProvider::try_altitude_at`].
+    pub fn try_look_angles_at(
+        &self,
+        observer: &Geodetic<ECEF>,
+        mjd: ModifiedJulianDate,
+    ) -> Result<LookAngles, OrbitalAltitudeError<T::Error>> {
+        self.sample(&SiteGeometry::new(observer), mjd)
+    }
+
+    /// Sample a condition on the complete look geometry using Sinum.
+    ///
+    /// The condition is evaluated once per sample. Combine elevation, range
+    /// and wrapped azimuth tests here. Only transitions bracketed by the
+    /// sampling grid can be refined. Short windows and tangencies can be
+    /// missed. Results are half-open TT intervals. The search rejects position
+    /// discontinuities and reports evaluation failures with their TT offset.
+    pub fn try_look_windows(
+        &self,
+        observer: &Geodetic<ECEF>,
+        window: Interval<ModifiedJulianDate>,
+        options: sinum::events::SearchOptions<Seconds>,
+        mut condition: impl FnMut(&LookAngles) -> bool,
+    ) -> Result<Vec<Interval<ModifiedJulianDate>>, LookWindowError<T::Error>> {
+        use sinum::events::{find_windows, ActiveSign, SearchError};
+        self.ensure_continuous(window)
+            .map_err(|source| SearchError::Evaluation {
+                at: Seconds::new(0.0),
+                source,
+            })?;
+        let site = SiteGeometry::new(observer);
+        let start = crate::time::Time::<crate::time::TT>::from(window.start());
+        let end = crate::time::Time::<crate::time::TT>::from(window.end());
+        let duration = (end - start).to::<SecondUnit>();
+        let epoch = |offset: Seconds| {
+            if offset == duration {
+                window.end()
+            } else if offset.value() == 0.0 {
+                window.start()
+            } else {
+                (start + offset).to::<crate::MJD>()
+            }
+        };
+        let found = find_windows(
+            Seconds::new(0.0)..=duration,
+            ActiveSign::NonNegative,
+            options,
+            |offset| {
+                let angles = self.sample(&site, epoch(offset))?;
+                Ok(if condition(&angles) { 1.0 } else { -1.0 })
+            },
+        )?;
+        Ok(found
+            .into_iter()
+            .filter_map(|span| {
+                let left = epoch(span.start);
+                let right = epoch(span.end);
+                (left < right).then(|| Interval::new(left, right))
+            })
+            .collect())
+    }
+
     fn sample(
         &self,
         site: &SiteGeometry,
         mjd: ModifiedJulianDate,
-    ) -> Result<OrbitalSample, OrbitalAltitudeError<T::Error>> {
+    ) -> Result<LookAngles, OrbitalAltitudeError<T::Error>> {
         let raw = mjd.raw().value();
         if !raw.is_finite() {
             return Err(OrbitalAltitudeError::InvalidEpoch);
         }
         let jd: JulianDate = mjd.to::<crate::JD>();
-        self.ctx
-            .try_eop_at_tt(jd)
-            .map_err(OrbitalAltitudeError::EarthOrientation)?;
+        let orientation =
+            strict_eop_at_tt(self.ctx.eop(), jd).map_err(OrbitalAltitudeError::EarthOrientation)?;
+        let ctx = AstroContext::<DefaultEphemeris, _>::from_eop(FixedEop(orientation));
         let pos = self
             .trajectory
-            .position_at(jd)
+            .position_at(jd.into())
             .map_err(OrbitalAltitudeError::Trajectory)?
             .to_unit::<Meter>();
-        let rot = frame_rotation_with::<T::Frame, ECEF, _>(jd, &self.ctx);
+        let rot = frame_rotation_with::<F, ECEF, _>(jd, &ctx);
         // Rotation preserves the frame tag; reinterpret as ECEF after applying it.
         let [x, y, z] = rot * [pos.x().value(), pos.y().value(), pos.z().value()];
         let sat = Position::<Geocentric, ECEF, Meter>::new(
@@ -435,32 +461,33 @@ where
         if !range.value().is_finite() || range.value() <= 0.0 {
             return Err(OrbitalAltitudeError::InvalidEpoch);
         }
-        let [_north, _east, up] =
+        let [north, east, up] =
             site.enu
                 .to_horizontal([rho.x().value(), rho.y().value(), rho.z().value()]);
         let sin_el = up / range.value();
-        Ok(OrbitalSample {
+        Ok(LookAngles {
+            azimuth: Radians::new(east.atan2(north)).normalize(),
             elevation: Radians::new(sin_el.clamp(-1.0, 1.0).asin()),
             range,
         })
     }
 
-    fn search_bounds(&self, site: &SiteGeometry) -> MotionBounds {
-        let b = &self.bounds;
-        let max_radius = b.max_radius().to::<Meter>();
-        let min_radius = b.min_radius().to::<Meter>();
-        let max_inertial: Velocity<Meter, SecondUnit> =
-            b.max_speed().to::<Per<Meter, SecondUnit>>();
+    fn search_bounds(&self, site: &SiteGeometry) -> Option<MotionBounds> {
+        let (min_radius, max_radius, max_speed) = match self.search {
+            OrbitalSearch::Bounded(b) => (b.min_radius(), b.max_radius(), b.max_speed()),
+            OrbitalSearch::Estimated(e) => (e.min_radius(), e.max_radius(), e.max_speed()),
+            OrbitalSearch::Sampled(_) => return None,
+        };
+        let max_radius = max_radius.to::<Meter>();
+        let min_radius = min_radius.to::<Meter>();
+        let max_speed: Velocity<Meter, SecondUnit> = max_speed.to::<Per<Meter, SecondUnit>>();
         let earth =
             Velocity::<Meter, SecondUnit>::new(OMEGA_EARTH_RAD_S.value() * max_radius.value());
-        let min_range =
-            Meters::new((min_radius.value() - site.radius().value()).max(MIN_RANGE_FLOOR.value()));
-        MotionBounds {
-            // v_ecef = R v_inertial − ω × r  ⇒  |v_ecef| ≤ v_max + ω r_max
-            max_relative_speed: max_inertial + earth,
+        let min_range = Meters::new((min_radius.value() - site.radius().value()).max(0.0));
+        Some(MotionBounds {
+            max_relative_speed: max_speed + earth,
             min_range,
-            period: b.period(),
-        }
+        })
     }
 
     fn scan(
@@ -470,15 +497,24 @@ where
         threshold: Radians,
         opts: SearchOpts,
     ) -> Result<OrbitalCrossings, OrbitalAltitudeError<T::Error>> {
-        validate_window(window)?;
+        self.ensure_continuous(window)?;
         let site = SiteGeometry::new(observer);
-        let eval = |t: ModifiedJulianDate| self.sample(&site, t);
+        let step = match self.search {
+            OrbitalSearch::Sampled(step) => step,
+            _ => ADAPTIVE_STEPS.0.to::<Day>(),
+        };
+        let eval = |t: ModifiedJulianDate| {
+            self.sample(&site, t).map(|look| OrbitalSample {
+                elevation: look.elevation,
+                range: look.range,
+            })
+        };
         find_orbital_crossings(
             window,
             threshold,
             &eval,
             self.search_bounds(&site),
-            OrbitalSearchConfig::new(opts.time_tolerance),
+            OrbitalSearchConfig::new(step, opts.time_tolerance),
         )
         .map_err(|e| match e {
             OrbitalSearchError::Evaluation(e) => e,
@@ -524,11 +560,11 @@ fn validate_window<E>(window: Interval<ModifiedJulianDate>) -> Result<(), Orbita
     }
 }
 
-impl<T, Eop> TryAltitudeProvider for OrbitalAltitudeTarget<T, Eop>
+impl<T, Eop, F: affn::ReferenceFrame> TryAltitudeProvider for OrbitalAltitudeTarget<T, Eop, F>
 where
-    T: GeocentricTrajectory,
+    T: GeocentricTrajectory<F>,
     Eop: EopProvider,
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     type Error = OrbitalAltitudeError<T::Error>;
 
@@ -542,7 +578,10 @@ where
     }
 
     fn scan_step_hint(&self) -> Option<Days> {
-        Some(self.bounds.period / 16.0)
+        Some(match self.search {
+            OrbitalSearch::Sampled(step) => step,
+            _ => ADAPTIVE_STEPS.0.to::<Day>(),
+        })
     }
 
     fn try_event_above_threshold(
@@ -596,16 +635,13 @@ where
         window: Interval<ModifiedJulianDate>,
         opts: SearchOpts,
     ) -> Result<Vec<CulminationEvent>, Self::Error> {
-        validate_window(window)?;
+        self.ensure_continuous(window)?;
         let site = SiteGeometry::new(observer);
         let slot = ErrorSlot::new();
         let f = |t: ModifiedJulianDate| slot.value(self.sample(&site, t).map(|s| s.elevation));
-        let period_step = self.bounds.period() / f64::from(CULMINATION_SAMPLES_PER_PERIOD);
-        let min_step = MIN_CULMINATION_STEP.to::<Day>();
-        let step = if period_step > min_step {
-            period_step
-        } else {
-            min_step
+        let step = match self.search {
+            OrbitalSearch::Sampled(step) => step,
+            _ => ADAPTIVE_STEPS.1.to::<Day>(),
         };
         let events = culminations_for_altitude(window, step, opts.time_tolerance, &f);
         slot.finish(events)
@@ -618,7 +654,7 @@ mod tests {
     use crate::astro::eop::NullEop;
     use crate::coordinates::frames::ECEF as EcefFrame;
     use crate::qtty::unit::Second;
-    use crate::time::ModifiedJulianDate as Mjd;
+    use crate::time::{ModifiedJulianDate as Mjd, Time, TT};
 
     /// Circular equatorial orbit expressed directly in ECEF (so the rotation
     /// is the identity): the satellite is geostationary-like when `omega` is
@@ -631,17 +667,20 @@ mod tests {
         fail_after: Option<f64>,
     }
 
-    impl GeocentricTrajectory for CircularEcef {
-        type Frame = EcefFrame;
-        type Error = &'static str;
+    #[derive(Debug, PartialEq, thiserror::Error)]
+    #[error("epoch outside model validity")]
+    struct OutsideModel;
 
-        fn position_at(
+    impl crate::trajectory::Trajectory<Position<Geocentric, EcefFrame, Kilometer>> for CircularEcef {
+        type Error = OutsideModel;
+
+        fn evaluate(
             &self,
-            epoch_tt: JulianDate,
+            epoch: Time<TT>,
         ) -> Result<Position<Geocentric, EcefFrame, Kilometer>, Self::Error> {
-            let t = epoch_tt.raw().value() - 2_400_000.5;
+            let t = epoch.to::<crate::MJD>().raw().value();
             if self.fail_after.is_some_and(|limit| t > limit) {
-                return Err("epoch outside model validity");
+                return Err(OutsideModel);
             }
             let a = self.phase0 + self.rate * t;
             Ok(Position::new(
@@ -650,11 +689,12 @@ mod tests {
                 Kilometers::new(0.0),
             ))
         }
+    }
 
+    impl BoundedTrajectory<EcefFrame> for CircularEcef {
         fn motion_bounds(&self) -> OrbitMotionBounds {
             let speed = self.radius_km * self.rate.abs() / Days::new(1.0).to::<Second>().value();
             OrbitMotionBounds::new(
-                Days::new(core::f64::consts::TAU / self.rate.abs()),
                 Kilometers::new(self.radius_km),
                 Kilometers::new(self.radius_km),
                 Quantity::<KmPerSecond>::new(speed * 1.05),
@@ -683,7 +723,7 @@ mod tests {
             phase0: -rate * 60_000.0,
             fail_after: None,
         };
-        let target = OrbitalAltitudeTarget::<_, NullEop>::with_eop(traj);
+        let target = OrbitalAltitudeTarget::with_eop(traj, NullEop);
         let opts = SearchOpts::default();
         let h = target
             .try_altitude_at(&equator_site(), Mjd::new(60_000.0))
@@ -734,7 +774,7 @@ mod tests {
             phase0: 0.0,
             fail_after: Some(60_000.05),
         };
-        let target = OrbitalAltitudeTarget::<_, NullEop>::with_eop(traj);
+        let target = OrbitalAltitudeTarget::with_eop(traj, NullEop);
         let err = target
             .try_event_above_threshold(
                 &equator_site(),
@@ -743,7 +783,10 @@ mod tests {
                 SearchOpts::default(),
             )
             .unwrap_err();
-        assert!(matches!(err, OrbitalAltitudeError::Trajectory(_)));
+        assert!(matches!(
+            err,
+            OrbitalAltitudeError::Trajectory(OutsideModel)
+        ));
         assert!(target
             .try_event_culminations(
                 &equator_site(),
@@ -751,6 +794,57 @@ mod tests {
                 SearchOpts::default()
             )
             .is_err());
+    }
+
+    #[test]
+    fn visibility_rejects_a_declared_jump_at_the_search_boundary() {
+        struct PositionJump(Time<TT>);
+
+        impl crate::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for PositionJump {
+            type Error = core::convert::Infallible;
+
+            fn evaluate(
+                &self,
+                epoch: Time<TT>,
+            ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
+                let x = if epoch < self.0 { -7_000.0 } else { 7_000.0 };
+                Ok(Position::new(x, 0.0, 0.0))
+            }
+
+            fn sample_boundaries(&self) -> Vec<Time<TT>> {
+                alloc::vec![self.0]
+            }
+
+            fn evaluate_on(
+                &self,
+                epoch: Time<TT>,
+                side: crate::trajectory::EventSide,
+            ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
+                if epoch == self.0 && side == crate::trajectory::EventSide::Left {
+                    Ok(Position::new(-7_000.0, 0.0, 0.0))
+                } else {
+                    self.position_at(epoch)
+                }
+            }
+        }
+
+        let span = window(60_000.0, 60_001.0);
+        let boundary = Time::from(span.end().to::<crate::JD>());
+        let target =
+            OrbitalAltitudeTarget::heuristic(PositionJump(boundary), NullEop, Seconds::new(30.0))
+                .unwrap();
+        let observer = equator_site();
+        assert!(
+            target
+                .try_look_angles_at(&observer, span.end())
+                .unwrap()
+                .elevation
+                > Radians::new(0.0)
+        );
+        assert!(matches!(
+            target.try_event_crossings(&observer, span, Degrees::new(0.0), SearchOpts::default()),
+            Err(OrbitalAltitudeError::PositionDiscontinuity)
+        ));
     }
 
     #[test]
@@ -762,14 +856,15 @@ mod tests {
             phase0: 0.0,
             fail_after: None,
         };
-        let target = OrbitalAltitudeTarget::<_, NullEop>::with_eop(traj).with_motion_bounds(
+        let target = OrbitalAltitudeTarget::with_assumed_bounds(
+            traj,
             OrbitMotionBounds::new(
-                Days::new(1.0),
                 Kilometers::new(42_000.0),
                 Kilometers::new(42_300.0),
                 Quantity::<KmPerSecond>::new(3.2),
             )
             .unwrap(),
+            NullEop,
         );
         let w = window(60_000.0, 60_002.0);
         let up = target
@@ -788,23 +883,5 @@ mod tests {
             .try_event_above_threshold(&far, w, Degrees::new(0.0), SearchOpts::default())
             .unwrap()
             .is_empty());
-    }
-
-    #[test]
-    fn invalid_bounds_are_rejected() {
-        let e = OrbitMotionBounds::new(
-            Days::new(0.0),
-            Kilometers::new(7000.0),
-            Kilometers::new(7000.0),
-            Quantity::<KmPerSecond>::new(7.5),
-        );
-        assert_eq!(e.unwrap_err(), OrbitMotionBoundsError::NotPositiveFinite);
-        let e = OrbitMotionBounds::new(
-            Days::new(0.06),
-            Kilometers::new(8000.0),
-            Kilometers::new(7000.0),
-            Quantity::<KmPerSecond>::new(7.5),
-        );
-        assert_eq!(e.unwrap_err(), OrbitMotionBoundsError::InvertedRadii);
     }
 }

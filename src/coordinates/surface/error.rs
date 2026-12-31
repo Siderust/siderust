@@ -3,11 +3,15 @@
 
 //! Errors for surface-observer construction and transforms.
 
+use crate::coordinates::transform::CenterShiftError;
 use core::fmt;
 
 /// Error returned by surface-site construction or body-surface transforms.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum SurfaceError {
+    /// The configured ephemeris could not translate to the observer's origin.
+    CenterShift(CenterShiftError),
     /// Semi-major axis, radius, or height is non-finite or non-positive where required.
     InvalidDimension {
         /// Which parameter failed validation.
@@ -50,6 +54,7 @@ pub enum SurfaceError {
 impl fmt::Display for SurfaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::CenterShift(error) => write!(f, "surface observer center shift failed: {error}"),
             Self::InvalidDimension { parameter, value } => {
                 write!(f, "invalid surface dimension {parameter}={value}")
             }
@@ -78,8 +83,20 @@ impl fmt::Display for SurfaceError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SurfaceError {}
+impl core::error::Error for SurfaceError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::CenterShift(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<CenterShiftError> for SurfaceError {
+    fn from(error: CenterShiftError) -> Self {
+        Self::CenterShift(error)
+    }
+}
 
 #[cfg(test)]
 mod tests {

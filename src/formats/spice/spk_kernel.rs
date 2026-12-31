@@ -6,7 +6,9 @@
 use super::spk::{self, IndexedSegmentData};
 use super::SpiceError;
 use crate::coordinates::frames::ICRF;
-use crate::ephemeris::jpl::eval::{jd_tt_to_spice_et_seconds, DynSegmentDescriptor};
+use crate::ephemeris::jpl::eval::{
+    jd_tt_to_spice_et_seconds, DynSegmentDescriptor, DynSegmentStack,
+};
 use crate::ephemeris::{EphemerisError, MajorPlanet, PlanetPoint};
 use crate::qtty::{Kilometer, Kilometers};
 #[cfg(not(feature = "std"))]
@@ -14,6 +16,7 @@ use crate::qtty::{Real, Scalar};
 use crate::time::JulianDate;
 use affn::Displacement;
 use alloc::string::ToString;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::path::Path;
@@ -27,7 +30,8 @@ const SECONDS_PER_DAY: f64 = crate::qtty::time::SECONDS_PER_DAY;
 type IcrfKm = Displacement<ICRF, Kilometer>;
 
 /// Error returned while resolving a runtime SPK target-center chain.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum SpkKernelError {
     /// No loaded segment can resolve the requested NAIF target.
     MissingSegment {
@@ -80,7 +84,7 @@ struct KernelSegment {
     center_id: i32,
     start_et: f64,
     end_et: f64,
-    descriptor: DynSegmentDescriptor,
+    descriptor: Arc<DynSegmentDescriptor>,
 }
 
 impl KernelSegment {
@@ -90,7 +94,7 @@ impl KernelSegment {
             center_id: segment.center_id,
             start_et: segment.start_et,
             end_et: segment.end_et,
-            descriptor: DynSegmentDescriptor::from_spk(&segment.data),
+            descriptor: Arc::new(DynSegmentDescriptor::from_spk(&segment.data)),
         }
     }
 
@@ -139,6 +143,21 @@ pub struct SpkKernelSet {
 }
 
 impl SpkKernelSet {
+    pub(crate) fn segment_stack(&self, target_id: i32, center_id: i32) -> DynSegmentStack {
+        DynSegmentStack::from_descriptors(
+            self.segments
+                .iter()
+                .filter(|s| s.target_id == target_id && s.center_id == center_id)
+                .map(|s| (s.start_et, s.end_et, Arc::clone(&s.descriptor))),
+        )
+    }
+
+    pub(crate) fn has_target(&self, target_id: i32) -> bool {
+        self.segments
+            .iter()
+            .any(|segment| segment.target_id == target_id)
+    }
+
     /// Parse and stack one or more BSP/SPK files.
     #[cfg(feature = "std")]
     pub fn from_paths<I, P>(paths: I) -> Result<Self, SpiceError>

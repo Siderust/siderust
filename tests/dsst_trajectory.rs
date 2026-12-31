@@ -9,22 +9,17 @@ use siderust::apside::{
 };
 use siderust::{
     astro::{
-        dsst::{
-            trajectory::{DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy},
-            zonal_coefficients,
-        },
+        dsst::{zonal_coefficients, DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy},
         dynamics::gravity::{LowDegreeEarth, TwoBodyEarth},
         eop::NullEop,
     },
     coordinates::centers::{Geocentric, Geodetic},
     coordinates::frames::{ECEF, GCRS, ICRS},
-    event::altitude::{
-        GeocentricTrajectory, OrbitMotionBounds, OrbitalAltitudeTarget, SearchOpts,
-        TryAltitudeEventsExt,
-    },
+    event::altitude::{OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt},
     principia::{DynamicsState, GravityFieldProvider},
     qtty::{Days, Degrees, Kilometers, Meters, Radians, Second},
     time::{Interval, JulianDate, ModifiedJulianDate, Time, MJD, TT},
+    trajectory::{GeocentricTrajectory, StateTrajectory},
 };
 
 fn epoch() -> Time<TT> {
@@ -38,8 +33,8 @@ fn policy() -> DsstTrajectoryPolicy {
         inclination: 1.0e-12,
         longitude: Radians::new(1.0e-12),
     };
-    DsstTrajectoryPolicy {
-        integration: Integration {
+    DsstTrajectoryPolicy::new(
+        Integration {
             tolerance: conversion,
             minimum: Second::new(1.0e-6),
             maximum: Second::new(600.0),
@@ -47,9 +42,8 @@ fn policy() -> DsstTrajectoryPolicy {
             rejections: 100,
         },
         conversion,
-        conversion_updates: 12,
-        anomaly: AnomalyOptions::default(),
-    }
+        12,
+    )
 }
 
 fn leo(mu: f64) -> DynamicsState<TT, Geocentric, ICRS> {
@@ -61,25 +55,12 @@ fn leo(mu: f64) -> DynamicsState<TT, Geocentric, ICRS> {
     )
 }
 
-fn bounds(mu: f64) -> OrbitMotionBounds {
-    let radius = 7_000.0_f64;
-    let period_s = std::f64::consts::TAU * (radius.powi(3) / mu).sqrt();
-    OrbitMotionBounds::new(
-        Days::new(period_s / 86_400.0),
-        Kilometers::new(6_900.0),
-        Kilometers::new(7_100.0),
-        siderust::qtty::KmPerSeconds::new(8.0),
-    )
-    .unwrap()
-}
-
 #[test]
 fn two_body_osculating_matches_kepler_after_one_hour() {
     let field = TwoBodyEarth;
     let mu = field.mu();
     let state = leo(mu.value());
-    let trajectory =
-        DsstTrajectory::from_osculating(&[], &state, mu, policy(), bounds(mu.value())).unwrap();
+    let trajectory = DsstTrajectory::from_osculating(&[], &state, mu, policy()).unwrap();
     let later = epoch() + Second::new(3_600.0);
     let dsst = trajectory.osculating_at(later).unwrap();
     let kepler = KeplerProblem::<Geocentric, ICRS>::new(mu)
@@ -114,14 +95,15 @@ fn j2_mean_and_osculating_cartesian_states_differ() {
     .unwrap();
     let models: [&dyn siderust::apside::perturbation::Model<_>; 1] = [&zonal];
     let state = leo(field.mu().value());
-    let trajectory = DsstTrajectory::from_osculating(
-        &models,
-        &state,
-        field.mu(),
-        policy(),
-        bounds(field.mu().value()),
-    )
-    .unwrap();
+    let trajectory =
+        DsstTrajectory::from_osculating(&models, &state, field.mu(), policy()).unwrap();
+    let sample_epoch = epoch() + Second::new(60.0);
+    let h = Second::new(0.25);
+    let derivative = (trajectory.position_at(sample_epoch + h).unwrap()
+        - trajectory.position_at(sample_epoch - h).unwrap())
+    .div_quantity(h * 2.0);
+    let kinematic = trajectory.state_at(sample_epoch).unwrap();
+    assert!((kinematic.velocity - derivative).magnitude().value() < 1e-6);
     let mean = trajectory.mean_at(epoch()).unwrap();
     let mean_elements = mean.checked(mean.context(), &()).unwrap();
     let mean_cartesian = mean_elements
@@ -146,8 +128,7 @@ fn retrograde_osculating_state_is_rejected() {
         siderust::affn::cartesian::Position::new(radius, 0.0, 0.0),
         siderust::affn::cartesian::Velocity::new(0.0, -(mu.value() / radius).sqrt(), 0.0),
     );
-    let error = match DsstTrajectory::from_osculating(&[], &state, mu, policy(), bounds(mu.value()))
-    {
+    let error = match DsstTrajectory::from_osculating(&[], &state, mu, policy()) {
         Ok(_) => panic!("retrograde state should fail"),
         Err(error) => error,
     };
@@ -172,10 +153,8 @@ fn gcrs_initialization_matches_icrs_copy() {
             icrs.velocity.z().value(),
         ),
     );
-    let from_icrs =
-        DsstTrajectory::from_osculating(&[], &icrs, mu, policy(), bounds(mu.value())).unwrap();
-    let from_gcrs =
-        DsstTrajectory::from_osculating_gcrs(&[], &gcrs, mu, policy(), bounds(mu.value())).unwrap();
+    let from_icrs = DsstTrajectory::from_osculating(&[], &icrs, mu, policy()).unwrap();
+    let from_gcrs = DsstTrajectory::from_osculating_gcrs(&[], &gcrs, mu, policy()).unwrap();
     let a = from_icrs.osculating_at(epoch()).unwrap();
     let b = from_gcrs.osculating_at(epoch()).unwrap();
     assert!((a.position.x().value() - b.position.x().value()).abs() < 1.0e-12);
@@ -186,14 +165,12 @@ fn event_consumer_samples_osculating_position() {
     let field = TwoBodyEarth;
     let mu = field.mu();
     let state = leo(mu.value());
-    let trajectory =
-        DsstTrajectory::from_osculating(&[], &state, mu, policy(), bounds(mu.value())).unwrap();
-    let jd: JulianDate = epoch().to::<siderust::JD>();
-    let sampled = trajectory.position_at(jd).unwrap();
+    let trajectory = DsstTrajectory::from_osculating(&[], &state, mu, policy()).unwrap();
+    let sampled = trajectory.position_at(epoch()).unwrap();
     let osculating = trajectory.osculating_at(epoch()).unwrap();
     assert!((sampled.x().value() - osculating.position.x().value()).abs() < 1.0e-12);
 
-    let target = OrbitalAltitudeTarget::<_, NullEop>::with_eop(trajectory);
+    let target = OrbitalAltitudeTarget::heuristic(trajectory, NullEop, Second::new(30.0)).unwrap();
     let station =
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)).unwrap();
     let start: ModifiedJulianDate = epoch().to::<MJD>();

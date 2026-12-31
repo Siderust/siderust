@@ -62,6 +62,7 @@ use thiserror::Error;
 
 /// SP3 parse / write errors.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum Sp3Error {
     /// I/O failure.
     #[error("I/O error: {0}")]

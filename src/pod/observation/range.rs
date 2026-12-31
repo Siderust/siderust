@@ -3,60 +3,87 @@
 
 //! Inter-satellite range helpers.
 
-#[cfg(not(feature = "std"))]
-use crate::qtty::{Real, Scalar};
 use affn::{ReferenceCenter, ReferenceFrame};
-use qtty::unit::Meter;
+use alloc::boxed::Box;
 use tempoch::{Time, TDB};
 
-use crate::ephemeris::tabulated::TabulatedCartesianState;
+use crate::ephemeris::tabulated::{offset_tdb_epoch, TabulatedCartesianState};
 use crate::pod::observation::error::PodObservationsError;
 use crate::pod::providers::EphemerisProvider;
-
-const C_KM_S: f64 = 299_792.458;
+use crate::qtty::{unit::Meter, Kilometers, Meters, Seconds, SPEED_OF_LIGHT_KM_S};
+use crate::trajectory::NonRotatingFrame;
 
 /// Computes one-way geometric range with one light-time correction.
 ///
-/// The receiver state is evaluated at `receive_epoch`; the transmitter state is
-/// first evaluated at the receive epoch, then once more at
-/// `receive_epoch - rho / c`.
+/// The receiver and transmitter are evaluated first at reception. The initial
+/// range divided by light speed supplies the estimated light time. The
+/// transmitter is evaluated again at the corresponding emission epoch.
+///
+/// The model uses non-rotating axes and treats the shared center as fixed
+/// over the light time. Use positions with a shared inertial origin when
+/// center motion matters. The result is a single-correction approximation
+/// in metres, with no iterative convergence or relativistic corrections.
+///
+/// # Errors
+///
+/// Returns [`PodObservationsError::Ephemeris`] for failure at any of the
+/// three lookups, including a request outside provider coverage. Also
+/// rejects non-finite separations and unrepresentable emission epochs.
+///
+/// ```compile_fail,E0277
+/// use siderust::coordinates::{centers::Geocentric, frames::ECEF};
+/// use siderust::ephemeris::tabulated::TabulatedEphemerisProvider;
+/// use siderust::pod::observation::one_way_light_time_range;
+/// use siderust::tempoch::{Time, TDB};
+/// fn range(provider: &TabulatedEphemerisProvider<Geocentric, ECEF>, epoch: Time<TDB>) {
+///     let _ = one_way_light_time_range(provider, 1, 2, epoch);
+/// }
+/// ```
 pub fn one_way_light_time_range<P, C, F>(
     provider: &P,
     receiver_id: i32,
     transmitter_id: i32,
     receive_epoch: Time<TDB>,
-) -> Result<qtty::Meter, PodObservationsError>
+) -> Result<Meters, PodObservationsError>
 where
-    P: EphemerisProvider<State = TabulatedCartesianState<C, F>>,
+    P: EphemerisProvider<State = TabulatedCartesianState<C, F>> + ?Sized,
     C: ReferenceCenter<Params = ()>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
 {
-    let receive_seconds = receive_epoch.to::<tempoch::J2000s>().raw().value();
-    let receiver = provider
-        .state(receiver_id, receive_seconds)
-        .map_err(|_| PodObservationsError::LightTimeNotConverged)?;
-    let transmitter_at_receive = provider
-        .state(transmitter_id, receive_seconds)
-        .map_err(|_| PodObservationsError::LightTimeNotConverged)?;
+    let query = |body_naif_id, epoch| {
+        provider
+            .state_at(body_naif_id, epoch)
+            .map_err(|source| PodObservationsError::Ephemeris {
+                body_naif_id,
+                epoch,
+                source: Box::new(source),
+            })
+    };
+    let receiver = query(receiver_id, receive_epoch)?;
+    let transmitter_at_receive = query(transmitter_id, receive_epoch)?;
+    let initial_range = separation(&receiver, &transmitter_at_receive)?;
+    let light_time: Seconds = initial_range / SPEED_OF_LIGHT_KM_S;
+    let emit_epoch = offset_tdb_epoch(receive_epoch, -light_time)
+        .map_err(PodObservationsError::EmissionEpoch)?;
+    let transmitter_at_emit = query(transmitter_id, emit_epoch)?;
 
-    let initial_range_km = range_km(&receiver, &transmitter_at_receive);
-    let emit_seconds = receive_seconds - initial_range_km / C_KM_S;
-    let transmitter_at_emit = provider
-        .state(transmitter_id, emit_seconds)
-        .map_err(|_| PodObservationsError::LightTimeNotConverged)?;
-
-    Ok(qtty::Meter::new(
-        range_km(&receiver, &transmitter_at_emit) * 1_000.0,
-    ))
+    Ok(separation(&receiver, &transmitter_at_emit)?.to::<Meter>())
 }
 
-fn range_km<C, F>(a: &TabulatedCartesianState<C, F>, b: &TabulatedCartesianState<C, F>) -> f64
+fn separation<C, F>(
+    a: &TabulatedCartesianState<C, F>,
+    b: &TabulatedCartesianState<C, F>,
+) -> Result<Kilometers, PodObservationsError>
 where
     C: ReferenceCenter<Params = ()>,
     F: ReferenceFrame,
 {
-    let displacement = a.position - b.position;
-    displacement.magnitude().to::<Meter>().value() / 1_000.0
+    let distance = (a.position - b.position).magnitude();
+    if distance.value().is_finite() {
+        Ok(distance)
+    } else {
+        Err(PodObservationsError::NonFiniteSeparation)
+    }
 }
 
 #[cfg(test)]
@@ -65,7 +92,8 @@ mod tests {
     use crate::coordinates::centers::Heliocentric;
     use crate::coordinates::frames::EME2000;
     use crate::ephemeris::tabulated::{
-        offset_tdb_epoch, read_oem_tdb_ephemeris, TabulatedEphemeris, TabulatedEphemerisProvider,
+        read_oem_tdb_ephemeris, TabulatedEphemeris, TabulatedEphemerisError,
+        TabulatedEphemerisProvider,
     };
 
     const OEM_A: &str = "\
@@ -107,14 +135,38 @@ META_STOP\n\
     type LisaEphemeris = TabulatedEphemeris<Heliocentric, EME2000>;
     type LisaProvider = TabulatedEphemerisProvider<Heliocentric, EME2000>;
 
-    #[test]
-    fn one_way_range_matches_static_separation() {
+    fn provider() -> (LisaProvider, Time<TDB>) {
         let a: LisaEphemeris = read_oem_tdb_ephemeris(-1001, OEM_A.as_bytes()).unwrap();
         let b: LisaEphemeris = read_oem_tdb_ephemeris(-1002, OEM_B.as_bytes()).unwrap();
-        let provider = LisaProvider::new(vec![a, b]).unwrap();
-        let (coverage_start, _) = provider.ephemeris(-1001).unwrap().coverage().unwrap();
-        let epoch = offset_tdb_epoch(coverage_start, qtty::Second::new(10.0)).unwrap();
+        let (start, _) = a.coverage().unwrap();
+        (LisaProvider::new(vec![a, b]).unwrap(), start)
+    }
+
+    #[test]
+    fn one_way_range_matches_static_separation() {
+        let (provider, start) = provider();
+        let epoch = offset_tdb_epoch(start, qtty::Second::new(10.0)).unwrap();
         let range = one_way_light_time_range(&provider, -1001, -1002, epoch).unwrap();
         assert!((range.value() - 1_000_000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn emission_coverage_error_retains_provider_cause_and_epoch() {
+        let (provider, start) = provider();
+        let error = one_way_light_time_range(&provider, -1001, -1002, start).unwrap_err();
+        let PodObservationsError::Ephemeris {
+            body_naif_id,
+            epoch,
+            source,
+        } = error
+        else {
+            panic!("expected an ephemeris error, found {error}");
+        };
+        assert_eq!(body_naif_id, -1002);
+        assert!(epoch < start);
+        assert!(matches!(
+            source.downcast_ref::<TabulatedEphemerisError>(),
+            Some(TabulatedEphemerisError::Interpolation(_))
+        ));
     }
 }

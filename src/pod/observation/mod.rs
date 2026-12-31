@@ -20,11 +20,10 @@
 //!
 //! ## Technical scope
 //!
-//! Every observation type is parameterized over its provider bundle
-//! (clock, atmosphere, antenna), accepts typed states
-//! (`Time<S, F>` epochs, `Position` and `Velocity` in `affn` frames),
-//! and returns scalar predictions plus partial derivatives ready for
-//! the estimation layer. Parsing of raw data files and orchestration of
+//! Models receive a borrowed provider bundle and a geocentric GCRS state
+//! at a TT epoch. Scalar residuals and uncertainties share a unit. A batch
+//! divides by each uncertainty before mixing observables. The estimation
+//! caller supplies correspondingly scaled partial derivatives. Parsing of raw data files and orchestration of
 //! estimation loops are out of scope here.
 //!
 //! ## References
@@ -55,9 +54,7 @@ pub use error::PodObservationsError;
 pub use gnss_obs::{
     GnssCarrierPhaseObs, GnssPseudorangeObs, IonoModel, KlobucharParams, TropModel,
 };
-pub use obs_trait::{
-    AnyObservation, CartesianState, ObsResidual, ObsType, Observation, PhaseResidual,
-};
+pub use obs_trait::{AnyObservation, CartesianState, ObsType, Observation, PhaseResidual};
 pub use provider_bundle::{NullProviderBundle, ProviderBundle};
 pub use range::one_way_light_time_range;
 pub use slr_obs::SlrNormalPointObs;

@@ -49,6 +49,7 @@ pub struct ThrustArc {
 
 /// Errors produced when evaluating a thrust arc.
 #[derive(Debug, thiserror::Error, PartialEq)]
+#[non_exhaustive]
 pub enum ManeuverError {
     /// Thrust direction has non-finite or zero magnitude.
     #[error("thrust direction has non-finite or zero magnitude (got {0:?})")]

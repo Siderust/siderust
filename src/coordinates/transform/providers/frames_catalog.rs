@@ -14,6 +14,8 @@ use super::*;
 use crate::coordinates::transform::frames::{bias, galactic};
 
 impl FrameRotationProvider<Galactic, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -24,6 +26,8 @@ impl FrameRotationProvider<Galactic, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, Galactic> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -61,6 +65,8 @@ fn fk4_to_fk5() -> Rotation3 {
 }
 
 impl FrameRotationProvider<FK4B1950, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -71,6 +77,8 @@ impl FrameRotationProvider<FK4B1950, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, FK4B1950> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -81,6 +89,8 @@ impl FrameRotationProvider<ICRS, FK4B1950> for () {
 }
 
 impl FrameRotationProvider<FK4B1950, EquatorialMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -91,6 +101,8 @@ impl FrameRotationProvider<FK4B1950, EquatorialMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanJ2000, FK4B1950> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,

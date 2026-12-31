@@ -42,11 +42,11 @@
 //! - Petit, G., & Luzum, B. (Eds.) (2010). *IERS Conventions 2010.*
 //!   IERS Technical Note 36, Chapter 9.
 
-use crate::astro::dynamics::{Position, Velocity};
+use crate::astro::dynamics::Position;
 use crate::coordinates::frames::GCRS;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
-use crate::time::JulianDate;
+use crate::time::{Time, TT};
 use alloc::string::String;
 
 use qtty::Meter;
@@ -119,6 +119,8 @@ fn shapiro_slr_m(r_rx_km: f64, r_sat_km: f64, rho_km: f64) -> f64 {
 /// P₂w = 2·ρ + ΔT_trop + ΔR_rel
 /// ```
 ///
+/// The supplied state is the satellite at the normal-point epoch. The model
+/// applies one linear light-time correction from that state.
 /// `residual` returns `measured_m − modelled_m` (O−C, metres).
 ///
 /// ## Center-of-mass correction
@@ -134,11 +136,11 @@ fn shapiro_slr_m(r_rx_km: f64, r_sat_km: f64, rho_km: f64) -> f64 {
 /// use siderust::pod::observation::provider_bundle::NullProviderBundle;
 /// use siderust::astro::dynamics::{Position, Velocity};
 /// use siderust::coordinates::frames::GCRS;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
-/// let epoch = JulianDate::new(2_451_545.0);
+/// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 /// let state: CartesianState = CartesianState::new(
-///     epoch.to_j2000s(),
+///     epoch,
 ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
@@ -149,8 +151,6 @@ fn shapiro_slr_m(r_rx_km: f64, r_sat_km: f64, rho_km: f64) -> f64 {
 ///     measured_m: siderust::qtty::Meters::new(0.0),
 ///     sigma: siderust::qtty::Meters::new(0.02),
 ///     station_gcrs_km: Position::<GCRS>::new(6_378.0, 0.0, 0.0),
-///     sat_pos_gcrs_km: Position::<GCRS>::new(7_000.0, 0.0, 0.0),
-///     sat_vel_gcrs_km_s: Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 ///     elevation_rad: core::f64::consts::FRAC_PI_2,
 ///     wavelength_um: 0.532,
 /// };
@@ -158,26 +158,20 @@ fn shapiro_slr_m(r_rx_km: f64, r_sat_km: f64, rho_km: f64) -> f64 {
 /// // Two-way range between station and satellite at 7000 km geocentric
 /// // minus station at 6378 km → 622 km one-way → ~1 244 000 m two-way.
 /// // Residual = 0 - modelled → should be around -1.24e6 m.
-/// assert!(residual < 0.0);
+/// assert!(residual.value() < 0.0);
 /// ```
 #[derive(Debug, Clone)]
 pub struct SlrNormalPointObs {
     /// ILRS station identifier (e.g. `"7840"` for Herstmonceux).
     pub station_id: String,
-    /// Normal-point epoch (TT Julian date, midpoint of the pass segment).
-    pub epoch: JulianDate,
+    /// Normal-point epoch (TT, midpoint of the pass segment).
+    pub epoch: Time<TT>,
     /// Measured two-way range (metres, CoM-corrected).
     pub measured_m: Meter,
     /// Assumed measurement standard deviation (metres; typically 5–20 mm).
     pub sigma: Meter,
     /// Station GCRS position at epoch (km).
     pub station_gcrs_km: Position<GCRS>,
-    /// Satellite GCRS position at signal-emission epoch (km).
-    /// Should be iterated for light-time externally; one additional
-    /// internal Newton step is applied.
-    pub sat_pos_gcrs_km: Position<GCRS>,
-    /// Satellite GCRS velocity at signal-emission epoch (km/s).
-    pub sat_vel_gcrs_km_s: Velocity<GCRS>,
     /// Elevation angle from station to satellite (radians).
     pub elevation_rad: f64,
     /// Laser wavelength in micrometres (e.g. 0.532 for Nd:YAG green).
@@ -185,16 +179,17 @@ pub struct SlrNormalPointObs {
 }
 
 impl Observation for SlrNormalPointObs {
-    type Residual = f64;
+    type Unit = qtty::unit::Meter;
 
     fn residual(
         &self,
-        _state: &CartesianState,
+        state: &CartesianState,
         _providers: &dyn ProviderBundle,
-    ) -> Result<f64, PodObservationsError> {
+    ) -> Result<Meter, PodObservationsError> {
+        super::obs_trait::validate_epoch(self.epoch, state)?;
         let r_st = self.station_gcrs_km;
-        let r_sat = self.sat_pos_gcrs_km;
-        let v_sat = self.sat_vel_gcrs_km_s;
+        let r_sat = state.position;
+        let v_sat = state.velocity;
 
         // One-way geometric range
         let los = r_st - r_sat;
@@ -233,14 +228,14 @@ impl Observation for SlrNormalPointObs {
         let shapiro_m = shapiro_slr_m(r_rx_km, r_sat_km, rho_km);
 
         let modelled = two_way_m + trop_m + shapiro_m;
-        Ok(self.measured_m.value() - modelled)
+        Ok(self.measured_m - Meter::new(modelled))
     }
 
     fn obs_type(&self) -> ObsType {
         ObsType::SlrNormalPoint
     }
 
-    fn epoch(&self) -> JulianDate {
+    fn epoch(&self) -> Time<TT> {
         self.epoch
     }
 
@@ -259,14 +254,11 @@ mod tests {
     use approx::assert_abs_diff_eq;
     use qtty::Meter;
 
-    const EPOCH: fn() -> JulianDate = || JulianDate::new(2_451_545.0);
+    const EPOCH: fn() -> Time<TT> =
+        || Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 
     fn make_state(pos: Position<GCRS>) -> CartesianState {
-        CartesianState::new(
-            EPOCH().to_j2000s(),
-            pos,
-            Velocity::<GCRS>::new(0.0, 7.5, 0.0),
-        )
+        CartesianState::new(EPOCH(), pos, Velocity::<GCRS>::new(0.0, 7.5, 0.0))
     }
 
     #[test]
@@ -282,20 +274,18 @@ mod tests {
             measured_m: Meter::new(0.0),
             sigma: Meter::new(0.02),
             station_gcrs_km: sta_pos,
-            sat_pos_gcrs_km: sat_pos,
-            sat_vel_gcrs_km_s: Velocity::<GCRS>::new(0.0, 7.5, 0.0),
             elevation_rad: core::f64::consts::FRAC_PI_2,
             wavelength_um: 0.532,
         };
         let neg_res = obs_probe.residual(&state, &NullProviderBundle).unwrap();
-        let modelled = -neg_res;
+        let modelled = -neg_res.value();
 
         let obs = SlrNormalPointObs {
             measured_m: Meter::new(modelled),
             ..obs_probe
         };
         let r = obs.residual(&state, &NullProviderBundle).unwrap();
-        assert_abs_diff_eq!(r, 0.0, epsilon = 1e-6);
+        assert_abs_diff_eq!(r.value(), 0.0, epsilon = 1e-6);
     }
 
     #[test]

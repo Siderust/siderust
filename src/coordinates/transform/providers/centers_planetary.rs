@@ -6,7 +6,7 @@
 //!
 //! # Planet centers (Mercury – Neptune)
 //!
-//! Translations request the selected [`Ephemeris::try_planet_barycentric`]
+//! Translations request the selected [`DynEphemeris::try_planet_barycentric`]
 //! capability. Missing capabilities fail explicitly; there is no fallback to
 //! another backend. Reverse and composed shifts use the same position.
 //!
@@ -38,13 +38,21 @@ macro_rules! impl_planet_center_shift {
             F: affn::ReferenceFrame,
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
+            const REQUIRES_EOP: bool =
+                <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift_with_eop_policy<
+                Eph: DynEphemeris,
+                Eop: EopProvider,
+                Nut: NutationModel,
+            >(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
-                let position =
-                    Eph::try_planet_barycentric(crate::ephemeris::MajorPlanet::$planet, jd)?;
+                let position = ctx
+                    .ephemeris()
+                    .try_planet_barycentric(crate::ephemeris::MajorPlanet::$planet, jd)?;
                 Ok(rotate_shift_from_ecliptic::<_, F, Eph, Eop, Nut>(
                     position, jd, ctx,
                 ))
@@ -76,12 +84,14 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
-        let bary_pos = Eph::try_pluto_barycentric(jd)?;
+        let bary_pos = ctx.ephemeris().try_pluto_barycentric(jd)?;
         Ok(rotate_shift_from_ecliptic::<_, F, Eph, Eop, Nut>(
             bary_pos, jd, ctx,
         ))
@@ -104,13 +114,18 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
-        let moon_geo_au = Eph::try_moon_geocentric(jd)?.to_unit::<crate::qtty::AstronomicalUnit>();
-        let earth_bary = Eph::try_earth_barycentric(jd)?;
+        let moon_geo_au = ctx
+            .ephemeris()
+            .try_moon_geocentric(jd)?
+            .to_unit::<crate::qtty::AstronomicalUnit>();
+        let earth_bary = ctx.ephemeris().try_earth_barycentric(jd)?;
         // Combine geocentric Moon (now in AU) with Earth's barycentric offset
         // using AU quantity arithmetic, no raw f64 or magic constants needed.
         let seleno_bary =
@@ -137,12 +152,17 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
-        let moon_geo_au = Eph::try_moon_geocentric(jd)?.to_unit::<crate::qtty::AstronomicalUnit>();
+        let moon_geo_au = ctx
+            .ephemeris()
+            .try_moon_geocentric(jd)?
+            .to_unit::<crate::qtty::AstronomicalUnit>();
         // The Geo→Seleno shift is the negated Moon geocentric position:
         // to move from Earth-centred to Moon-centred, subtract moon's location.
         let geo_to_seleno =
@@ -168,8 +188,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {

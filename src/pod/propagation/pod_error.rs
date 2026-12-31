@@ -30,6 +30,7 @@ use thiserror::Error;
 /// assert_eq!(err.to_string(), "unknown force model name: 'nonsense'");
 /// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum PodDynamicsError {
     /// Error from the underlying `siderust-dynamics` integrator / STM /
     /// force-model stack.

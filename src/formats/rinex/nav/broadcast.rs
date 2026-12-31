@@ -38,6 +38,7 @@ use tempoch::{qtty::u32 as units, GnssWeek, Time, GPST};
 
 /// Strict GPS message ingestion and evaluation failures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// Expected RINEX 3 GPS LNAV.
     #[error("unsupported navigation message")]
