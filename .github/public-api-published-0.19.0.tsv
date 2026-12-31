@@ -1,6 +1,9 @@
 # Profile counts, lint, and item for PR #204 against published 0.19.0.
 all=2	auto_trait_impl_removed	type PodObservationsError is no longer RefUnwindSafe, in src/pod/observation/error.rs
 all=2	auto_trait_impl_removed	type PodObservationsError is no longer UnwindSafe, in src/pod/observation/error.rs
+all=4,compact=3,default=3,full-offline=3	constructible_struct_adds_private_field	field PropagatorConfig.initial_step in src/astro/dynamics/propagation/propagator.rs
+all=4,compact=3,default=3,full-offline=3	constructible_struct_adds_private_field	field PropagatorConfig.max_step in src/astro/dynamics/propagation/propagator.rs
+all=4,compact=3,default=3,full-offline=3	constructible_struct_adds_private_field	field PropagatorConfig.min_step in src/astro/dynamics/propagation/propagator.rs
 all=2,compact=2,default=2,full-offline=2	constructible_struct_adds_private_field	field SpacecraftProperties.drag_coefficient in src/astro/dynamics/state.rs
 all=2,compact=2,default=2,full-offline=2	constructible_struct_adds_private_field	field SpacecraftProperties.srp_coefficient in src/astro/dynamics/state.rs
 all=1,compact=1,default=1,full-offline=1	enum_marked_non_exhaustive	enum AdsbMessage in src/formats/adsb/mod.rs
@@ -63,6 +66,7 @@ all=1,compact=1,default=1,full-offline=1	enum_struct_variant_field_added	field e
 all=2,compact=2,default=2,full-offline=2	enum_struct_variant_field_missing	field altitude_km of variant DynamicsError::AltitudeBelowSurface, previously in file src/astro/dynamics/errors.rs
 all=1,compact=1,default=1,full-offline=1	enum_struct_variant_field_missing	field jd_utc of variant EopError::NoData, previously in file src/astro/eop.rs
 all=1,compact=1,default=1,full-offline=1	enum_struct_variant_field_missing	field mjd_utc of variant EopError::NoData, previously in file src/astro/eop.rs
+all=2,compact=2,default=2,full-offline=2	enum_variant_added	variant CenterShiftError:Rotation in src/coordinates/transform/providers/mod.rs
 all=1	enum_variant_added	variant CovarianceError:InvalidTolerance in src/pod/problem/covariance.rs
 all=1	enum_variant_added	variant CovarianceError:NonFiniteEntry in src/pod/problem/covariance.rs
 all=2,compact=2,default=2,full-offline=2	enum_variant_added	variant DynamicsError:MissingProvider in src/astro/dynamics/errors.rs
@@ -158,13 +162,16 @@ all=1	struct_pub_field_missing	field data of struct ParameterCovariance, previou
 all=2,compact=2,default=2,full-offline=2	struct_pub_field_missing	field drag_area of struct SpacecraftProperties, previously in file src/astro/dynamics/state.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_missing	field eop of struct DynamicsContext, previously in file src/astro/dynamics/context.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_missing	field ephemeris of struct DynamicsContext, previously in file src/astro/dynamics/context.rs
+all=4,compact=3,default=3,full-offline=3	struct_pub_field_missing	field event_dt of struct PropagatorConfig, previously in file src/astro/dynamics/propagation/propagator.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_missing	field gravity of struct DynamicsContext, previously in file src/astro/dynamics/context.rs
 all=2,compact=2,default=2,full-offline=2	struct_pub_field_missing	field mass of struct SpacecraftProperties, previously in file src/astro/dynamics/state.rs
+all=4,compact=3,default=3,full-offline=3	struct_pub_field_missing	field max_steps of struct PropagatorConfig, previously in file src/astro/dynamics/propagation/propagator.rs
 all=2	struct_pub_field_missing	field n_matrix of struct NormalEquations, previously in file src/pod/estimation/wls.rs
 all=2	struct_pub_field_missing	field n_obs of struct NormalEquations, previously in file src/pod/estimation/wls.rs
 all=1	struct_pub_field_missing	field params of struct ParameterCovariance, previously in file src/pod/problem/covariance.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_missing	field solar_activity of struct DynamicsContext, previously in file src/astro/dynamics/context.rs
 all=2,compact=2,default=2,full-offline=2	struct_pub_field_missing	field srp_area of struct SpacecraftProperties, previously in file src/astro/dynamics/state.rs
+all=4,compact=3,default=3,full-offline=3	struct_pub_field_missing	field tolerances of struct PropagatorConfig, previously in file src/astro/dynamics/propagation/propagator.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_now_doc_hidden	field DynamicsContext.atmosphere in file src/astro/dynamics/context.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_now_doc_hidden	field DynamicsContext.eop in file src/astro/dynamics/context.rs
 all=3,compact=2,default=2,full-offline=2	struct_pub_field_now_doc_hidden	field DynamicsContext.ephemeris in file src/astro/dynamics/context.rs
@@ -175,9 +182,17 @@ all=2	struct_pub_field_now_doc_hidden	field NormalEquations.n_matrix in file src
 all=2	struct_pub_field_now_doc_hidden	field NormalEquations.n_obs in file src/pod/estimation/wls.rs
 all=1	struct_pub_field_now_doc_hidden	field ParameterCovariance.data in file src/pod/problem/covariance.rs
 all=1	struct_pub_field_now_doc_hidden	field ParameterCovariance.params in file src/pod/problem/covariance.rs
+all=4,compact=3,default=3,full-offline=3	struct_pub_field_now_doc_hidden	field PropagatorConfig.event_dt in file src/astro/dynamics/propagation/propagator.rs
+all=4,compact=3,default=3,full-offline=3	struct_pub_field_now_doc_hidden	field PropagatorConfig.max_steps in file src/astro/dynamics/propagation/propagator.rs
 all=2,compact=2,default=2,full-offline=2	struct_pub_field_now_doc_hidden	field SpacecraftProperties.drag_area in file src/astro/dynamics/state.rs
 all=2,compact=2,default=2,full-offline=2	struct_pub_field_now_doc_hidden	field SpacecraftProperties.mass in file src/astro/dynamics/state.rs
 all=2,compact=2,default=2,full-offline=2	struct_pub_field_now_doc_hidden	field SpacecraftProperties.srp_area in file src/astro/dynamics/state.rs
+all=1,compact=1,default=1,full-offline=1	trait_method_added	trait method siderust::coordinates::prelude::PositionAstroExt::try_to_frame_with in file src/coordinates/transform/ext.rs
+all=1,compact=1,default=1,full-offline=1	trait_method_added	trait method siderust::coordinates::prelude::PositionAstroExt::try_to_with in file src/coordinates/transform/ext.rs
+all=1,compact=1,default=1,full-offline=1	trait_method_added	trait method siderust::coordinates::transform::PositionAstroExt::try_to_frame_with in file src/coordinates/transform/ext.rs
+all=1,compact=1,default=1,full-offline=1	trait_method_added	trait method siderust::coordinates::transform::PositionAstroExt::try_to_with in file src/coordinates/transform/ext.rs
+all=1,compact=1,default=1,full-offline=1	trait_method_added	trait method siderust::coordinates::transform::ext::PositionAstroExt::try_to_frame_with in file src/coordinates/transform/ext.rs
+all=1,compact=1,default=1,full-offline=1	trait_method_added	trait method siderust::coordinates::transform::ext::PositionAstroExt::try_to_with in file src/coordinates/transform/ext.rs
 all=1,compact=1,default=1,full-offline=1	trait_method_default_impl_removed	trait method siderust::astro::eop::EopProvider::try_eop_at in file src/astro/eop.rs
 all=1,compact=1,default=1,full-offline=1	trait_missing	trait siderust::AltitudeEventsExt, previously in file src/event/altitude/events.rs
 all=1,compact=1,default=1,full-offline=1	trait_missing	trait siderust::AltitudeProvider, previously in file src/event/altitude/provider.rs

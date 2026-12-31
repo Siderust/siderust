@@ -211,6 +211,24 @@ must retain the same EOP data across runtime refreshes. See
 [ephemeris and provider configuration](ephemeris-backends.md) and
 [example 43](../../examples/43_provider_configuration.rs).
 
+### Checked coordinate transforms
+
+Use `position.try_to_with::<Center, Frame, _>(&jd, &context)?` with a
+runtime ephemeris. Its two stages share one validated Earth-orientation
+sample when the route needs it. Use `try_to_center_with` for standard-center
+translation or `try_frame_rotation_with` for the matrix alone. EOP failures
+are available through `FrameRotationError::EarthOrientation`; combined and
+center transforms wrap rotation errors in `CenterShiftError::Rotation`.
+
+The convenience `to_with` takes a static ephemeris and uses the configured
+provider's infallible Earth-orientation policy. `using(&context).try_to(...)`
+and `try_to_center(...)` offer the checked paths through the context wrapper.
+
+If you implement a rotation or center-shift provider for an external frame,
+declare whether the route needs Earth orientation in `REQUIRES_EOP`.
+Implement `try_shift_with_eop_policy` for translations. The default checked
+entry point supplies the validated sample before invoking that method.
+
 ## Propagators
 
 `Propagator` accepts a compatible center and non-rotating axes.
@@ -220,6 +238,12 @@ directly. `trajectory` returns a
 [trajectory](../../src/trajectory/mod.rs) that visibility, pointing and
 environment functions accept. See
 [trajectory composition](../../examples/44_trajectory_composition.rs).
+
+Construct the accepted-step, step-size and event-output policy with
+`PropagatorConfig::default()` and `with_max_steps`, `with_initial_step`,
+`with_step_bounds` or `with_event_dt` as needed. Pass tolerances directly to
+the adaptive stepper, for example `Dop853::new(tolerances)`. The dedicated
+state-transition method retains Principia's own variational solver.
 
 ### POD parameter covariance
 
@@ -251,6 +275,13 @@ All trajectory consumers use the traits in `siderust::trajectory`.
 | Prescribed-orbit integration with a bare Principia law | Wrap the continuous law in `PrescribedTrajectory::new(&law, validity)`. An `AttitudeTrajectory` with declared boundaries restarts at each boundary. |
 | `icrs_from_gcrs` in two modules | `trajectory::gcrs_to_icrs_axes`. For supported celestial frames, `InFrame` transports the velocity of the trajectory and preserves the geocenter. |
 | `TrajectoryKind` and `require_instantaneous_cartesian` | Pointwise loads take a `GeocentricTrajectory` or `StateTrajectory` on ICRS axes, according to which quantities they use. Propagator configuration determines which feedback models can be integrated. |
+
+Pass a borrowed dynamic attitude law directly to a pointwise sensor or load
+function. To store a borrowed, boxed or shared attitude trajectory in
+`propagate_prescribed_orbit`, pass `AttitudeHandle::new(pointer)`. It
+forwards Principia's provider contract and the trajectory's coverage,
+boundaries and one-sided evaluations. A coupled sample rejects an attitude
+whose epoch differs from the orbit sample's epoch.
 
 ### Requests and policies
 
