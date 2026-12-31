@@ -25,6 +25,24 @@ use crate::ephemeris::tabulated::TabulatedEphemerisError;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PodObservationsError {
+    /// The state and measurement refer to different TT epochs.
+    #[error("observation and state epochs differ")]
+    EpochMismatch,
+    /// Standard deviation must be finite and strictly positive.
+    #[error("invalid observation standard deviation")]
+    InvalidUncertainty,
+    /// The standardized residual is not finite.
+    #[error("non-finite normalized residual")]
+    NonFiniteResidual,
+    /// A requested clock correction is unavailable.
+    #[error("clock correction unavailable for {id}")]
+    MissingClock {
+        /// Receiver or transmitter identifier.
+        id: String,
+    },
+    /// A carrier frequency must be finite and positive.
+    #[error("invalid carrier frequency")]
+    InvalidFrequency,
     /// Satellite state (position/velocity) is not available for the requested
     /// PRN and epoch.
     #[error("satellite state not available for PRN {prn} at JD {epoch_jd:.6}")]

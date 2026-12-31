@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::error::PodObservationsError;
-use crate::pod::observation::obs_trait::{AnyObservation, CartesianState, ObsResidual};
+use crate::pod::observation::obs_trait::{AnyObservation, CartesianState};
 use crate::pod::observation::provider_bundle::ProviderBundle;
 
 /// Ordered collection of heterogeneous observations, typically spanning one
@@ -18,26 +18,20 @@ use crate::pod::observation::provider_bundle::ProviderBundle;
 ///
 /// Observations are stored as trait objects so that pseudorange, carrier-phase,
 /// SLR, and inter-satellite measurements can coexist in the same batch.
-/// [`residuals_at_epoch`](ObservationBatch::residuals_at_epoch) filters and
+/// [`normalized_at_epoch`](ObservationBatch::normalized_at_epoch) filters and
 /// evaluates all observations at a given epoch.
 ///
 /// # Examples
 ///
 /// ```
 /// use siderust::pod::observation::batch::ObservationBatch;
-/// use siderust::pod::observation::provider_bundle::NullProviderBundle;
 /// use siderust::time::JulianDate;
 ///
 /// let batch = ObservationBatch::new();
 /// assert!(batch.is_empty());
 ///
 /// let epoch = JulianDate::new(2_451_545.0);
-/// let residuals = batch.residuals_at_epoch(
-///     epoch,
-///     // A real use case passes an estimated CartesianState here; we skip it
-///     // in the doc-test.
-/// );
-/// assert!(residuals.is_empty());
+/// assert_eq!(batch.count_at_epoch(epoch), 0);
 /// ```
 pub struct ObservationBatch {
     obs: Vec<Box<dyn AnyObservation>>,
@@ -69,11 +63,16 @@ impl ObservationBatch {
         self.obs.iter().map(|o| o.epoch()).collect()
     }
 
-    /// Compute O−C residuals for all observations whose epoch equals `epoch`
-    /// within a tolerance of 0.5 µs (≈ 5.8e-12 days).
-    ///
-    /// Returns one entry per matching observation; each entry is either the
-    /// typed [`ObsResidual`] or a [`PodObservationsError`].
+    /// Count observations at the epoch without evaluating a model.
+    pub fn count_at_epoch(&self, epoch: JulianDate) -> usize {
+        self.obs
+            .iter()
+            .filter(|o| epochs_match(o.epoch(), epoch))
+            .count()
+    }
+
+    /// Evaluate matching observations in insertion order. Each result is
+    /// dimensionless. A mismatched state epoch produces an error per match.
     ///
     /// # Examples
     ///
@@ -88,9 +87,9 @@ impl ObservationBatch {
     ///
     /// struct ZeroObs(JulianDate);
     /// impl Observation for ZeroObs {
-    ///     type Residual = f64;
+    ///     type Unit = siderust::qtty::unit::Meter;
     ///     fn residual(&self, _: &CartesianState, _: &dyn ProviderBundle)
-    ///         -> Result<f64, PodObservationsError> { Ok(0.0) }
+    ///         -> Result<siderust::qtty::Meters, PodObservationsError> { Ok(siderust::qtty::Meters::new(0.0)) }
     ///     fn obs_type(&self) -> ObsType { ObsType::GnssPseudorange }
     ///     fn epoch(&self) -> JulianDate { self.0 }
     ///     fn sigma(&self) -> siderust::qtty::Meters { siderust::qtty::Meters::new(1.0) }
@@ -106,34 +105,20 @@ impl ObservationBatch {
     /// let mut batch = ObservationBatch::new();
     /// batch.push(Box::new(ZeroObs(epoch)));
     ///
-    /// let results = batch.residuals_at_epoch_with(epoch, &state, &NullProviderBundle);
+    /// let results = batch.normalized_at_epoch(epoch, &state, &NullProviderBundle);
     /// assert_eq!(results.len(), 1);
     /// assert!(results[0].is_ok());
     /// ```
-    pub fn residuals_at_epoch(
-        &self,
-        epoch: JulianDate,
-    ) -> Vec<Result<ObsResidual, PodObservationsError>> {
-        // Filter only — useful for pre-checking which observations match.
-        self.obs
-            .iter()
-            .filter(|o| epochs_match(o.epoch(), epoch))
-            .map(|_| Err(PodObservationsError::LightTimeNotConverged))
-            .collect()
-    }
-
-    /// Compute residuals at `epoch`, evaluating each matching observation
-    /// against `state` and `providers`.
-    pub fn residuals_at_epoch_with(
+    pub fn normalized_at_epoch(
         &self,
         epoch: JulianDate,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
-    ) -> Vec<Result<ObsResidual, PodObservationsError>> {
+    ) -> Vec<Result<crate::qtty::Ratios, PodObservationsError>> {
         self.obs
             .iter()
             .filter(|o| epochs_match(o.epoch(), epoch))
-            .map(|o| o.any_residual(state, providers))
+            .map(|o| o.normalized_residual(state, providers))
             .collect()
     }
 }
@@ -145,7 +130,7 @@ impl Default for ObservationBatch {
 }
 
 /// Epochs match within 0.5 µs (≈ 5.8e-12 JD days).
-fn epochs_match(a: JulianDate, b: JulianDate) -> bool {
+pub(super) fn epochs_match(a: JulianDate, b: JulianDate) -> bool {
     const TOL_DAYS: f64 = 5.8e-12;
     (a.value() - b.value()).abs() < TOL_DAYS
 }
@@ -163,13 +148,13 @@ mod tests {
         residual: f64,
     }
     impl Observation for ConstObs {
-        type Residual = f64;
+        type Unit = crate::qtty::unit::Meter;
         fn residual(
             &self,
             _: &CartesianState,
             _: &dyn ProviderBundle,
-        ) -> Result<f64, PodObservationsError> {
-            Ok(self.residual)
+        ) -> Result<crate::qtty::Meters, PodObservationsError> {
+            Ok(qtty::Meter::new(self.residual))
         }
         fn obs_type(&self) -> ObsType {
             ObsType::GnssPseudorange
@@ -205,10 +190,10 @@ mod tests {
             residual: 0.0,
         }));
 
-        let res = batch.residuals_at_epoch_with(epoch, &state, &NullProviderBundle);
+        let res = batch.normalized_at_epoch(epoch, &state, &NullProviderBundle);
         assert_eq!(res.len(), 1);
-        if let Ok(ObsResidual::Scalar(v)) = &res[0] {
-            assert!((*v - 1.0).abs() < 1e-10);
+        if let Ok(v) = &res[0] {
+            assert!((v.value() - 1.0).abs() < 1e-10);
         } else {
             panic!("Expected Scalar residual");
         }
@@ -224,7 +209,7 @@ mod tests {
             epoch,
             residual: 1.0,
         }));
-        let res = batch.residuals_at_epoch_with(query, &state, &NullProviderBundle);
+        let res = batch.normalized_at_epoch(query, &state, &NullProviderBundle);
         assert!(res.is_empty());
     }
 }

@@ -117,6 +117,18 @@ impl NormalEquations {
         self.n_obs
     }
 
+    /// Add a standardized residual and its correspondingly scaled partials.
+    /// Divide each partial by the same uncertainty used for the residual.
+    /// For correlated measurements apply the same whitening transform to
+    /// the residual vector and the Jacobian before adding individual rows.
+    pub fn add_normalized_row(
+        &mut self,
+        partials: &[(usize, f64)],
+        residual: crate::qtty::Ratios,
+    ) -> Result<(), WlsSolverError> {
+        self.add_row(partials, residual.value(), 1.0)
+    }
+
     /// Add one weighted measurement row.
     ///
     /// `partials` is a sparse vector of `(index, value)` pairs, `residual`

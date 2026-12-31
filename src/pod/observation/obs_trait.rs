@@ -57,8 +57,7 @@ pub enum ObsType {
     SlrNormalPoint,
     /// Inter-satellite range (metres), e.g. LISA arm lengths.
     InterSatRange,
-    /// Identifier for Doppler/range-rate inputs (m/s). The current
-    /// metre-weighted [`Observation`] models cover distance and phase.
+    /// Doppler or range-rate measurement.
     Doppler,
 }
 
@@ -72,51 +71,16 @@ pub enum ObsType {
 /// ```
 /// use siderust::pod::observation::obs_trait::PhaseResidual;
 ///
-/// let r = PhaseResidual { residual_m: 0.5, cycles: 0.5 / 0.1903 };
-/// assert!((r.residual_m).abs() < 1.0);
+/// let r = PhaseResidual { residual_m: siderust::qtty::Meters::new(0.5), cycles: 0.5 / 0.1903 };
+/// assert!(r.residual_m.value().abs() < 1.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PhaseResidual {
     /// Residual (observed − modelled) in metres.
-    pub residual_m: f64,
+    pub residual_m: qtty::Meter,
     /// Residual expressed in carrier cycles (residual_m / wavelength_m).
     pub cycles: f64,
 }
-
-/// Type-erased residual for use in heterogeneous [`crate::pod::observation::ObservationBatch`]
-/// collections.
-///
-/// # Examples
-///
-/// ```
-/// use siderust::pod::observation::obs_trait::{ObsResidual, PhaseResidual};
-///
-/// let r = ObsResidual::Scalar(3.0);
-/// let p = ObsResidual::Phase(PhaseResidual { residual_m: 0.1, cycles: 0.5 });
-/// assert!(matches!(r, ObsResidual::Scalar(_)));
-/// assert!(matches!(p, ObsResidual::Phase(_)));
-/// ```
-#[derive(Debug, Clone)]
-pub enum ObsResidual {
-    /// Distance residual (pseudorange, SLR, inter-satellite range) in metres.
-    Scalar(f64),
-    /// Carrier-phase residual.
-    Phase(PhaseResidual),
-}
-
-impl From<f64> for ObsResidual {
-    fn from(v: f64) -> Self {
-        ObsResidual::Scalar(v)
-    }
-}
-
-impl From<PhaseResidual> for ObsResidual {
-    fn from(p: PhaseResidual) -> Self {
-        ObsResidual::Phase(p)
-    }
-}
-
-// ─── Observation trait ───────────────────────────────────────────────────────
 
 /// Typed observation model that connects a tracked spacecraft state to one
 /// observable.
@@ -124,7 +88,7 @@ impl From<PhaseResidual> for ObsResidual {
 /// Implementors embed all measurement-specific data (observed value, noise
 /// model, atmospheric parameters, satellite ephemeris, …) and expose a single
 /// entry point that computes the O−C residual given the current estimated
-/// state and an optional provider bundle for dynamic look-ups (clock biases,
+/// state and a provider bundle for dynamic look-ups (clock biases,
 /// station positions, …).
 ///
 /// # Examples
@@ -139,13 +103,13 @@ impl From<PhaseResidual> for ObsResidual {
 ///
 /// struct ConstantObs;
 /// impl Observation for ConstantObs {
-///     type Residual = f64;
+///     type Unit = siderust::qtty::unit::Meter;
 ///     fn residual(
 ///         &self,
 ///         _state: &CartesianState,
 ///         _providers: &dyn siderust::pod::observation::provider_bundle::ProviderBundle,
-///     ) -> Result<f64, PodObservationsError> {
-///         Ok(0.0)
+///     ) -> Result<siderust::qtty::Meters, PodObservationsError> {
+///         Ok(siderust::qtty::Meters::new(0.0))
 ///     }
 ///     fn obs_type(&self) -> ObsType { ObsType::GnssPseudorange }
 ///     fn epoch(&self) -> JulianDate { JulianDate::new(2_451_545.0) }
@@ -157,11 +121,19 @@ impl From<PhaseResidual> for ObsResidual {
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
 /// let r = ConstantObs.residual(&state, &NullProviderBundle).unwrap();
-/// assert_eq!(r, 0.0);
+/// assert_eq!(r.value(), 0.0);
 /// ```
 pub trait Observation: Send + Sync {
-    /// Residual type (e.g. `f64` for range, [`PhaseResidual`] for carrier-phase).
-    type Residual;
+    /// Common unit of the observed value, prediction, residual and uncertainty.
+    ///
+    /// ```compile_fail,E0308
+    /// use siderust::pod::observation::Observation;
+    /// use siderust::qtty::{unit::{Meter, Per, Second}, Meters};
+    /// fn uncertainty<O: Observation<Unit = Per<Meter, Second>>>(o: &O) -> Meters {
+    ///     o.sigma()
+    /// }
+    /// ```
+    type Unit: qtty::Unit;
 
     /// Compute the O−C residual at the given estimated state.
     ///
@@ -171,7 +143,7 @@ pub trait Observation: Send + Sync {
         &self,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
-    ) -> Result<Self::Residual, PodObservationsError>;
+    ) -> Result<qtty::Quantity<Self::Unit>, PodObservationsError>;
 
     /// Observable type (sensor taxonomy).
     fn obs_type(&self) -> ObsType;
@@ -179,65 +151,60 @@ pub trait Observation: Send + Sync {
     /// Epoch at which the observation was collected (TT Julian date).
     fn epoch(&self) -> JulianDate;
 
-    /// Measurement standard deviation in metres for distance or metric phase residuals.
-    fn sigma(&self) -> qtty::Meter;
+    /// Positive standard deviation in the same unit as the residual.
+    fn sigma(&self) -> qtty::Quantity<Self::Unit>;
 }
 
-// ─── Object-safe erasure ─────────────────────────────────────────────────────
-
-/// Object-safe version of [`Observation`] used inside
-/// [`crate::pod::observation::ObservationBatch`].
-///
-/// This trait is blanket-implemented for every `T: Observation` whose
-/// `Residual` type can be converted into [`ObsResidual`].
-///
-/// # Examples
-///
-/// ```
-/// use siderust::pod::observation::obs_trait::{AnyObservation, ObsResidual};
-/// // See ObservationBatch for a usage example.
-/// let _: &dyn AnyObservation;
-/// ```
+/// Object-safe view for heterogeneous batches. Units are erased only after
+/// dividing by the uncertainty. For correlated observations, whiten the vector
+/// and its Jacobian together before using independent scalar rows.
 pub trait AnyObservation: Send + Sync {
-    /// Compute the type-erased O−C residual.
-    fn any_residual(
+    /// Dimensionless observed-minus-computed residual in standard deviations.
+    fn normalized_residual(
         &self,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
-    ) -> Result<ObsResidual, PodObservationsError>;
+    ) -> Result<crate::qtty::Ratios, PodObservationsError>;
 
     /// Observable type.
     fn obs_type(&self) -> ObsType;
-
-    /// Epoch.
+    /// Observation epoch in TT.
     fn epoch(&self) -> JulianDate;
-
-    /// Standard deviation.
-    fn sigma(&self) -> qtty::Meter;
 }
 
-impl<T> AnyObservation for T
-where
-    T: Observation + 'static,
-    ObsResidual: From<T::Residual>,
-{
-    fn any_residual(
+impl<T: Observation + ?Sized> AnyObservation for T {
+    fn normalized_residual(
         &self,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
-    ) -> Result<ObsResidual, PodObservationsError> {
-        self.residual(state, providers).map(ObsResidual::from)
+    ) -> Result<crate::qtty::Ratios, PodObservationsError> {
+        validate_epoch(self.epoch(), state)?;
+        let sigma = self.sigma().value();
+        if !sigma.is_finite() || sigma <= 0.0 {
+            return Err(PodObservationsError::InvalidUncertainty);
+        }
+        let normalized = self.residual(state, providers)?.value() / sigma;
+        if !normalized.is_finite() {
+            return Err(PodObservationsError::NonFiniteResidual);
+        }
+        Ok(crate::qtty::Ratios::new(normalized))
     }
 
     fn obs_type(&self) -> ObsType {
         Observation::obs_type(self)
     }
-
     fn epoch(&self) -> JulianDate {
         Observation::epoch(self)
     }
+}
 
-    fn sigma(&self) -> qtty::Meter {
-        Observation::sigma(self)
+pub(super) fn validate_epoch(
+    epoch: JulianDate,
+    state: &CartesianState,
+) -> Result<(), PodObservationsError> {
+    if super::batch::epochs_match(epoch, state.epoch.to::<crate::time::JD>()) {
+        Ok(())
+    } else {
+        Err(PodObservationsError::EpochMismatch)
     }
 }

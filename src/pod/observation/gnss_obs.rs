@@ -308,7 +308,7 @@ fn geometric_range_m(state: &CartesianState, sat_pos_km: Position<GCRS>) -> (f64
 /// };
 /// let residual = obs.residual(&state, &NullProviderBundle).unwrap();
 /// // Residual should be small (depends on exact geometry + Sagnac + Rel)
-/// assert!(residual.abs() < 1.0);
+/// assert!(residual.value().abs() < 1.0);
 /// ```
 #[derive(Debug, Clone)]
 pub struct GnssPseudorangeObs {
@@ -333,13 +333,14 @@ pub struct GnssPseudorangeObs {
 }
 
 impl Observation for GnssPseudorangeObs {
-    type Residual = f64;
+    type Unit = qtty::unit::Meter;
 
     fn residual(
         &self,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
-    ) -> Result<f64, PodObservationsError> {
+    ) -> Result<Meter, PodObservationsError> {
+        super::obs_trait::validate_epoch(self.epoch, state)?;
         let sat_pos = self.sat_pos_gcrs_km;
         let sat_vel = self.sat_vel_gcrs_km_s;
 
@@ -368,13 +369,13 @@ impl Observation for GnssPseudorangeObs {
             }
         };
 
-        let dt_r = providers.receiver_clock_m().value();
+        let dt_r = providers.receiver_clock_m(self.epoch)?.value();
         let dt_s = providers
-            .gnss_satellite_clock_m(&self.prn, self.epoch)
+            .gnss_satellite_clock_m(&self.prn, self.epoch)?
             .value();
 
         let modelled = rho_m + dt_r - dt_s + trop_m + iono_m + sagnac_m + rel_m;
-        Ok(self.measured_m.value() - modelled)
+        Ok(self.measured_m - Meter::new(modelled))
     }
 
     fn obs_type(&self) -> ObsType {
@@ -400,7 +401,7 @@ impl Observation for GnssPseudorangeObs {
 /// L = ρ + c·(dt_r − dt_s) + T − I + λ·N + ε
 /// ```
 ///
-/// `residual` returns a [`PhaseResidual`] carrying the O−C in metres and
+/// `residual` returns metres. `phase_residual` returns a [`PhaseResidual`] carrying the O−C in metres and
 /// in carrier cycles.
 ///
 /// # Examples
@@ -432,8 +433,8 @@ impl Observation for GnssPseudorangeObs {
 ///     frequency_hz: siderust::qtty::Hertzs::new(1_575_420_000.0),
 ///     integer_ambiguity: 0,
 /// };
-/// let r = obs.residual(&state, &NullProviderBundle).unwrap();
-/// assert!(r.residual_m.abs() < 1.0);
+/// let r = obs.phase_residual(&state, &NullProviderBundle).unwrap();
+/// assert!(r.residual_m.value().abs() < 1.0);
 /// ```
 #[derive(Debug, Clone)]
 pub struct GnssCarrierPhaseObs {
@@ -459,14 +460,38 @@ pub struct GnssCarrierPhaseObs {
     pub integer_ambiguity: i32,
 }
 
+impl GnssCarrierPhaseObs {
+    fn wavelength_m(&self) -> Result<f64, PodObservationsError> {
+        let frequency = self.frequency_hz.value();
+        if !frequency.is_finite() || frequency <= 0.0 {
+            return Err(PodObservationsError::InvalidFrequency);
+        }
+        Ok(C_M_S / frequency)
+    }
+
+    /// Evaluate the metric phase residual and its equivalent in carrier cycles.
+    pub fn phase_residual(
+        &self,
+        state: &CartesianState,
+        providers: &dyn ProviderBundle,
+    ) -> Result<PhaseResidual, PodObservationsError> {
+        let residual_m = self.residual(state, providers)?;
+        Ok(PhaseResidual {
+            residual_m,
+            cycles: residual_m.value() / self.wavelength_m()?,
+        })
+    }
+}
+
 impl Observation for GnssCarrierPhaseObs {
-    type Residual = PhaseResidual;
+    type Unit = qtty::unit::Meter;
 
     fn residual(
         &self,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
-    ) -> Result<PhaseResidual, PodObservationsError> {
+    ) -> Result<Meter, PodObservationsError> {
+        super::obs_trait::validate_epoch(self.epoch, state)?;
         let sat_pos = self.sat_pos_gcrs_km;
         let sat_vel = self.sat_vel_gcrs_km_s;
 
@@ -494,26 +519,17 @@ impl Observation for GnssCarrierPhaseObs {
             }
         };
 
-        let dt_r = providers.receiver_clock_m().value();
+        let dt_r = providers.receiver_clock_m(self.epoch)?.value();
         let dt_s = providers
-            .gnss_satellite_clock_m(&self.prn, self.epoch)
+            .gnss_satellite_clock_m(&self.prn, self.epoch)?
             .value();
 
-        let wavelength_m = if f_hz > 0.0 {
-            C_M_S / f_hz
-        } else {
-            0.1903 // GPS L1 ≈ 19.03 cm
-        };
+        let wavelength_m = self.wavelength_m()?;
         let ambiguity_m = self.integer_ambiguity as f64 * wavelength_m;
 
         // Phase: L = ρ + c·(dt_r - dt_s) + T - I + λN
         let modelled = rho_m + dt_r - dt_s + trop_m - iono_m + sagnac_m + rel_m + ambiguity_m;
-        let residual_m = self.measured_m.value() - modelled;
-
-        Ok(PhaseResidual {
-            residual_m,
-            cycles: residual_m / wavelength_m,
-        })
+        Ok(self.measured_m - Meter::new(modelled))
     }
 
     fn obs_type(&self) -> ObsType {
@@ -575,14 +591,14 @@ mod tests {
         // First get the modelled value
         let neg_residual = obs_probe.residual(&state, &NullProviderBundle).unwrap();
         // neg_residual = 0 - modelled  → modelled = -neg_residual
-        let modelled = -neg_residual;
+        let modelled = -neg_residual.value();
 
         let obs = GnssPseudorangeObs {
             measured_m: Meter::new(modelled),
             ..obs_probe
         };
         let r = obs.residual(&state, &NullProviderBundle).unwrap();
-        assert_abs_diff_eq!(r, 0.0, epsilon = 1e-6);
+        assert_abs_diff_eq!(r.value(), 0.0, epsilon = 1e-6);
     }
 
     #[test]
@@ -657,7 +673,7 @@ mod tests {
         };
 
         let r_pr = pr.residual(&state, &NullProviderBundle).unwrap();
-        let r_cp = cp.residual(&state, &NullProviderBundle).unwrap();
+        let r_cp = cp.phase_residual(&state, &NullProviderBundle).unwrap();
 
         // Pseudorange: residual = 0 - (rho + I + ...) → negative
         // Carrier:     residual = 0 - (rho - I + ...) → less negative than pseudorange
@@ -684,8 +700,8 @@ mod tests {
             frequency_hz: Hertz::new(1_575_420_000.0),
             integer_ambiguity: 0,
         };
-        let r = obs.residual(&state, &NullProviderBundle).unwrap();
+        let r = obs.phase_residual(&state, &NullProviderBundle).unwrap();
         let wavelength = C_M_S / 1_575_420_000.0;
-        assert_abs_diff_eq!(r.cycles, r.residual_m / wavelength, epsilon = 1e-9);
+        assert_abs_diff_eq!(r.cycles, r.residual_m.value() / wavelength, epsilon = 1e-9);
     }
 }
