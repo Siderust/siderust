@@ -27,6 +27,7 @@ use alloc::string::String;
 /// }
 /// ```
 #[derive(Debug, thiserror::Error, PartialEq)]
+#[non_exhaustive]
 pub enum TleError {
     /// A TLE line did not have the required 69-character length.
     #[error("line {line} length is {got}, expected 69")]

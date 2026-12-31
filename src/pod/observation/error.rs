@@ -18,6 +18,7 @@ use alloc::string::String;
 /// assert!(e.to_string().contains("G01"));
 /// ```
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum PodObservationsError {
     /// Satellite state (position/velocity) is not available for the requested
     /// PRN and epoch.

@@ -223,6 +223,7 @@ fn hex_nibble(c: u8) -> Option<u8> {
 
 /// Decoded ADS-B message payload.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum AdsbMessage {
     /// TC 1–4: Aircraft identification (callsign).
     Identification(IdentificationMessage),

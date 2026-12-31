@@ -34,6 +34,7 @@ use crate::pod::force::thrust::ManeuverError;
 /// assert!(matches!(check(0.0), Err(DynamicsError::Maneuver(ManeuverError::NonPositiveIsp(_)))));
 /// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum DynamicsError {
     /// Error originating from a force model, integrator, or variational
     /// propagator in upstream `siderust`.

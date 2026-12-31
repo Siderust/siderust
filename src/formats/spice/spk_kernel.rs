@@ -28,6 +28,7 @@ type IcrfKm = Displacement<ICRF, Kilometer>;
 
 /// Error returned while resolving a runtime SPK target-center chain.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum SpkKernelError {
     /// No loaded segment can resolve the requested NAIF target.
     MissingSegment {

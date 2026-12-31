@@ -42,6 +42,7 @@ use tempoch::{Time, TT};
 
 /// Errors in the linearization point, covariance or arithmetic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// Observer and target are not simultaneous.
     #[error("different TT epochs")]

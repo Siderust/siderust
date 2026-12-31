@@ -61,6 +61,7 @@ impl Default for NonlinearOptions {
 
 /// Errors during nonlinear iteration.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum NonlinearError {
     /// WLS solve failed.
     #[error(transparent)]

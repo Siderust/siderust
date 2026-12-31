@@ -28,6 +28,7 @@ use thiserror::Error;
 /// assert!(format!("{err}").contains("I/O"));
 /// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum PodProductsError {
     /// Underlying I/O failure.
     #[error("I/O error: {0}")]

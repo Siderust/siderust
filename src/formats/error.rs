@@ -123,6 +123,7 @@ pub enum ParseMode {
 /// assert!(format!("{err}").contains("RINEX"));
 /// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum FormatError {
     /// Underlying IO failure.
     #[cfg(feature = "std")]

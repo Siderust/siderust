@@ -178,6 +178,7 @@ where
 
 /// Errors returned by tabulated ephemeris construction and lookup.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum TabulatedEphemerisError {
     /// The requested body is not present.
     #[error("unknown tabulated body id {0}")]
@@ -190,10 +191,10 @@ pub enum TabulatedEphemerisError {
     InvalidEpoch(String),
     /// Interpolation failed.
     #[error("interpolation failed: {0}")]
-    Interpolation(InterpolationError),
+    Interpolation(#[source] InterpolationError),
     /// OEM parsing or conversion failed.
     #[error("OEM conversion failed: {0}")]
-    Format(FormatError),
+    Format(#[source] FormatError),
 }
 
 impl From<InterpolationError> for TabulatedEphemerisError {

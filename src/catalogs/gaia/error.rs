@@ -9,6 +9,7 @@ pub type Result<T> = core::result::Result<T, GaiaDr3Error>;
 
 /// Errors produced while validating Gaia DR3 raw rows or spectra.
 #[derive(Debug, thiserror::Error, PartialEq)]
+#[non_exhaustive]
 pub enum GaiaDr3Error {
     /// A required raw catalogue field was absent.
     #[error("required Gaia DR3 field `{field}` is missing")]

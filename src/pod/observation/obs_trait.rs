@@ -47,6 +47,7 @@ pub type CartesianState = OrbitState<Geocentric, GCRS>;
 /// assert_ne!(ObsType::GnssPseudorange, ObsType::SlrNormalPoint);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ObsType {
     /// GNSS pseudorange (code-based one-way range, metres).
     GnssPseudorange,

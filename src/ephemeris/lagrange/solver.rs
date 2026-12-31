@@ -80,6 +80,7 @@ pub struct SolverSolution {
 
 /// Errors returned by the Sun-Earth Lagrange solver.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum SolverError {
     /// The backing ephemeris could not provide a required body state.
     Ephemeris(EphemerisError),
@@ -116,7 +117,14 @@ impl fmt::Display for SolverError {
     }
 }
 
-impl core::error::Error for SolverError {}
+impl core::error::Error for SolverError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Ephemeris(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl From<EphemerisError> for SolverError {
     fn from(value: EphemerisError) -> Self {

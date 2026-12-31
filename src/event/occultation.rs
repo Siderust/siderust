@@ -28,6 +28,7 @@ use core::cell::Cell;
 
 /// Failure of the geometry provider or numerical search.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// Non-finite or reversed bounds, invalid sampling or unresolvable time tolerance.
     #[error("invalid occultation search window or resolution")]

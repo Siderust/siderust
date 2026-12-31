@@ -40,6 +40,7 @@ use thiserror::Error;
 
 /// EKF error type.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum EkfError {
     /// Singular innovation covariance (S ≤ 0 for a scalar measurement).
     #[error("singular innovation covariance: {0}")]

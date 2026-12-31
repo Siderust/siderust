@@ -118,6 +118,7 @@ pub trait CenterShiftProvider<C1, C2, F> {
 
 /// Failure to obtain a center translation from the selected ephemeris.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum CenterShiftError {
     /// A fundamental body state could not be evaluated.
     Ephemeris(crate::ephemeris::EphemerisError),
