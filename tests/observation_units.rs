@@ -12,7 +12,7 @@ use siderust::qtty::{
     unit::{Meter, Per, Second},
     Hertzs, Meters, Quantity,
 };
-use siderust::time::{JulianDate, J2000};
+use siderust::time::{Time, J2000, TT};
 
 type Rate = Per<Meter, Second>;
 
@@ -23,8 +23,8 @@ struct RangeRate {
 
 impl Observation for RangeRate {
     type Unit = Rate;
-    fn epoch(&self) -> JulianDate {
-        J2000
+    fn epoch(&self) -> Time<TT> {
+        J2000.into()
     }
     fn obs_type(&self) -> ObsType {
         ObsType::Doppler
@@ -61,7 +61,7 @@ fn mixed_units_are_normalized_before_estimation() {
     let state = state();
     let mut code = GnssPseudorangeObs {
         prn: "G01".into(),
-        epoch: J2000,
+        epoch: J2000.into(),
         measured_m: Meters::new(0.0),
         sigma: Meters::new(2.0),
         sat_pos_gcrs_km: Position::new(26000.0, 0.0, 0.0),
@@ -78,8 +78,8 @@ fn mixed_units_are_normalized_before_estimation() {
     let mut batch = ObservationBatch::new();
     batch.push(Box::new(code));
     batch.push(Box::new(rate));
-    assert_eq!(batch.count_at_epoch(J2000), 2);
-    let rows = batch.normalized_at_epoch(J2000, &state, &NullProviderBundle);
+    assert_eq!(batch.count_at_epoch(J2000.into()), 2);
+    let rows = batch.normalized_at_epoch(J2000.into(), &state, &NullProviderBundle);
     assert_eq!(rows[0].as_ref().unwrap().value(), 3.0);
     assert_eq!(rows[1].as_ref().unwrap().value(), 2.0);
     let mut equations = NormalEquations::new(2);
@@ -92,7 +92,7 @@ fn mixed_units_are_normalized_before_estimation() {
 
     struct NoClocks;
     impl ProviderBundle for NoClocks {}
-    let missing = batch.normalized_at_epoch(J2000, &state, &NoClocks);
+    let missing = batch.normalized_at_epoch(J2000.into(), &state, &NoClocks);
     assert!(matches!(
         missing[0],
         Err(PodObservationsError::MissingClock { .. })
@@ -112,7 +112,18 @@ fn invalid_uncertainty_and_stale_state_are_rejected() {
     ));
     rate.sigma = Quantity::new(1.0);
     let mut stale = state();
-    stale.epoch = JulianDate::new(2_451_546.0).into();
+    stale.epoch += siderust::qtty::Seconds::new(1.0e-6);
+    assert_eq!(stale.epoch.to::<siderust::JD>().value(), J2000.value());
+    let mut batch = ObservationBatch::new();
+    batch.push(Box::new(RangeRate {
+        measured: rate.measured,
+        sigma: rate.sigma,
+    }));
+    assert_eq!(batch.count_at_epoch(stale.epoch), 0);
+    assert_eq!(
+        batch.count_at_epoch(state().epoch + siderust::qtty::Seconds::new(0.25e-6)),
+        1
+    );
     assert!(matches!(
         rate.normalized_residual(&stale, &NullProviderBundle),
         Err(PodObservationsError::EpochMismatch)

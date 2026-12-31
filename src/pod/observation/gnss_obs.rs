@@ -41,7 +41,7 @@ use crate::astro::dynamics::{Position, Velocity};
 use crate::coordinates::frames::GCRS;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
-use crate::time::JulianDate;
+use crate::time::{Time, TT};
 use alloc::string::String;
 
 use qtty::unit::{Kilometer, Second};
@@ -283,11 +283,11 @@ fn geometric_range_m(state: &CartesianState, sat_pos_km: Position<GCRS>) -> (f64
 /// use siderust::pod::observation::provider_bundle::NullProviderBundle;
 /// use siderust::astro::dynamics::{Position, Velocity};
 /// use siderust::coordinates::frames::GCRS;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
-/// let epoch = JulianDate::new(2_451_545.0);
+/// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 /// let state: CartesianState = CartesianState::new(
-///     epoch.to_j2000s(),
+///     epoch,
 ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
@@ -314,8 +314,8 @@ fn geometric_range_m(state: &CartesianState, sat_pos_km: Position<GCRS>) -> (f64
 pub struct GnssPseudorangeObs {
     /// GNSS satellite PRN identifier (e.g. `"G01"`).
     pub prn: String,
-    /// Observation epoch (TT Julian date).
-    pub epoch: JulianDate,
+    /// Observation epoch (TT).
+    pub epoch: Time<TT>,
     /// Measured pseudorange (metres).
     pub measured_m: Meter,
     /// Assumed measurement standard deviation (metres).
@@ -382,7 +382,7 @@ impl Observation for GnssPseudorangeObs {
         ObsType::GnssPseudorange
     }
 
-    fn epoch(&self) -> JulianDate {
+    fn epoch(&self) -> Time<TT> {
         self.epoch
     }
 
@@ -412,11 +412,11 @@ impl Observation for GnssPseudorangeObs {
 /// use siderust::pod::observation::provider_bundle::NullProviderBundle;
 /// use siderust::astro::dynamics::{Position, Velocity};
 /// use siderust::coordinates::frames::GCRS;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
-/// let epoch = JulianDate::new(2_451_545.0);
+/// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 /// let state: CartesianState = CartesianState::new(
-///     epoch.to_j2000s(),
+///     epoch,
 ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
@@ -440,8 +440,8 @@ impl Observation for GnssPseudorangeObs {
 pub struct GnssCarrierPhaseObs {
     /// GNSS satellite PRN identifier.
     pub prn: String,
-    /// Observation epoch (TT Julian date).
-    pub epoch: JulianDate,
+    /// Observation epoch (TT).
+    pub epoch: Time<TT>,
     /// Measured carrier-phase range (metres, scaled by wavelength externally).
     pub measured_m: Meter,
     /// Assumed measurement standard deviation (metres; typically ≈ λ/100).
@@ -536,7 +536,7 @@ impl Observation for GnssCarrierPhaseObs {
         ObsType::GnssCarrierPhase
     }
 
-    fn epoch(&self) -> JulianDate {
+    fn epoch(&self) -> Time<TT> {
         self.epoch
     }
 
@@ -555,11 +555,12 @@ mod tests {
     use approx::assert_abs_diff_eq;
     use qtty::{Hertz, Meter};
 
-    const EPOCH: fn() -> JulianDate = || JulianDate::new(2_451_545.0);
+    const EPOCH: fn() -> Time<TT> =
+        || Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 
     fn leo_state() -> CartesianState {
         CartesianState::new(
-            EPOCH().to_j2000s(),
+            EPOCH(),
             Position::<GCRS>::new(7_000.0, 0.0, 0.0),
             Velocity::<GCRS>::new(0.0, 7.5, 0.0),
         )

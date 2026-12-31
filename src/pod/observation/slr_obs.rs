@@ -46,7 +46,7 @@ use crate::astro::dynamics::Position;
 use crate::coordinates::frames::GCRS;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
-use crate::time::JulianDate;
+use crate::time::{Time, TT};
 use alloc::string::String;
 
 use qtty::Meter;
@@ -136,11 +136,11 @@ fn shapiro_slr_m(r_rx_km: f64, r_sat_km: f64, rho_km: f64) -> f64 {
 /// use siderust::pod::observation::provider_bundle::NullProviderBundle;
 /// use siderust::astro::dynamics::{Position, Velocity};
 /// use siderust::coordinates::frames::GCRS;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
-/// let epoch = JulianDate::new(2_451_545.0);
+/// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 /// let state: CartesianState = CartesianState::new(
-///     epoch.to_j2000s(),
+///     epoch,
 ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
@@ -164,8 +164,8 @@ fn shapiro_slr_m(r_rx_km: f64, r_sat_km: f64, rho_km: f64) -> f64 {
 pub struct SlrNormalPointObs {
     /// ILRS station identifier (e.g. `"7840"` for Herstmonceux).
     pub station_id: String,
-    /// Normal-point epoch (TT Julian date, midpoint of the pass segment).
-    pub epoch: JulianDate,
+    /// Normal-point epoch (TT, midpoint of the pass segment).
+    pub epoch: Time<TT>,
     /// Measured two-way range (metres, CoM-corrected).
     pub measured_m: Meter,
     /// Assumed measurement standard deviation (metres; typically 5–20 mm).
@@ -235,7 +235,7 @@ impl Observation for SlrNormalPointObs {
         ObsType::SlrNormalPoint
     }
 
-    fn epoch(&self) -> JulianDate {
+    fn epoch(&self) -> Time<TT> {
         self.epoch
     }
 
@@ -254,14 +254,11 @@ mod tests {
     use approx::assert_abs_diff_eq;
     use qtty::Meter;
 
-    const EPOCH: fn() -> JulianDate = || JulianDate::new(2_451_545.0);
+    const EPOCH: fn() -> Time<TT> =
+        || Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 
     fn make_state(pos: Position<GCRS>) -> CartesianState {
-        CartesianState::new(
-            EPOCH().to_j2000s(),
-            pos,
-            Velocity::<GCRS>::new(0.0, 7.5, 0.0),
-        )
+        CartesianState::new(EPOCH(), pos, Velocity::<GCRS>::new(0.0, 7.5, 0.0))
     }
 
     #[test]

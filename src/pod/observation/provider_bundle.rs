@@ -6,7 +6,7 @@
 use super::error::PodObservationsError;
 use crate::astro::dynamics::{Position, Velocity};
 use crate::coordinates::frames::GCRS;
-use crate::time::JulianDate;
+use crate::time::{Time, TT};
 use qtty::Meter;
 
 /// Bundled dynamic data sources consumed by observation model implementations.
@@ -21,11 +21,11 @@ use qtty::Meter;
 ///
 /// ```
 /// use siderust::pod::observation::provider_bundle::{ProviderBundle, NullProviderBundle};
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
 /// fn check(pb: &dyn ProviderBundle) {
-///     assert_eq!(pb.receiver_clock_m(JulianDate::new(2_451_545.0)).unwrap().value(), 0.0);
-///     assert!(pb.gnss_satellite_state_gcrs("G01", JulianDate::new(2_451_545.0)).is_none());
+///     assert_eq!(pb.receiver_clock_m(Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap()).unwrap().value(), 0.0);
+///     assert!(pb.gnss_satellite_state_gcrs("G01", Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap()).is_none());
 /// }
 /// check(&NullProviderBundle);
 /// ```
@@ -35,7 +35,7 @@ pub trait ProviderBundle: Send + Sync {
     fn gnss_satellite_state_gcrs(
         &self,
         _prn: &str,
-        _epoch: JulianDate,
+        _epoch: Time<TT>,
     ) -> Option<(Position<GCRS>, Velocity<GCRS>)> {
         None
     }
@@ -44,20 +44,20 @@ pub trait ProviderBundle: Send + Sync {
     fn gnss_satellite_clock_m(
         &self,
         prn: &str,
-        _epoch: JulianDate,
+        _epoch: Time<TT>,
     ) -> Result<Meter, PodObservationsError> {
         Err(PodObservationsError::MissingClock { id: prn.into() })
     }
 
     /// Receiver clock bias in metres at the observation epoch.
-    fn receiver_clock_m(&self, _epoch: JulianDate) -> Result<Meter, PodObservationsError> {
+    fn receiver_clock_m(&self, _epoch: Time<TT>) -> Result<Meter, PodObservationsError> {
         Err(PodObservationsError::MissingClock {
             id: "receiver".into(),
         })
     }
 
     /// Optional GCRS station position at the TT epoch.
-    fn station_gcrs_km(&self, _station_id: &str, _epoch: JulianDate) -> Option<Position<GCRS>> {
+    fn station_gcrs_km(&self, _station_id: &str, _epoch: Time<TT>) -> Option<Position<GCRS>> {
         None
     }
 }
@@ -72,9 +72,9 @@ pub trait ProviderBundle: Send + Sync {
 ///
 /// ```
 /// use siderust::pod::observation::provider_bundle::{ProviderBundle, NullProviderBundle};
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
-/// let epoch = JulianDate::new(2_451_545.0);
+/// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 /// assert_eq!(NullProviderBundle.receiver_clock_m(epoch).unwrap().value(), 0.0);
 /// assert!(NullProviderBundle.gnss_satellite_state_gcrs("G05", epoch).is_none());
 /// assert_eq!(NullProviderBundle.gnss_satellite_clock_m("G05", epoch).unwrap().value(), 0.0);
@@ -86,12 +86,12 @@ impl ProviderBundle for NullProviderBundle {
     fn gnss_satellite_clock_m(
         &self,
         _prn: &str,
-        _epoch: JulianDate,
+        _epoch: Time<TT>,
     ) -> Result<Meter, PodObservationsError> {
         Ok(Meter::new(0.0))
     }
 
-    fn receiver_clock_m(&self, _epoch: JulianDate) -> Result<Meter, PodObservationsError> {
+    fn receiver_clock_m(&self, _epoch: Time<TT>) -> Result<Meter, PodObservationsError> {
         Ok(Meter::new(0.0))
     }
 }

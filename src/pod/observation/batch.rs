@@ -5,7 +5,7 @@
 
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar};
-use crate::time::JulianDate;
+use crate::time::{Time, TT};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -25,12 +25,12 @@ use crate::pod::observation::provider_bundle::ProviderBundle;
 ///
 /// ```
 /// use siderust::pod::observation::batch::ObservationBatch;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
 /// let batch = ObservationBatch::new();
 /// assert!(batch.is_empty());
 ///
-/// let epoch = JulianDate::new(2_451_545.0);
+/// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
 /// assert_eq!(batch.count_at_epoch(epoch), 0);
 /// ```
 pub struct ObservationBatch {
@@ -59,12 +59,12 @@ impl ObservationBatch {
     }
 
     /// All epochs present in the batch (unsorted, may contain duplicates).
-    pub fn epochs(&self) -> Vec<JulianDate> {
+    pub fn epochs(&self) -> Vec<Time<TT>> {
         self.obs.iter().map(|o| o.epoch()).collect()
     }
 
     /// Count observations at the epoch without evaluating a model.
-    pub fn count_at_epoch(&self, epoch: JulianDate) -> usize {
+    pub fn count_at_epoch(&self, epoch: Time<TT>) -> usize {
         self.obs
             .iter()
             .filter(|o| epochs_match(o.epoch(), epoch))
@@ -83,21 +83,21 @@ impl ObservationBatch {
     /// use siderust::pod::observation::PodObservationsError;
     /// use siderust::astro::dynamics::{Position, Velocity};
     /// use siderust::coordinates::frames::GCRS;
-    /// use siderust::time::JulianDate;
+    /// use siderust::time::{Time, TT};
     ///
-    /// struct ZeroObs(JulianDate);
+    /// struct ZeroObs(Time<TT>);
     /// impl Observation for ZeroObs {
     ///     type Unit = siderust::qtty::unit::Meter;
     ///     fn residual(&self, _: &CartesianState, _: &dyn ProviderBundle)
     ///         -> Result<siderust::qtty::Meters, PodObservationsError> { Ok(siderust::qtty::Meters::new(0.0)) }
     ///     fn obs_type(&self) -> ObsType { ObsType::GnssPseudorange }
-    ///     fn epoch(&self) -> JulianDate { self.0 }
+    ///     fn epoch(&self) -> Time<TT> { self.0 }
     ///     fn sigma(&self) -> siderust::qtty::Meters { siderust::qtty::Meters::new(1.0) }
     /// }
     ///
-    /// let epoch = JulianDate::new(2_451_545.0);
+    /// let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
     /// let state: CartesianState = CartesianState::new(
-    ///     epoch.to_j2000s(),
+    ///     epoch,
     ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
     ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
     /// );
@@ -111,7 +111,7 @@ impl ObservationBatch {
     /// ```
     pub fn normalized_at_epoch(
         &self,
-        epoch: JulianDate,
+        epoch: Time<TT>,
         state: &CartesianState,
         providers: &dyn ProviderBundle,
     ) -> Vec<Result<crate::qtty::Ratios, PodObservationsError>> {
@@ -129,10 +129,9 @@ impl Default for ObservationBatch {
     }
 }
 
-/// Epochs match within 0.5 µs (≈ 5.8e-12 JD days).
-pub(super) fn epochs_match(a: JulianDate, b: JulianDate) -> bool {
-    const TOL_DAYS: f64 = 5.8e-12;
-    (a.value() - b.value()).abs() < TOL_DAYS
+/// Compare the elapsed TT seconds without rounding either epoch to a Julian date.
+pub(super) fn epochs_match(a: Time<TT>, b: Time<TT>) -> bool {
+    (a - b).to::<qtty::unit::Second>().value().abs() < 0.5e-6
 }
 
 #[cfg(test)]
@@ -144,7 +143,7 @@ mod tests {
     use crate::pod::observation::provider_bundle::NullProviderBundle;
 
     struct ConstObs {
-        epoch: JulianDate,
+        epoch: Time<TT>,
         residual: f64,
     }
     impl Observation for ConstObs {
@@ -159,7 +158,7 @@ mod tests {
         fn obs_type(&self) -> ObsType {
             ObsType::GnssPseudorange
         }
-        fn epoch(&self) -> JulianDate {
+        fn epoch(&self) -> Time<TT> {
             self.epoch
         }
         fn sigma(&self) -> qtty::Meter {
@@ -167,9 +166,9 @@ mod tests {
         }
     }
 
-    fn make_state(epoch: JulianDate) -> CartesianState {
+    fn make_state(epoch: Time<TT>) -> CartesianState {
         CartesianState::new(
-            epoch.to_j2000s(),
+            epoch,
             Position::<GCRS>::new(7_000.0, 0.0, 0.0),
             Velocity::<GCRS>::new(0.0, 7.5, 0.0),
         )
@@ -177,8 +176,8 @@ mod tests {
 
     #[test]
     fn batch_residuals_correct_epoch() {
-        let epoch = JulianDate::new(2_451_545.0);
-        let other = JulianDate::new(2_451_546.0);
+        let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
+        let other = epoch + qtty::Second::new(86_400.0);
         let state = make_state(epoch);
         let mut batch = ObservationBatch::new();
         batch.push(Box::new(ConstObs {
@@ -201,8 +200,8 @@ mod tests {
 
     #[test]
     fn batch_empty_for_unknown_epoch() {
-        let epoch = JulianDate::new(2_451_545.0);
-        let query = JulianDate::new(2_451_600.0);
+        let epoch = Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap();
+        let query = epoch + qtty::Second::new(55.0 * 86_400.0);
         let state = make_state(epoch);
         let mut batch = ObservationBatch::new();
         batch.push(Box::new(ConstObs {

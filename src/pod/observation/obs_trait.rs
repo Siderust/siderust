@@ -8,7 +8,7 @@ use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::GCRS;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar};
-use crate::time::JulianDate;
+use crate::time::{Time, TT};
 
 use super::error::PodObservationsError;
 use super::provider_bundle::ProviderBundle;
@@ -25,10 +25,10 @@ use super::provider_bundle::ProviderBundle;
 /// use siderust::pod::observation::obs_trait::CartesianState;
 /// use siderust::astro::dynamics::{Position, Velocity};
 /// use siderust::coordinates::frames::GCRS;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
 /// let state: CartesianState = CartesianState::new(
-///     JulianDate::new(2_451_545.0).to_j2000s(),
+///     Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap().to_j2000s(),
 ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
@@ -59,6 +59,8 @@ pub enum ObsType {
     InterSatRange,
     /// Doppler or range-rate measurement.
     Doppler,
+    /// Identifier defined by an external observation model.
+    Custom(&'static str),
 }
 
 // ─── Residual types ──────────────────────────────────────────────────────────
@@ -99,7 +101,7 @@ pub struct PhaseResidual {
 /// use siderust::pod::observation::PodObservationsError;
 /// use siderust::astro::dynamics::{Position, Velocity};
 /// use siderust::coordinates::frames::GCRS;
-/// use siderust::time::JulianDate;
+/// use siderust::time::{Time, TT};
 ///
 /// struct ConstantObs;
 /// impl Observation for ConstantObs {
@@ -112,11 +114,11 @@ pub struct PhaseResidual {
 ///         Ok(siderust::qtty::Meters::new(0.0))
 ///     }
 ///     fn obs_type(&self) -> ObsType { ObsType::GnssPseudorange }
-///     fn epoch(&self) -> JulianDate { JulianDate::new(2_451_545.0) }
+///     fn epoch(&self) -> Time<TT> { Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap() }
 ///     fn sigma(&self) -> siderust::qtty::Meters { siderust::qtty::Meters::new(1.0) }
 /// }
 /// let state: CartesianState = CartesianState::new(
-///     JulianDate::new(2_451_545.0).to_j2000s(),
+///     Time::<TT>::from_raw_j2000_seconds(qtty::Second::new(0.0)).unwrap().to_j2000s(),
 ///     Position::<GCRS>::new(7_000.0, 0.0, 0.0),
 ///     Velocity::<GCRS>::new(0.0, 7.5, 0.0),
 /// );
@@ -148,8 +150,8 @@ pub trait Observation: Send + Sync {
     /// Observable type (sensor taxonomy).
     fn obs_type(&self) -> ObsType;
 
-    /// Epoch at which the observation was collected (TT Julian date).
-    fn epoch(&self) -> JulianDate;
+    /// Epoch at which the observation was collected (TT).
+    fn epoch(&self) -> Time<TT>;
 
     /// Positive standard deviation in the same unit as the residual.
     fn sigma(&self) -> qtty::Quantity<Self::Unit>;
@@ -169,7 +171,7 @@ pub trait AnyObservation: Send + Sync {
     /// Observable type.
     fn obs_type(&self) -> ObsType;
     /// Observation epoch in TT.
-    fn epoch(&self) -> JulianDate;
+    fn epoch(&self) -> Time<TT>;
 }
 
 impl<T: Observation + ?Sized> AnyObservation for T {
@@ -193,16 +195,16 @@ impl<T: Observation + ?Sized> AnyObservation for T {
     fn obs_type(&self) -> ObsType {
         Observation::obs_type(self)
     }
-    fn epoch(&self) -> JulianDate {
+    fn epoch(&self) -> Time<TT> {
         Observation::epoch(self)
     }
 }
 
 pub(super) fn validate_epoch(
-    epoch: JulianDate,
+    epoch: Time<TT>,
     state: &CartesianState,
 ) -> Result<(), PodObservationsError> {
-    if super::batch::epochs_match(epoch, state.epoch.to::<crate::time::JD>()) {
+    if super::batch::epochs_match(epoch, state.epoch) {
         Ok(())
     } else {
         Err(PodObservationsError::EpochMismatch)
