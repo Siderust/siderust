@@ -10,7 +10,14 @@ Run the [impulse example](../../examples/38_maneuver_trajectory.rs) with
 
 ## Required context
 
-Supply the initial massive state, TT end epoch, inertial frame, gravitational
+For an impulse-only schedule, use `propagate_impulses_with` with a
+prepared `KeplerProblem`, a numerical `Propagator` or a custom `Coast`.
+Supply the initial massive state, TT end epoch, schedule, output cadence
+and default event side. The coast must return finite motion at the exact
+requested epoch. The schedule carries mass and applies each reset.
+See [example 44](../../examples/44_trajectory_composition.rs).
+
+For `propagate_schedule`, supply the initial massive state, TT end epoch, inertial frame, gravitational
 parameter, sampling cadence, finite-burn step, numerical tolerances and the
 side used when a single-epoch query lands on an impulse. There is no hidden
 default for those controls. `SamplingPolicy::new` rejects values that are not

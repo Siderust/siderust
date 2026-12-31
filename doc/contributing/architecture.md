@@ -49,7 +49,25 @@ supply observation-specific behavior independently.
 ## Trajectories and providers
 
 [`trajectory`](../../src/trajectory/contracts.rs) owns the contracts between
-code that produces motion and code that uses it. A propagator implements the
+code that produces typed samples and code that uses them.
+`Trajectory<T, S>` selects a physical projection at an absolute epoch.
+Geocentric position, Cartesian motion and attitude contracts supply their
+corresponding projections automatically. A coupled product can return
+motion and attitude in one evaluation. Coverage, continuity and bounds
+remain separate promises.
+
+A restartable `Coast` advances an initial state between impulses. The
+prepared model owns integration controls. SGP4 and DSST retain their
+model-specific initial conditions and participate through their output
+trajectories.
+
+The major-planet adapter borrows a `DynEphemeris` and queries the physical
+center in TT. Arbitrary NAIF targets use the TDB kernel contract. A position
+alone cannot supply a moving origin's velocity, so `InFrame` changes axes
+only. A state transformation between moving origins needs both the relative
+position and its derivative.
+
+A propagator implements the
 traits for the capabilities that it has. A search, sensor or load function
 is generic over the traits that it needs and does not name a propagator.
 Add a trait for a new capability instead of an optional method that some
@@ -67,6 +85,12 @@ celestial axes that move. Search policies distinguish a justified motion
 envelope from heuristic estimates. Position and state contracts report
 their own discontinuities so that consumers split only where their inputs
 require it.
+
+Atmospheric models receive the epoch, geocentric position and selected
+height convention together. Resources such as solar indices belong to
+the model that requires them. POD observations bind residual and uncertainty
+to one unit. Heterogeneous batches standardize before erasing that unit.
+The low-level solver accepts scaled partials in the caller's parameter basis.
 
 Export each public item from the module that owns the concept, not from the
 crate root. The [stability policy](../reference/stability.md) lists

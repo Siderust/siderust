@@ -103,6 +103,16 @@ tangential contact can escape detection.
 Culminations are sampled in every mode. They use the user-selected cadence
 for uniform searches and a 30 s cadence for adaptive modes.
 
+### Combined look conditions
+
+Use `OrbitalAltitudeTarget::try_look_windows` with a Sinum sampling step
+and transition tolerance. The predicate receives a single `LookAngles`
+sample, so elevation, range and azimuth tests share the same position
+and EOP lookup. For a sector spanning north, use a disjunction across
+the azimuth wrap. This search is sampled even on a bounded target.
+It rejects windows touching position jumps and can miss short passes
+or tangencies. See [example 44](../../examples/44_trajectory_composition.rs).
+
 ## Validation
 
 `tests/satellite_visibility.rs` compares window counts, AOS/LOS and maximum

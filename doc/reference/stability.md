@@ -34,7 +34,7 @@ requirements and operational acceptance criteria over an agreed domain.
 | Impulsive and finite-burn maneuvers | Automated [maneuver tests](../../tests/maneuver_trajectory.rs) exercise state resets, scheduling and sampled results. Independent validation is tracked in [#165](https://github.com/Siderust/siderust/issues/165). |
 | Prescribed attitude and rotational dynamics | Automated [attitude tests](../../tests/attitude_propagation.rs) exercise composability and sample semantics. Independent validation is tracked in [#170](https://github.com/Siderust/siderust/issues/170). |
 | Attitude-dependent environment | Automated [environment tests](../../tests/attitude_environment.rs) exercise supplied providers and the resulting loads. The [environment guide](../guides/attitude-environment.md) documents the physical approximations. |
-| POD | The [synthetic workflow](../../tests/pod_smoke.rs) exercises the problem and estimation contracts with in-memory data. |
+| POD | The [synthetic workflow](../../tests/pod_smoke.rs) exercises the problem and estimation contracts with in-memory data. The [measurement tests](../../tests/observation_units.rs) combine GNSS code and range rate in standardized rows. |
 | GNSS | Automated [tracking regressions](../../tests/gnss_tracking.rs) and tests in the [geometry solver](../../src/mission/geometry/gnss.rs) cover separate processing and geometry contracts. |
 | SPICE | The [DE440 lunar fixtures](../../tests/fixtures/lunar_de440/README.md) compare specific kernel configurations, time conversions and observables against CSPICE. The [kernel guide](../guides/spice-kernels.md) defines supported segment and frame types. |
 | Portable profiles | The [portability matrix](portability.md) records host and firmware checks. Qualification and resource evidence is tracked in [#175](https://github.com/Siderust/siderust/issues/175). |
@@ -49,12 +49,14 @@ implementors. A new default method needs a scientifically valid implementation
 for every existing implementor. An independent capability can have its own
 trait when that is the stronger contract.
 
-- Trajectories expose `GeocentricTrajectory`, `StateTrajectory`,
+- Trajectories expose `Trajectory<T, S>`, `GeocentricTrajectory`, `StateTrajectory`,
   `BoundedTrajectory`, `FiniteTrajectory`, `PiecewiseTrajectory` and
   `AttitudeTrajectory`.
 - Data, force and attitude models expose focused provider traits. Examples
-  include `EopProvider`, `DensityProvider`, `GravityFieldProvider`,
+  include `EopProvider`, `AltitudeDensity`, `DensityProvider`, `GravityFieldProvider`,
   `MagneticFieldProvider`, `Ephemeris` and `DynEphemeris`.
+- Impulse schedules accept restartable `Coast` models. POD exposes
+  `Observation` and `ProviderBundle` for typed measurements and corrections.
 - Events use `AltitudeProvider`, `TryAltitudeProvider` and `AzimuthProvider`.
 
 Blanket extension traits such as `PositionAstroExt` and `AltitudeEventsExt`

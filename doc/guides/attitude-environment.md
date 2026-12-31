@@ -28,8 +28,10 @@ both satisfy the attitude contract.
 
 ## Supported loads
 
-- **Atmosphere.** Density is queried at a spherical or WGS-84 identity
-  altitude. Relative wind uses either an inertial atmosphere or co-rotation
+- **Atmosphere.** The density request carries the TT epoch, GCRS
+  position and spherical or WGS-84 identity altitude. Models requiring
+  Earth-fixed coordinates must apply their own Earth orientation data.
+  Drag, mission loads and DSST use the same request contract. Relative wind uses either an inertial atmosphere or co-rotation
   about inertial +Z.
 - **Radiation.** The selected ephemeris supplies the geocentric Sun.
   Eclipse fraction is independent of facet visibility.

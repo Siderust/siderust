@@ -128,6 +128,37 @@ Inspect individual matrix and right-hand-side coefficients with
 `n_obs()` and `chi2()`. These accessors preserve the accumulator shape
 and keep the matrix library behind the solver API.
 
+### Typed residuals and clock corrections
+
+Set the associated unit marker on each implementation of
+`pod::observation::Observation`. For ranges, use `qtty::unit::Meter` and
+return `qtty::Meters` from both `residual` and `sigma`. For range rate, use
+`qtty::unit::Per<Meter, Second>`. The state and observation must share a TT
+epoch. For carrier cycles call `GnssCarrierPhaseObs::phase_residual` and
+read `residual_m.value()` or `cycles`. A nonpositive or nonfinite carrier
+frequency is an error.
+
+`SlrNormalPointObs` now takes satellite position and velocity from the state
+passed to `residual`. Remove the two satellite fields from the literal and
+supply the state at the normal-point epoch. The model still applies one
+linear light-time correction. The station position and elevation remain
+measurement inputs.
+
+Use `ObservationBatch::count_at_epoch` to count without evaluation.
+Replace `residuals_at_epoch_with` and the `ObsResidual` enum with
+`normalized_at_epoch(epoch, &state, &providers)` for mixed observations.
+Each result is a dimensionless residual in standard deviations. For a
+physical residual, call `Observation::residual` before erasure. Scale the
+corresponding partials by the same uncertainty for
+`NormalEquations::add_normalized_row`. For correlated components, whiten
+both the residual vector and its Jacobian first. See the
+[range-rate consumer](../../tests/observation_units.rs).
+
+Clock methods on `ProviderBundle` now return `Result` and both take a TT
+epoch. Missing clocks return `PodObservationsError::MissingClock` by default.
+Choose `NullProviderBundle` for explicit zero biases. Station and satellite
+lookups are optional and default to `None`.
+
 ## Dynamics context
 
 The fields of `DynamicsContext` are private. Configure providers with the
@@ -158,6 +189,20 @@ These items had no effect on any computation and were removed:
 | `Conventions`, `PrecessionModel`, `TimeScaleHint`, `with_conventions` | Select the nutation and precession model with `AstroContext::with_model`. Epochs carry their time scale in the type. |
 | `AtmosphereProvider` type alias | `SharedAtmosphere`, or `dyn DensityProvider` |
 | `DynAstroContext` | `Arc<dyn DynEphemeris + Send + Sync>` with `DynamicsContext::builder().with_ephemeris`, or a direct `&dyn DynEphemeris` |
+
+### Atmospheric models
+
+For an altitude-only model, implement `astro::dynamics::AltitudeDensity`
+with `model_name` and the existing `density(Kilometers)` function. This
+also implements `DensityProvider`. Import `AltitudeDensity` for direct
+altitude queries. For a location-dependent model, implement
+`DensityProvider::density_at(&AtmosphereRequest)` and `name`.
+Use `AtmosphereRequest::new(&state, altitude_model)?.density(provider)`
+for a validated query. The request keeps the TT epoch, GCRS position,
+derived height and datum together. The model owns any extra data it needs.
+Negative or nonfinite density now produces
+`DynamicsError::InvalidDensity { density }`, wrapped in `ContextError::Dynamics`
+in DSST. The C callback continues to receive altitude in kilometres.
 
 ## Spacecraft properties
 
@@ -245,6 +290,12 @@ Construct the accepted-step, step-size and event-output policy with
 the adaptive stepper, for example `Dop853::new(tolerances)`. The dedicated
 state-transition method retains Principia's own variational solver.
 
+For impulse-only schedules, pass a prepared `KeplerProblem` or numerical
+`Propagator` to `mission::maneuver::propagate_impulses_with`. A custom
+`Coast` must restart from the supplied post-impulse Cartesian state.
+The schedule controls interpolation cadence and reset side. Use
+`propagate_schedule` with numerical propagation for finite thrust.
+
 ### POD parameter covariance
 
 Construct a parameter covariance with `ParameterCovariance::new(ordering, data)?`.
@@ -257,6 +308,13 @@ non-negativity with the existing validation methods.
 ## Trajectories
 
 All trajectory consumers use the traits in `siderust::trajectory`.
+`Trajectory<T, S>` selects a sample type and time scale. Use
+`evaluate_on(epoch, side)` for a one-sided sample. For an orbit, the
+position and state projections follow the existing geocentric contracts.
+For a maneuver, request `MassiveState` to include mass. For attitude, request
+`AttitudeSample`. `PlanetTrajectory::new(&provider, planet)` borrows a
+major-body ephemeris for barycentric TT evaluations. Tabulated Cartesian
+states keep their original center, frame and TDB epochs.
 
 | Previous | Now |
 | --- | --- |
