@@ -53,6 +53,7 @@ use principia::{
 };
 use qtty::{dynamics::GravitationalParameter, Second};
 
+use crate::astro::dynamics::{propagation::Propagator, DynamicsContext, OrbitState};
 use crate::coordinates::centers::Geocentric;
 use crate::qtty::{Kilometer, KmPerSeconds};
 use crate::time::{Time, TT};
@@ -378,7 +379,7 @@ pub struct ManeuverTrajectory<F: InertialFrame> {
     samples: Vec<TrajectorySample<F>>,
     resets: Vec<ResetRecord<F>>,
     reports: Vec<Report<TT>>,
-    policy: SamplingPolicy,
+    reset_side: EventSide,
     status: RunStatus,
 }
 
@@ -457,6 +458,15 @@ pub enum ManeuverError {
         /// Requested maneuver class.
         class: ManeuverClass,
     },
+    /// An impulse-only model cannot supply finite-thrust dynamics.
+    #[error("custom coast propagation requires an impulse-only schedule")]
+    FiniteBurnUnsupported,
+    /// The coast did not return a finite state at the requested epoch.
+    #[error("coast returned an invalid state or an unexpected epoch")]
+    InvalidCoast,
+    /// The configured numerical propagator failed.
+    #[error("configured coast failed: {0}")]
+    Dynamics(#[from] crate::astro::dynamics::DynamicsError),
     /// The query epoch lies outside the propagated span.
     #[error("epoch {epoch} is outside the maneuver trajectory [{}, {}]", validity.start(), validity.end())]
     OutsideCoverage {
@@ -543,6 +553,25 @@ impl<F: InertialFrame> ManeuverTrajectory<F> {
     }
 }
 
+impl<F: InertialFrame> crate::trajectory::Trajectory<MassiveState<TT, Geocentric, F>>
+    for ManeuverTrajectory<F>
+{
+    type Error = ManeuverError;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<MassiveState<TT, Geocentric, F>, Self::Error> {
+        self.massive_state_on(epoch, self.reset_side)
+    }
+    fn evaluate_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<MassiveState<TT, Geocentric, F>, Self::Error> {
+        self.massive_state_on(epoch, side)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
+        self.boundaries()
+    }
+}
+
 impl<F: InertialFrame> GeocentricTrajectory for ManeuverTrajectory<F> {
     type Frame = F;
     type Error = ManeuverError;
@@ -557,7 +586,7 @@ impl<F: InertialFrame> GeocentricTrajectory for ManeuverTrajectory<F> {
 
 impl<F: InertialFrame> StateTrajectory for ManeuverTrajectory<F> {
     fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
-        self.state_on(epoch, self.policy.reset_side)
+        self.state_on(epoch, self.reset_side)
     }
 
     fn state_on(
@@ -606,16 +635,106 @@ pub fn propagate_schedule<F: InertialFrame>(
     policy: SamplingPolicy,
     mu: GravitationalParameter,
 ) -> Result<ManeuverTrajectory<F>, ManeuverError> {
-    if !initial.motion.is_finite() {
-        return Err(ManeuverError::NonFiniteState);
-    }
-    let span = Validity::new(initial.motion.epoch, end)?;
     if !schedule.finites.is_empty() {
         propagator.require(ManeuverClass::Finite)?;
     }
     if !schedule.impulses.is_empty() {
         propagator.require(ManeuverClass::Impulse)?;
     }
+    let coast = BuiltInCoast {
+        propagator,
+        mu,
+        policy,
+    };
+    run_schedule(
+        initial,
+        end,
+        schedule,
+        &coast,
+        policy.cadence,
+        policy.reset_side,
+        Some((mu, policy.finite_step)),
+    )
+}
+
+/// Restartable Cartesian coast between impulses. The model must accept a
+/// velocity reset and return motion at the requested TT epoch. The schedule
+/// owns mass and applies impulses. A coast must preserve mass and must not
+/// introduce unreported discontinuities within a step.
+pub trait Coast<F: InertialFrame> {
+    /// Advance from the supplied state to a later epoch.
+    fn advance(
+        &self,
+        state: &OrbitState<Geocentric, F>,
+        epoch: Time<TT>,
+    ) -> Result<OrbitState<Geocentric, F>, ManeuverError>;
+}
+
+impl<F: InertialFrame> Coast<F> for KeplerProblem<Geocentric, F> {
+    fn advance(
+        &self,
+        state: &OrbitState<Geocentric, F>,
+        epoch: Time<TT>,
+    ) -> Result<OrbitState<Geocentric, F>, ManeuverError> {
+        let cartesian = CartesianState::new(state.position, state.velocity);
+        let next = self.propagate(&cartesian, epoch - state.epoch)?;
+        Ok(DynamicsState::new(epoch, next.position, next.velocity))
+    }
+}
+
+impl<I, F, FM> Coast<F> for Propagator<I, Geocentric, F, FM>
+where
+    F: InertialFrame + crate::trajectory::NonRotatingFrame,
+    I: principia::AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
+    FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
+{
+    fn advance(
+        &self,
+        state: &OrbitState<Geocentric, F>,
+        epoch: Time<TT>,
+    ) -> Result<OrbitState<Geocentric, F>, ManeuverError> {
+        Ok(self.propagate(*state, epoch - state.epoch)?)
+    }
+}
+
+/// Execute an impulse-only schedule with a prepared coast model. The model
+/// owns integration controls. Cadence controls the interpolation nodes and
+/// the reset side selects the default sample at each impulse.
+///
+/// Invalid schedules and cadence fail before execution. A coast failure
+/// produces a partial trajectory with the last committed sample.
+pub fn propagate_impulses_with<F: InertialFrame>(
+    initial: MassiveState<TT, Geocentric, F>,
+    end: Time<TT>,
+    schedule: &ManeuverSchedule<F>,
+    coast: &(impl Coast<F> + ?Sized),
+    cadence: Second,
+    reset_side: EventSide,
+) -> Result<ManeuverTrajectory<F>, ManeuverError> {
+    if !schedule.finites.is_empty() {
+        return Err(ManeuverError::FiniteBurnUnsupported);
+    }
+    if !cadence.is_finite() || cadence.value() <= 0.0 {
+        return Err(ManeuverError::InvalidPolicy {
+            parameter: SamplingParameter::Cadence,
+        });
+    }
+    run_schedule(initial, end, schedule, coast, cadence, reset_side, None)
+}
+
+fn run_schedule<F: InertialFrame, P: Coast<F> + ?Sized>(
+    initial: MassiveState<TT, Geocentric, F>,
+    end: Time<TT>,
+    schedule: &ManeuverSchedule<F>,
+    coast: &P,
+    cadence: Second,
+    reset_side: EventSide,
+    finite: Option<(GravitationalParameter, Second)>,
+) -> Result<ManeuverTrajectory<F>, ManeuverError> {
+    if !initial.motion.is_finite() {
+        return Err(ManeuverError::NonFiniteState);
+    }
+    let span = Validity::new(initial.motion.epoch, end)?;
     for command in &schedule.impulses {
         if !span.contains(command.epoch) {
             return Err(ManeuverError::ActionOutsideSpan { id: command.id });
@@ -632,9 +751,9 @@ pub fn propagate_schedule<F: InertialFrame>(
         samples: Vec::new(),
         resets: Vec::new(),
         reports: Vec::new(),
-        propagator,
-        policy,
-        mu,
+        coast,
+        cadence,
+        finite,
         status: RunStatus::Complete,
     };
     engine.push_sample(EventSide::Right);
@@ -665,23 +784,23 @@ pub fn propagate_schedule<F: InertialFrame>(
         samples: engine.samples,
         resets: engine.resets,
         reports: engine.reports,
-        policy,
+        reset_side,
         status: engine.status,
     })
 }
 
-struct Engine<F: InertialFrame> {
+struct Engine<'a, F: InertialFrame, P: ?Sized> {
     state: MassiveState<TT, Geocentric, F>,
     samples: Vec<TrajectorySample<F>>,
     resets: Vec<ResetRecord<F>>,
     reports: Vec<Report<TT>>,
-    propagator: PropagatorKind,
-    policy: SamplingPolicy,
-    mu: GravitationalParameter,
+    coast: &'a P,
+    cadence: Second,
+    finite: Option<(GravitationalParameter, Second)>,
     status: RunStatus,
 }
 
-impl<F: InertialFrame> Engine<F> {
+impl<F: InertialFrame, P: Coast<F> + ?Sized> Engine<'_, F, P> {
     fn execute(
         &mut self,
         schedule: &ManeuverSchedule<F>,
@@ -724,6 +843,7 @@ impl<F: InertialFrame> Engine<F> {
     }
 
     fn apply_finite(&mut self, command: &FiniteCommand<F>) -> Result<(), ManeuverError> {
+        let (mu, step) = self.finite.ok_or(ManeuverError::FiniteBurnUnsupported)?;
         self.coast_to(command.start)?;
         let left = clone_state(&self.state);
         self.push_sample(EventSide::Left);
@@ -737,8 +857,8 @@ impl<F: InertialFrame> Engine<F> {
         let start_mass = left.mass.total();
         let mut scalar = KmPerSeconds::zero();
         while self.state.motion.epoch < command.stop {
-            let next = (self.state.motion.epoch + self.policy.finite_step).min(command.stop);
-            let (advanced, delivered) = rk4_burn(&self.state, next, command, self.mu)?;
+            let next = (self.state.motion.epoch + step).min(command.stop);
+            let (advanced, delivered) = rk4_burn(&self.state, next, command, mu)?;
             scalar += delivered;
             self.state = advanced;
             self.push_sample(EventSide::Right);
@@ -784,19 +904,15 @@ impl<F: InertialFrame> Engine<F> {
     fn coast_to(&mut self, epoch: Time<TT>) -> Result<(), ManeuverError> {
         let mut cursor = self.state.motion.epoch;
         while cursor < epoch {
-            let next = (cursor + self.policy.cadence).min(epoch);
-            self.state = match self.propagator {
-                PropagatorKind::Kepler => kepler_advance(&self.state, next, self.mu)?,
-                PropagatorKind::Numerical => {
-                    numerical_advance(&self.state, next, self.mu, self.policy)?
-                }
-                PropagatorKind::Dsst | PropagatorKind::Sgp4 => {
-                    return Err(ManeuverError::Unsupported {
-                        propagator: self.propagator,
-                        class: ManeuverClass::Impulse,
-                    })
-                }
-            };
+            let next = (cursor + self.cadence).min(epoch);
+            if next <= cursor {
+                return Err(ManeuverError::InvalidCoast);
+            }
+            let motion = self.coast.advance(&self.state.motion, next)?;
+            if motion.epoch != next || !motion.is_finite() {
+                return Err(ManeuverError::InvalidCoast);
+            }
+            self.state.motion = motion;
             self.push_sample(EventSide::Right);
             cursor = next;
         }
@@ -821,42 +937,45 @@ fn clone_state<F: InertialFrame>(
     }
 }
 
-fn kepler_advance<F: InertialFrame>(
-    state: &MassiveState<TT, Geocentric, F>,
-    epoch: Time<TT>,
-    mu: GravitationalParameter,
-) -> Result<MassiveState<TT, Geocentric, F>, ManeuverError> {
-    let dt = epoch - state.motion.epoch;
-    let cartesian = CartesianState::new(state.motion.position, state.motion.velocity);
-    let next = KeplerProblem::<Geocentric, F>::new(mu).propagate(&cartesian, dt)?;
-    Ok(MassiveState {
-        motion: DynamicsState::new(epoch, next.position, next.velocity),
-        mass: state.mass,
-    })
-}
-
-fn numerical_advance<F: InertialFrame>(
-    state: &MassiveState<TT, Geocentric, F>,
-    epoch: Time<TT>,
+struct BuiltInCoast {
+    propagator: PropagatorKind,
     mu: GravitationalParameter,
     policy: SamplingPolicy,
-) -> Result<MassiveState<TT, Geocentric, F>, ManeuverError> {
-    let cfg = PropagationConfig::<(), TT, Geocentric, F>::new(state.motion.epoch, epoch)
-        .with_tolerances(policy.tolerances)
-        .with_max_steps(policy.max_steps);
-    let result = propagate(
-        &Dop853::new(policy.tolerances),
-        &TwoBody::new(mu),
-        state.motion,
-        &cfg,
-        &(),
-    )?;
-    // The end state is always the last sample.
-    let motion = result.samples.last().copied().unwrap_or(state.motion);
-    Ok(MassiveState {
-        motion,
-        mass: state.mass,
-    })
+}
+
+impl<F: InertialFrame> Coast<F> for BuiltInCoast {
+    fn advance(
+        &self,
+        state: &OrbitState<Geocentric, F>,
+        epoch: Time<TT>,
+    ) -> Result<OrbitState<Geocentric, F>, ManeuverError> {
+        match self.propagator {
+            PropagatorKind::Kepler => {
+                KeplerProblem::<Geocentric, F>::new(self.mu).advance(state, epoch)
+            }
+            PropagatorKind::Numerical => {
+                let cfg = PropagationConfig::<(), TT, Geocentric, F>::new(state.epoch, epoch)
+                    .with_tolerances(self.policy.tolerances)
+                    .with_max_steps(self.policy.max_steps);
+                let result = propagate(
+                    &Dop853::new(self.policy.tolerances),
+                    &TwoBody::new(self.mu),
+                    *state,
+                    &cfg,
+                    &(),
+                )?;
+                result
+                    .samples
+                    .last()
+                    .copied()
+                    .ok_or(ManeuverError::InvalidCoast)
+            }
+            PropagatorKind::Dsst | PropagatorKind::Sgp4 => Err(ManeuverError::Unsupported {
+                propagator: self.propagator,
+                class: ManeuverClass::Impulse,
+            }),
+        }
+    }
 }
 
 struct BurnDerivative {

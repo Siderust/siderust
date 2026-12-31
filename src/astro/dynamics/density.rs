@@ -74,27 +74,97 @@ const WGS84_F: Ratios = Ratios::new(1.0 / 298.257_223_563);
 // DensityProvider trait
 // =============================================================================
 
-/// Provider returning atmospheric mass density `ρ` (kg/m³) at a given geodetic altitude.
+/// A density query at a geocentric position in GCRS axes.
 ///
-/// Implement this trait to plug in any density model into the drag force model.
-/// All implementing types must be [`Send`] + [`Sync`] so they can be shared
-/// across threads via [`alloc::sync::Arc`].
-///
-/// # Error handling
-///
-/// Returns [`DynamicsError::AltitudeBelowSurface`] when `altitude < 0 km`.
-/// Other implementation-specific failures should use
-/// [`DynamicsError::AtmosphereProviderError`].
-pub trait DensityProvider: Send + Sync {
-    /// Human-readable name of this density model.
-    fn name(&self) -> &'static str;
+/// Models needing geographic coordinates, solar activity or geomagnetic indices
+/// supply their own time-dependent resources and report missing data explicitly.
+#[derive(Debug, Clone, Copy)]
+pub struct AtmosphereRequest {
+    epoch: crate::time::Time<crate::time::TT>,
+    position: Position<Geocentric, GCRS, Kilometer>,
+    altitude: Kilometers,
+    model: AltitudeModel,
+}
 
-    /// Mass density `ρ` (kg/m³) at the given geodetic `altitude` (km).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DynamicsError::AltitudeBelowSurface`] if `altitude < 0 km`.
+impl AtmosphereRequest {
+    /// Derive the altitude once, rejecting invalid geometry and epochs.
+    pub fn new(state: &OrbitState, model: AltitudeModel) -> Result<Self, AtmospherePolicyError> {
+        if !crate::trajectory::is_finite(state.epoch) {
+            return Err(AtmospherePolicyError::NonFiniteState);
+        }
+        Ok(Self {
+            epoch: state.epoch,
+            position: state.position,
+            altitude: model.altitude(&state.position)?,
+            model,
+        })
+    }
+
+    /// TT epoch of the position.
+    pub fn epoch(&self) -> crate::time::Time<crate::time::TT> {
+        self.epoch
+    }
+    /// Inertial position, with no Earth-fixed rotation applied.
+    pub fn position(&self) -> &Position<Geocentric, GCRS, Kilometer> {
+        &self.position
+    }
+    /// Height above the chosen datum.
+    pub fn altitude(&self) -> Kilometers {
+        self.altitude
+    }
+    /// Datum and approximation used to derive the height.
+    pub fn altitude_model(&self) -> AltitudeModel {
+        self.model
+    }
+
+    /// Evaluate a model, checking the physical domain and result.
+    pub fn density(
+        &self,
+        provider: &(impl DensityProvider + ?Sized),
+    ) -> Result<KilogramsPerCubicMeter, DynamicsError> {
+        if self.altitude.value() < 0.0 {
+            return Err(DynamicsError::AltitudeBelowSurface {
+                altitude: self.altitude,
+            });
+        }
+        let density = provider.density_at(self)?;
+        if !density.is_finite() || density.value() < 0.0 {
+            return Err(DynamicsError::InvalidDensity { density });
+        }
+        Ok(density)
+    }
+}
+
+/// Atmospheric mass density at an epoch and location. Implement this trait
+/// for models that need more than altitude. Return provider failures explicitly.
+pub trait DensityProvider: Send + Sync {
+    /// Human-readable model name.
+    fn name(&self) -> &'static str;
+    /// Mass density in kg/m³, without any relative-wind correction.
+    fn density_at(
+        &self,
+        request: &AtmosphereRequest,
+    ) -> Result<KilogramsPerCubicMeter, DynamicsError>;
+}
+
+/// Altitude-only model. Implementing this trait also supplies [DensityProvider].
+pub trait AltitudeDensity: Send + Sync {
+    /// Human-readable model name.
+    fn model_name(&self) -> &'static str;
+    /// Mass density in kg/m³ at the supplied height in kilometres.
     fn density(&self, altitude: Kilometers) -> Result<KilogramsPerCubicMeter, DynamicsError>;
+}
+
+impl<T: AltitudeDensity + ?Sized> DensityProvider for T {
+    fn name(&self) -> &'static str {
+        self.model_name()
+    }
+    fn density_at(
+        &self,
+        request: &AtmosphereRequest,
+    ) -> Result<KilogramsPerCubicMeter, DynamicsError> {
+        self.density(request.altitude())
+    }
 }
 
 // =============================================================================
@@ -270,8 +340,8 @@ impl ExponentialAtmosphere {
     };
 }
 
-impl DensityProvider for ExponentialAtmosphere {
-    fn name(&self) -> &'static str {
+impl AltitudeDensity for ExponentialAtmosphere {
+    fn model_name(&self) -> &'static str {
         "ExponentialAtmosphere"
     }
 
@@ -302,8 +372,8 @@ pub struct ConstantDensity {
     pub rho: KilogramsPerCubicMeter,
 }
 
-impl DensityProvider for ConstantDensity {
-    fn name(&self) -> &'static str {
+impl AltitudeDensity for ConstantDensity {
+    fn model_name(&self) -> &'static str {
         "ConstantDensity"
     }
 
@@ -344,8 +414,8 @@ impl DensityProvider for ConstantDensity {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Nrlmsise00LiteApprox;
 
-impl DensityProvider for Nrlmsise00LiteApprox {
-    fn name(&self) -> &'static str {
+impl AltitudeDensity for Nrlmsise00LiteApprox {
+    fn model_name(&self) -> &'static str {
         "Nrlmsise00LiteApprox"
     }
 

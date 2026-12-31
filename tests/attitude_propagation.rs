@@ -283,6 +283,21 @@ fn prescribed_orbit_splits_steps_at_attitude_switches() {
     assert_eq!(propagated.boundaries(), [switch]);
     assert_eq!(propagated.segments().len(), 2);
     assert_eq!(propagated.attitude_boundaries(), [switch]);
+    use siderust::trajectory::Trajectory;
+    let attitude: &dyn Trajectory<AttitudeSample<Bus, ICRS, TT>, Error = AttitudeError> =
+        &propagated;
+    assert_eq!(attitude.sample_boundaries(), [switch]);
+    assert_eq!(
+        attitude
+            .evaluate_on(switch, EventSide::Left)
+            .unwrap()
+            .side(),
+        EventSide::Left
+    );
+    let sample: siderust::mission::attitude::CoupledSample<Bus> =
+        propagated.evaluate(switch).unwrap();
+    assert_eq!(sample.attitude().side(), EventSide::Right);
+    assert_eq!(sample.motion().epoch, switch);
     let axis = Direction::<Bus>::new(1.0, 0.0, 0.0).unwrap();
     let left = propagated.attitude_at(switch, EventSide::Left).unwrap();
     let right = propagated.attitude_at(switch, EventSide::Right).unwrap();

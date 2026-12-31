@@ -64,8 +64,9 @@ pub use context::{
     SharedGravity,
 };
 pub use density::{
-    geodetic_altitude, AltitudeModel, AtmospherePolicyError, AtmosphereRotation, ConstantDensity,
-    DensityProvider, ExponentialAtmosphere, Nrlmsise00LiteApprox,
+    geodetic_altitude, AltitudeDensity, AltitudeModel, AtmospherePolicyError, AtmosphereRequest,
+    AtmosphereRotation, ConstantDensity, DensityProvider, ExponentialAtmosphere,
+    Nrlmsise00LiteApprox,
 };
 pub use errors::{DynamicsError, LocalFrameError, ProviderKind};
 pub use forces::{

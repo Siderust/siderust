@@ -17,6 +17,71 @@ use crate::coordinates::centers::Geocentric;
 use crate::qtty::unit::Kilometer;
 use crate::time::{Time, TT};
 
+/// Evaluate a physical sample on a continuous time scale.
+///
+/// The sample type selects the projection. A provider can expose motion,
+/// mass and attitude independently, each with its own boundaries. This
+/// contract makes no assumption about the origin, coverage or dynamics.
+/// Use the specialized traits for geocentric geometry and motion bounds.
+pub trait Trajectory<T, S: tempoch::ContinuousScale = TT> {
+    /// Evaluation failure, including unsupported epochs.
+    type Error;
+
+    /// Evaluate at the provider's documented default side.
+    fn evaluate(&self, epoch: Time<S>) -> Result<T, Self::Error>;
+
+    /// Evaluate a one-sided limit. Override for discontinuous samples.
+    fn evaluate_on(&self, epoch: Time<S>, _side: EventSide) -> Result<T, Self::Error> {
+        self.evaluate(epoch)
+    }
+
+    /// Ordered, unique epochs where this sample or its dynamics can change
+    /// abruptly. Continuous providers without switches use the default.
+    fn sample_boundaries(&self) -> Vec<Time<S>> {
+        Vec::new()
+    }
+}
+
+impl<P: GeocentricTrajectory + ?Sized> Trajectory<Position<Geocentric, P::Frame, Kilometer>> for P {
+    type Error = P::Error;
+    fn evaluate(
+        &self,
+        epoch: Time<TT>,
+    ) -> Result<Position<Geocentric, P::Frame, Kilometer>, Self::Error> {
+        self.position_at(epoch)
+    }
+    fn evaluate_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<Position<Geocentric, P::Frame, Kilometer>, Self::Error> {
+        self.position_on(epoch, side)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
+        self.position_discontinuities()
+    }
+}
+
+impl<P: StateTrajectory + ?Sized> Trajectory<DynamicsState<TT, Geocentric, P::Frame>> for P {
+    type Error = P::Error;
+    fn evaluate(
+        &self,
+        epoch: Time<TT>,
+    ) -> Result<DynamicsState<TT, Geocentric, P::Frame>, Self::Error> {
+        self.state_at(epoch)
+    }
+    fn evaluate_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<DynamicsState<TT, Geocentric, P::Frame>, Self::Error> {
+        self.state_on(epoch, side)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
+        self.boundaries()
+    }
+}
+
 /// Geocentric position as a function of a TT epoch.
 ///
 /// This is the smallest trajectory contract. Implement it alone when velocity

@@ -77,7 +77,7 @@ use principia::{
 use qtty::Quantity;
 
 use crate::astro::dynamics::density::{
-    AltitudeModel, AtmospherePolicyError, AtmosphereRotation, DensityProvider,
+    AltitudeModel, AtmospherePolicyError, AtmosphereRequest, AtmosphereRotation, DensityProvider,
 };
 use crate::astro::dynamics::errors::{DynamicsError, ProviderKind};
 use crate::astro::dynamics::forces::srp::EclipseModel;
@@ -482,11 +482,11 @@ pub fn atmosphere_density(
 ) -> Result<KilogramsPerCubicMeter, EnvironmentError> {
     require_finite_state(state)?;
     let atmosphere = require(inputs.atmosphere, ProviderKind::Atmosphere)?;
-    let height = inputs.altitude.altitude(&state.position)?;
-    if height.value() < 0.0 {
-        return Err(DynamicsError::AltitudeBelowSurface { altitude: height }.into());
-    }
-    atmosphere.density(height).map_err(EnvironmentError::from)
+    let request = AtmosphereRequest::new(
+        &crate::trajectory::icrs_to_gcrs_axes(state),
+        inputs.altitude,
+    )?;
+    request.density(atmosphere).map_err(EnvironmentError::from)
 }
 
 /// Build the drag incident flux from explicit atmosphere inputs.

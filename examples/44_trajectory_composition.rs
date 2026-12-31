@@ -21,16 +21,14 @@ use siderust::astro::dynamics::forces::TwoBody;
 use siderust::astro::dynamics::propagation::{Dop853Propagator, PropagatorConfig};
 use siderust::astro::dynamics::{DynamicsContext, GM_EARTH};
 use siderust::astro::eop::NullEop;
-use siderust::astro::sgp4::TlePropagator;
+use siderust::astro::sgp4::Sgp4Propagator;
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{ECEF, GCRS, ICRS, TEME};
 use siderust::coordinates::transform::context::DefaultEphemeris;
 use siderust::coordinates::transform::providers::FrameRotationProvider;
 use siderust::event::altitude::{OrbitalAltitudeTarget, SearchOpts};
 use siderust::formats::tle::parse_3le;
-use siderust::mission::maneuver::{
-    propagate_schedule, ImpulseCommand, ManeuverSchedule, PropagatorKind, SamplingPolicy,
-};
+use siderust::mission::maneuver::{propagate_impulses_with, ImpulseCommand, ManeuverSchedule};
 use siderust::mission::pointing::{point, Target, YawReference};
 use siderust::mission::prelude::*;
 use siderust::principia::mass::{Mass, MassiveState};
@@ -57,6 +55,16 @@ where
         Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0))?;
     let passes =
         target.try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())?;
+    let selected = target.try_look_windows(
+        &station,
+        window,
+        sinum::events::SearchOptions::new(Second::new(30.0), Second::new(0.1)),
+        |look| {
+            look.elevation >= Degrees::new(10.0).to::<siderust::qtty::Radian>()
+                && look.range <= Meters::new(1_500_000.0)
+        },
+    )?;
+    println!("  {} sampled windows within 1500 km", selected.len());
     Ok(passes.len())
 }
 
@@ -67,7 +75,7 @@ fn main() -> Result<(), Error> {
         "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
         "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
     )?;
-    let sgp4 = TlePropagator::from_tle(&tle)?;
+    let sgp4 = Sgp4Propagator::from_tle(&tle)?;
     let epoch: Time<TT> = tle.epoch.to::<TT>();
     let window = Interval::new(epoch.to::<MJD>(), epoch.to::<MJD>() + Days::new(0.5));
 
@@ -97,22 +105,17 @@ fn main() -> Result<(), Error> {
         Vec::new(),
         Policy::Reject,
     )?;
-    let maneuver = propagate_schedule(
+    let coast = siderust::apside::problem::KeplerProblem::new(GM_EARTH);
+    let maneuver = propagate_impulses_with(
         MassiveState {
             motion: icrs,
             mass: Mass::new(Kilograms::new(500.0), None)?,
         },
         epoch + Second::new(43_200.0),
         &schedule,
-        PropagatorKind::Kepler,
-        SamplingPolicy::new(
-            Second::new(60.0),
-            Second::new(1.0),
-            principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9),
-            100_000,
-            EventSide::Right,
-        )?,
-        GM_EARTH,
+        &coast,
+        Second::new(60.0),
+        EventSide::Right,
     )?;
 
     // 1. One consumer with explicit search policies. The numerical and

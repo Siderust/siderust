@@ -5,7 +5,11 @@
 //!
 //! ## Scientific scope
 //!
-//! A *trajectory* maps a TT epoch onto the geocentric motion of one object.
+//! A [trajectory](Trajectory) evaluates a typed sample at an absolute epoch.
+//! The sample selects the projection, including its frame, center and units.
+//! For example, a tabulated ephemeris returns a Cartesian state in TDB, while
+//! a maneuver trajectory can return motion alone or motion with mass in TT.
+//! The geocentric contracts below describe orbital motion in TT.
 //! Propagators differ in what they can state honestly: an interpolated
 //! ephemeris may know only positions, SGP4 knows TEME position and velocity,
 //! a maneuver plan has velocity jumps, and a mean-element theory reconstructs
@@ -40,10 +44,12 @@
 //!
 //! ## Conventions
 //!
+//! For the geocentric contracts below:
+//!
 //! * **Epochs** are [`Time<TT>`](crate::time::Time). Julian dates and modified
 //!   Julian dates convert without loss through `Into`.
 //! * **Center** is always [`Geocentric`](crate::coordinates::centers::Geocentric).
-//!   Every current consumer relates the object to the Earth.
+//!   A barycentric ephemeris retains its own center and time scale.
 //! * **Frame** is the provider's native frame. It is never converted
 //!   implicitly. Use [`InFrame`] to change it explicitly.
 //! * **Errors** keep the provider's own type. [`ErasedTrajectory`] converts it
@@ -54,6 +60,16 @@
 //! Apside's `TrajectoryProvider` is a different contract: it is indexed by
 //! *elapsed seconds* from an implicit origin and feeds the Lambert transfer
 //! search. Siderust consumers need absolute epochs, hence this module.
+//!
+//! For generic consumers, use a bound such as
+//! `T: Trajectory<Position<Geocentric, ICRS, Kilometer>> + ?Sized`.
+//! A provider that implements [GeocentricTrajectory] or [StateTrajectory]
+//! already satisfies the corresponding bound. The same applies to attitude
+//! samples through [AttitudeTrajectory](crate::mission::attitude::AttitudeTrajectory).
+//! For a provider exposing multiple sample types, select the projection with
+//! a result type annotation or fully qualified syntax. Each projection has its
+//! own boundary list. An impulse appears in the motion and mass projections
+//! but leaves the position projection continuous.
 //!
 //! ## Implementing a provider
 //!
@@ -115,7 +131,7 @@ mod validity;
 pub use bounds::{MotionBoundsEstimate, OrbitMotionBounds, OrbitMotionBoundsError};
 pub use contracts::{
     BoundedTrajectory, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory,
-    SingleEpochError, StateTrajectory,
+    SingleEpochError, StateTrajectory, Trajectory,
 };
 pub use erased::{ErasedTrajectory, TrajectoryError};
 pub use frame::{

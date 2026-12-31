@@ -106,6 +106,9 @@ enum OrbitalSearch {
 // Errors
 // ---------------------------------------------------------------------------
 
+/// Sampled look-window failure, with evaluation offsets from the TT query start.
+pub type LookWindowError<E> = sinum::events::SearchError<Seconds, OrbitalAltitudeError<E>>;
+
 /// Failure while predicting events for an orbital target.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -331,8 +334,8 @@ impl<T: GeocentricTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
         window: Interval<ModifiedJulianDate>,
     ) -> Result<(), OrbitalAltitudeError<T::Error>> {
         validate_window(window)?;
-        let start = crate::time::Time::from(window.start().to::<crate::JD>());
-        let end = crate::time::Time::from(window.end().to::<crate::JD>());
+        let start = crate::time::Time::<crate::time::TT>::from(window.start().to::<crate::JD>());
+        let end = crate::time::Time::<crate::time::TT>::from(window.end().to::<crate::JD>());
         if start < end
             && self
                 .trajectory
@@ -363,6 +366,58 @@ where
         mjd: ModifiedJulianDate,
     ) -> Result<LookAngles, OrbitalAltitudeError<T::Error>> {
         self.sample(&SiteGeometry::new(observer), mjd)
+    }
+
+    /// Sample a condition on the complete look geometry using Sinum.
+    ///
+    /// The condition is evaluated once per sample. Combine elevation, range
+    /// and wrapped azimuth tests here. Only transitions bracketed by the
+    /// sampling grid can be refined. Short windows and tangencies can be
+    /// missed. Results are half-open TT intervals. The search rejects position
+    /// discontinuities and reports evaluation failures with their TT offset.
+    pub fn try_look_windows(
+        &self,
+        observer: &Geodetic<ECEF>,
+        window: Interval<ModifiedJulianDate>,
+        options: sinum::events::SearchOptions<Seconds>,
+        mut condition: impl FnMut(&LookAngles) -> bool,
+    ) -> Result<Vec<Interval<ModifiedJulianDate>>, LookWindowError<T::Error>> {
+        use sinum::events::{find_windows, ActiveSign, SearchError};
+        self.ensure_continuous(window)
+            .map_err(|source| SearchError::Evaluation {
+                at: Seconds::new(0.0),
+                source,
+            })?;
+        let site = SiteGeometry::new(observer);
+        let start = crate::time::Time::<crate::time::TT>::from(window.start());
+        let end = crate::time::Time::<crate::time::TT>::from(window.end());
+        let duration = (end - start).to::<SecondUnit>();
+        let epoch = |offset: Seconds| {
+            if offset == duration {
+                window.end()
+            } else if offset.value() == 0.0 {
+                window.start()
+            } else {
+                (start + offset).to::<crate::MJD>()
+            }
+        };
+        let found = find_windows(
+            Seconds::new(0.0)..=duration,
+            ActiveSign::NonNegative,
+            options,
+            |offset| {
+                let angles = self.sample(&site, epoch(offset))?;
+                Ok(if condition(&angles) { 1.0 } else { -1.0 })
+            },
+        )?;
+        Ok(found
+            .into_iter()
+            .filter_map(|span| {
+                let left = epoch(span.start);
+                let right = epoch(span.end);
+                (left < right).then(|| Interval::new(left, right))
+            })
+            .collect())
     }
 
     fn sample(

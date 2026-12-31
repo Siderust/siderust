@@ -301,6 +301,21 @@ fn one_trajectory_feeds_visibility_look_angles_and_overflight() {
     let middle = passes[0].start() + (passes[0].end() - passes[0].start()) * 0.5;
     let look = target.try_look_angles_at(&station(), middle).unwrap();
     assert!(look.elevation > Degrees::new(10.0));
+    let selected = target
+        .try_look_windows(
+            &station(),
+            query,
+            sinum::events::SearchOptions::new(Seconds::new(30.0), Seconds::new(0.1)),
+            |look| look.elevation > Degrees::new(10.0) && look.range < Meters::new(2_000_000.0),
+        )
+        .unwrap();
+    assert!(!selected.is_empty());
+    for span in selected {
+        let middle = span.start() + (span.end() - span.start()) * 0.5;
+        let look = target.try_look_angles_at(&station(), middle).unwrap();
+        assert!(look.elevation > Degrees::new(10.0));
+        assert!(look.range < Meters::new(2_000_000.0));
+    }
 
     // The same value, now over a 20° square around the station.
     let sphere = earth_sphere(Kilometers::new(6_371.0)).unwrap();
@@ -343,7 +358,16 @@ fn impulses_split_a_plan_into_continuous_segments() {
     let plan = impulse_plan(burn);
     assert_eq!(plan.boundaries(), [burn]);
 
+    let mass: &dyn Trajectory<MassiveState<TT, Geocentric, ICRS>, Error = _> = &plan;
+    assert_eq!(mass.sample_boundaries(), [burn]);
+    let position: &dyn Trajectory<Position<Geocentric, ICRS, Kilometer>, Error = _> = &plan;
+    assert!(position.sample_boundaries().is_empty());
     let before = plan.state_on(burn, EventSide::Left).unwrap();
+    assert_eq!(
+        mass.evaluate_on(burn, EventSide::Left).unwrap().motion,
+        before
+    );
+    assert_eq!(position.evaluate(burn).unwrap(), before.position);
     let after = plan.state_on(burn, EventSide::Right).unwrap();
     assert_eq!(before.position, after.position);
     let jump = (after.velocity - before.velocity).z().value();
@@ -427,4 +451,155 @@ fn numerical_failures_are_classified() {
         cause,
         DynamicsError::MissingProvider(ProviderKind::Atmosphere)
     ));
+}
+
+#[test]
+fn impulse_schedule_accepts_a_prepared_model_and_rejects_stale_results() {
+    use siderust::mission::maneuver::{
+        propagate_impulses_with, Coast, ManeuverError, RunStatus, StopCause,
+    };
+
+    struct Stale;
+    impl Coast<ICRS> for Stale {
+        fn advance(&self, state: &State<ICRS>, _: Time<TT>) -> Result<State<ICRS>, ManeuverError> {
+            Ok(*state)
+        }
+    }
+
+    let initial = || MassiveState {
+        motion: circular::<ICRS>(),
+        mass: Mass::new(Kilograms::new(500.0), None).unwrap(),
+    };
+    let burn = origin() + Seconds::new(60.0);
+    let schedule = ManeuverSchedule::new(
+        vec![ImpulseCommand::new(1, burn, Velocity::new(0.0, 0.0, 0.05))],
+        Vec::new(),
+        Policy::Reject,
+    )
+    .unwrap();
+    let end = burn + Seconds::new(60.0);
+    let run = |model: &dyn Coast<ICRS>| {
+        propagate_impulses_with(
+            initial(),
+            end,
+            &schedule,
+            model,
+            Seconds::new(30.0),
+            EventSide::Left,
+        )
+        .unwrap()
+    };
+    let numerical = Dop853Propagator::new(
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
+        TwoBody::new(GM_EARTH),
+        PropagatorConfig::default(),
+        DynamicsContext::empty(),
+    );
+    let plan = run(&numerical);
+    assert!(plan.status().is_complete());
+    assert_eq!(
+        plan.state_at(burn).unwrap(),
+        plan.state_on(burn, EventSide::Left).unwrap()
+    );
+    assert_eq!(plan.validity().end(), end);
+    let partial = run(&Stale);
+    assert!(matches!(
+        partial.status(),
+        RunStatus::Partial {
+            cause: StopCause::Failed(ManeuverError::InvalidCoast),
+            ..
+        }
+    ));
+    assert_eq!(partial.validity().end(), origin());
+}
+
+#[test]
+fn tabular_trajectory_keeps_its_center_and_tdb_scale() {
+    use siderust::coordinates::centers::Barycentric;
+    use siderust::ephemeris::tabulated::{TabulatedCartesianState, TabulatedEphemeris};
+    use siderust::time::TDB;
+    type Sample = TabulatedCartesianState<Barycentric, ICRS>;
+    let epoch = Time::<TDB>::from_raw_j2000_seconds(Seconds::new(0.0)).unwrap();
+    let sample = |seconds: f64| Sample {
+        epoch: epoch + Seconds::new(seconds),
+        position: Position::new(100.0 + seconds, 0.0, 0.0),
+        velocity: Velocity::new(1.0, 0.0, 0.0),
+    };
+    let table = TabulatedEphemeris::new(499, vec![sample(0.0), sample(60.0)]).unwrap();
+    let trajectory: &dyn Trajectory<Sample, TDB, Error = _> = &table;
+    let actual = trajectory.evaluate(epoch + Seconds::new(30.0)).unwrap();
+    let expected = sample(30.0);
+    assert_eq!(actual.epoch, expected.epoch);
+    assert_eq!(actual.position, expected.position);
+    assert_eq!(actual.velocity, expected.velocity);
+    assert!(trajectory.evaluate(epoch + Seconds::new(61.0)).is_err());
+}
+
+#[test]
+fn atmosphere_reuses_one_epoch_dependent_provider_across_consumers() {
+    use siderust::astro::dynamics::{
+        AltitudeModel, AtmosphereRequest, AtmosphereRotation, DensityProvider,
+    };
+    use siderust::mission::environment::{
+        atmosphere_density, EarthRotation, EnvironmentInputs, GravityFrame,
+    };
+    use siderust::qtty::{KilogramsPerCubicMeter, Pascals};
+
+    struct AtEpoch;
+    impl DensityProvider for AtEpoch {
+        fn name(&self) -> &'static str {
+            "epoch fixture"
+        }
+        fn density_at(
+            &self,
+            request: &AtmosphereRequest,
+        ) -> Result<KilogramsPerCubicMeter, DynamicsError> {
+            assert_eq!(request.position().x(), Kilometers::new(RADIUS_KM));
+            assert_eq!(request.altitude_model(), AltitudeModel::Wgs84Identity);
+            if request.epoch() != origin() {
+                return Err(DynamicsError::MissingProvider(ProviderKind::Atmosphere));
+            }
+            Ok(KilogramsPerCubicMeter::new(1e-12))
+        }
+    }
+    let ctx = DynamicsContext::builder()
+        .with_atmosphere(std::sync::Arc::new(AtEpoch))
+        .build();
+    let inputs = EnvironmentInputs::new(
+        AltitudeModel::Wgs84Identity,
+        AtmosphereRotation::Inertial,
+        GravityFrame::InertialZonal,
+        EarthRotation::DeltaT,
+        Pascals::new(4.56e-6),
+        Kilometers::new(149_597_870.7),
+    )
+    .with_context(&ctx);
+    let mut state = circular::<ICRS>();
+    let density = atmosphere_density(&state, &inputs).unwrap();
+    let invalid = siderust::astro::dynamics::ConstantDensity {
+        rho: KilogramsPerCubicMeter::new(-1.0),
+    };
+    let request = AtmosphereRequest::new(
+        &siderust::trajectory::icrs_to_gcrs_axes(&state),
+        AltitudeModel::Wgs84Identity,
+    )
+    .unwrap();
+    assert!(matches!(
+        request.density(&invalid),
+        Err(DynamicsError::InvalidDensity { .. })
+    ));
+    assert_eq!(density.value(), 1e-12);
+    #[cfg(feature = "dsst")]
+    {
+        let air = siderust::astro::dsst::air_sample(
+            ctx.require_atmosphere().unwrap().as_ref(),
+            &state,
+            AltitudeModel::Wgs84Identity,
+            AtmosphereRotation::Inertial,
+        )
+        .unwrap();
+        assert_eq!(air.density, density);
+    }
+    state.epoch = origin() + Seconds::new(1.0);
+    assert!(atmosphere_density(&state, &inputs).is_err());
 }

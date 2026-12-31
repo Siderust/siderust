@@ -9,7 +9,7 @@ use core::fmt;
 
 use principia::{PrincipiaError, PropagationError};
 
-use crate::qtty::Kilometers;
+use crate::qtty::{KilogramsPerCubicMeter, Kilometers};
 
 /// Lightweight `core::error::Error` carrier for opaque provider failures.
 #[derive(Debug)]
@@ -114,6 +114,11 @@ pub enum DynamicsError {
         /// Spherical-harmonic order `m`.
         order: u16,
     },
+    /// The atmosphere returned a negative or nonfinite mass density.
+    InvalidDensity {
+        /// Rejected density in kg/m³.
+        density: KilogramsPerCubicMeter,
+    },
     /// The spacecraft is below the planetary surface (altitude < 0).
     AltitudeBelowSurface {
         /// Computed altitude, negative below the surface.
@@ -159,6 +164,9 @@ impl DynamicsError {
             Self::EOPUnavailable { .. } => PrincipiaError::ContextDataUnavailable { what: "eop" },
             Self::GravityCoefficientUnavailable { degree, order } => {
                 PrincipiaError::GravityCoefficientUnavailable { degree, order }
+            }
+            Self::InvalidDensity { .. } => {
+                PrincipiaError::ContextDataUnavailable { what: "atmosphere" }
             }
             Self::AltitudeBelowSurface { .. } => PrincipiaError::DegenerateGeometry {
                 reason: "altitude below surface",
@@ -252,6 +260,7 @@ impl fmt::Display for DynamicsError {
                     "gravity coefficient C_{degree},{order} not available in current model"
                 )
             }
+            Self::InvalidDensity { density } => write!(f, "invalid atmospheric density {density}"),
             Self::AltitudeBelowSurface { altitude } => {
                 write!(
                     f,

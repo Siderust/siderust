@@ -37,5 +37,6 @@ pub use crate::event::altitude::{
 pub use crate::event::azimuth::AzimuthProvider;
 pub use crate::time::{Interval, JulianDate, ModifiedJulianDate, Time, J2000, JD, MJD, TT, UTC};
 pub use crate::trajectory::{
-    BoundedTrajectory, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory, StateTrajectory,
+    BoundedTrajectory, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory,
+    StateTrajectory, Trajectory,
 };

@@ -45,6 +45,16 @@ where
 }
 
 /// One body's tabulated Cartesian ephemeris.
+///
+/// ```compile_fail,E0308
+/// use siderust::coordinates::{centers::Barycentric, frames::ICRS};
+/// use siderust::ephemeris::tabulated::TabulatedEphemeris;
+/// use siderust::trajectory::Trajectory;
+/// use siderust::time::{Time, TT};
+/// fn wrong_scale(table: &TabulatedEphemeris<Barycentric, ICRS>, epoch: Time<TT>) {
+///     let _ = table.evaluate(epoch);
+/// }
+/// ```
 pub struct TabulatedEphemeris<C, F>
 where
     C: ReferenceCenter<Params = ()>,
@@ -52,6 +62,18 @@ where
 {
     body_naif_id: i32,
     table: CubicHermiteTable<qtty::Second, Position<C, F, Kilometer>>,
+}
+
+impl<C, F> crate::trajectory::Trajectory<TabulatedCartesianState<C, F>, TDB>
+    for TabulatedEphemeris<C, F>
+where
+    C: ReferenceCenter<Params = ()>,
+    F: ReferenceFrame,
+{
+    type Error = InterpolationError;
+    fn evaluate(&self, epoch: Time<TDB>) -> Result<TabulatedCartesianState<C, F>, Self::Error> {
+        self.state_at(epoch)
+    }
 }
 
 impl<C, F> TabulatedEphemeris<C, F>

@@ -220,6 +220,29 @@ pub trait AttitudeTrajectory<B: ReferenceFrame, F: InertialFrame, S: ContinuousS
     ) -> Result<AttitudeSample<B, F, S>, AttitudeError>;
 }
 
+impl<B, F, S, P> crate::trajectory::Trajectory<AttitudeSample<B, F, S>, S> for P
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    S: ContinuousScale,
+    P: AttitudeTrajectory<B, F, S> + ?Sized,
+{
+    type Error = AttitudeError;
+    fn evaluate(&self, epoch: Time<S>) -> Result<AttitudeSample<B, F, S>, Self::Error> {
+        self.attitude_at(epoch, EventSide::Right)
+    }
+    fn evaluate_on(
+        &self,
+        epoch: Time<S>,
+        side: EventSide,
+    ) -> Result<AttitudeSample<B, F, S>, Self::Error> {
+        self.attitude_at(epoch, side)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<S>> {
+        self.attitude_boundaries()
+    }
+}
+
 /// Adapts a borrowed or owned pointer to a Principia attitude provider.
 ///
 /// Wrap a reference, box or shared pointer with [`Self::new`]. If the
@@ -813,6 +836,22 @@ impl<B: ReferenceFrame> CoupledSample<B> {
 /// Orbital and attitude contracts of products that carry both states.
 macro_rules! orbit_contracts {
     (impl[$($generic:ident),+] $product:ty $(, boundaries = $cuts:ident)? where { $($bounds:tt)+ }) => {
+        impl<$($generic),+> crate::trajectory::Trajectory<CoupledSample<B>> for $product
+        where
+            $($bounds)+
+        {
+            type Error = AttitudeError;
+            fn evaluate(&self, epoch: Time<TT>) -> Result<CoupledSample<B>, Self::Error> {
+                self.sample_at(epoch, EventSide::Right)
+            }
+            fn evaluate_on(&self, epoch: Time<TT>, side: EventSide) -> Result<CoupledSample<B>, Self::Error> {
+                self.sample_at(epoch, side)
+            }
+            fn sample_boundaries(&self) -> Vec<Time<TT>> {
+                self.attitude_boundaries()
+            }
+        }
+
         impl<$($generic),+> GeocentricTrajectory for $product
         where
             $($bounds)+

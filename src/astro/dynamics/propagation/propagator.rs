@@ -17,8 +17,8 @@
 //! compile time, consistent with the codebase's type-level model-selection
 //! convention.
 //!
-//! `PropagatorConfig` carries tolerances, output cadence, and step bounds
-//! independent of the integrator choice.
+//! The integrator owns its tolerances. `PropagatorConfig` controls step
+//! bounds and event sampling. Trajectory construction selects node spacing.
 //!
 //! [`Propagator::trajectory`] turns a propagation into a
 //! [`StateTrajectory`](crate::trajectory::StateTrajectory) that visibility,

@@ -9,20 +9,16 @@ use affn::cartesian::Vector;
 use principia::{AccelerationModel, PrincipiaError};
 
 use crate::astro::dynamics::context::DynamicsContext;
-use crate::astro::dynamics::density::geodetic_altitude;
+use crate::astro::dynamics::density::{AltitudeModel, AtmosphereRequest};
 use crate::astro::dynamics::errors::DynamicsError;
 use crate::astro::dynamics::state::{Acceleration, AccelerationUnit, OrbitState};
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::GCRS;
 use crate::ext_qtty::dynamics::InverseSecond;
-use crate::qtty::unit::Kilometer;
-use crate::qtty::{AreaToMass, DragCoefficient, InverseSeconds, Kilometers, Ratios};
+use crate::qtty::{AreaToMass, DragCoefficient, InverseSeconds};
 use crate::time::TT;
 
 use super::OMEGA_EARTH_RAD_S;
-
-const WGS84_A_KM: f64 = 6_378.137;
-const WGS84_F: f64 = 1.0 / 298.257_223_563;
 
 /// Cannonball atmospheric drag force model.
 ///
@@ -78,13 +74,11 @@ impl AccelerationModel<DynamicsContext, TT, Geocentric, GCRS> for DragForce {
         let provider = ctx
             .require_atmosphere()
             .map_err(DynamicsError::into_principia)?;
-        let pos_typed: &affn::cartesian::Position<Geocentric, GCRS, Kilometer> = &s.position;
-        let h = geodetic_altitude(pos_typed, Kilometers::new(WGS84_A_KM), Ratios::new(WGS84_F));
-        if h.value() < 0.0 {
-            return Err(DynamicsError::AltitudeBelowSurface { altitude: h }.into_principia());
-        }
-        let rho = provider
-            .density(h)
+        let request = AtmosphereRequest::new(s, AltitudeModel::Wgs84Identity).map_err(|error| {
+            DynamicsError::AtmosphereProviderError(alloc::boxed::Box::new(error)).into_principia()
+        })?;
+        let rho = request
+            .density(provider.as_ref())
             .map_err(DynamicsError::into_principia)?
             .value();
         let rx = s.position.x().value();

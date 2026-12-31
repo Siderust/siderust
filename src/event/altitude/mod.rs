@@ -150,7 +150,8 @@ pub use provider::AltitudeProvider;
 // ---------------------------------------------------------------------------
 
 pub use orbital::{
-    InvalidOrbitalSearchStep, LookAngles, OrbitalAltitudeError, OrbitalAltitudeTarget,
+    InvalidOrbitalSearchStep, LookAngles, LookWindowError, OrbitalAltitudeError,
+    OrbitalAltitudeTarget,
 };
 pub use try_provider::{
     try_above_threshold, try_altitude_ranges, try_below_threshold, try_crossings, try_culminations,

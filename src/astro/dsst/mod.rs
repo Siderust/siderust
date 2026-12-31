@@ -61,7 +61,7 @@ use apside::{
 use principia::{GravityFieldProvider, PrincipiaError};
 
 use crate::astro::dynamics::density::{
-    AltitudeModel, AtmospherePolicyError, AtmosphereRotation, DensityProvider,
+    AltitudeModel, AtmospherePolicyError, AtmosphereRequest, AtmosphereRotation, DensityProvider,
 };
 use crate::astro::dynamics::errors::DynamicsError;
 use crate::astro::dynamics::forces::srp::EclipseModel;
@@ -73,9 +73,7 @@ use crate::astro::era::earth_rotation_angle;
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::{GCRS, ICRS};
 use crate::ephemeris::DynEphemeris;
-use crate::qtty::{
-    unit::Kilometer, GravitationalParameter, KilogramsPerCubicMeter, Kilometers, Pascals,
-};
+use crate::qtty::{unit::Kilometer, GravitationalParameter, Kilometers, Pascals};
 use crate::time::{JulianDate, Time, JD, TT};
 
 mod trajectory;
@@ -139,9 +137,6 @@ pub enum ContextError {
         /// Sampled body.
         body: &'static str,
     },
-    /// The density provider returned a negative or non-finite value.
-    #[error("atmospheric density {0} is not finite and non-negative")]
-    InvalidDensity(KilogramsPerCubicMeter),
     /// The eclipse model returned a factor outside `[0, 1]`.
     #[error("eclipse factor {0} is outside [0, 1]")]
     EclipseFactor(f64),
@@ -353,14 +348,8 @@ pub fn air_sample<P: DensityProvider + ?Sized>(
     rotation: AtmosphereRotation,
 ) -> Result<Air<ICRS>, ContextError> {
     let relative = rotation.relative_velocity(state)?;
-    let height = altitude.altitude(&state.position)?;
-    if height.value() < 0.0 {
-        return Err(DynamicsError::AltitudeBelowSurface { altitude: height }.into());
-    }
-    let density = atmosphere.density(height)?;
-    if !density.is_finite() || density.value() < 0.0 {
-        return Err(ContextError::InvalidDensity(density));
-    }
+    let request = AtmosphereRequest::new(&crate::trajectory::icrs_to_gcrs_axes(state), altitude)?;
+    let density = request.density(atmosphere)?;
     Ok(Air { density, relative })
 }
 

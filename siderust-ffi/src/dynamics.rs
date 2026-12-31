@@ -49,7 +49,7 @@ use principia::integrators::dop853_propagate;
 use principia::PrincipiaError;
 use qtty::tolerances::IntegratorTolerances;
 use siderust::astro::dynamics::context::{DynamicsContext, DynamicsContextBuilder};
-use siderust::astro::dynamics::density::DensityProvider;
+use siderust::astro::dynamics::density::{AltitudeDensity, DensityProvider};
 use siderust::astro::dynamics::errors::{DynamicsError, ProviderKind};
 use siderust::astro::dynamics::forces::TwoBody;
 use siderust::astro::dynamics::gravity::GravityFieldProvider;
@@ -230,8 +230,8 @@ struct FfiDensityProvider {
     vtable: SiderustAtmosphereVtable,
 }
 
-impl DensityProvider for FfiDensityProvider {
-    fn name(&self) -> &'static str {
+impl AltitudeDensity for FfiDensityProvider {
+    fn model_name(&self) -> &'static str {
         "ffi_atmosphere"
     }
 
