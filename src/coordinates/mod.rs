@@ -47,6 +47,25 @@
 //! Use [`Geodetic::<ECEF>::from_canonical`](affn::ellipsoidal::Position::from_canonical)
 //! to validate geographic coordinates before constructing topocentric positions.
 //!
+//! Positions with different centers cannot be subtracted, and quantities with
+//! different dimensions cannot be mixed:
+//!
+//! ```compile_fail,E0308
+//! use siderust::coordinates::{cartesian::Position, centers::{Geocentric, Heliocentric}, frames::ICRS};
+//! use siderust::qtty::unit::Kilometer;
+//! fn mixed(
+//!     a: Position<Geocentric, ICRS, Kilometer>,
+//!     b: Position<Heliocentric, ICRS, Kilometer>,
+//! ) {
+//!     let _ = a - b;
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! use siderust::qtty::{Kilometers, Seconds};
+//! let _ = Kilometers::new(1.0) + Seconds::new(1.0);
+//! ```
+//!
 //! ## Module Organization
 //!
 //! The coordinate system is organized into several modules:
