@@ -52,15 +52,15 @@ pub fn propagate(tle: &TLE, time: TimeContext, offset: Minutes) -> Result<TemeSt
 ///
 /// The caller selects the Earth orientation. Trajectory and orientation
 /// failures stay distinct in the result.
-pub fn elevation<T>(
+pub fn elevation<T, F: siderust::affn::ReferenceFrame>(
     orbit: T,
     site: &Geodetic<ECEF>,
     tt: ModifiedJulianDate,
     provider: impl EopProvider,
 ) -> Result<Radians, OrbitalAltitudeError<T::Error>>
 where
-    T: BoundedTrajectory,
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    T: BoundedTrajectory<F>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     OrbitalAltitudeTarget::with_eop(orbit, provider)
         .try_look_angles_at(site, tt)
@@ -94,11 +94,10 @@ mod tests {
 
     impl core::error::Error for PastEnd {}
 
-    impl GeocentricTrajectory for Truncated {
-        type Frame = GCRS;
+    impl siderust::trajectory::Trajectory<Position<Geocentric, GCRS, Kilometer>> for Truncated {
         type Error = PastEnd;
 
-        fn position_at(
+        fn evaluate(
             &self,
             epoch: Time<TT>,
         ) -> Result<Position<Geocentric, GCRS, Kilometer>, PastEnd> {
@@ -109,7 +108,7 @@ mod tests {
         }
     }
 
-    impl BoundedTrajectory for Truncated {
+    impl BoundedTrajectory<GCRS> for Truncated {
         fn motion_bounds(&self) -> OrbitMotionBounds {
             self.0.motion_bounds()
         }

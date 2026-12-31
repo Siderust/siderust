@@ -18,8 +18,7 @@ use crate::coordinates::frames::GCRS;
 use crate::qtty::{unit::Kilometer, Second};
 use crate::time::{Time, TT};
 use crate::trajectory::{
-    FiniteTrajectory, GeocentricTrajectory, NonRotatingFrame, StateTrajectory, Validity,
-    ValidityError,
+    FiniteTrajectory, NonRotatingFrame, StateTrajectory, Validity, ValidityError,
 };
 
 /// Numerical trajectory failure.
@@ -153,8 +152,8 @@ where
                     spacing: node_spacing,
                 });
             }
-            node = self.propagate(node, target - node.epoch)?;
-            node.epoch = target;
+            use super::PropagateTo;
+            node = self.propagate_to(&node, target)?;
             nodes.push(node);
             index += 1.0;
         }
@@ -180,30 +179,29 @@ where
     }
 }
 
-impl<I, F, FM> GeocentricTrajectory for NumericalTrajectory<'_, I, F, FM>
+impl<I, F, FM> crate::trajectory::Trajectory<Position<Geocentric, F, Kilometer>>
+    for NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
     F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
-    type Frame = F;
     type Error = NumericalTrajectoryError;
 
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+    fn evaluate(&self, epoch: Time<TT>) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
         Ok(self.state_at(epoch)?.position)
     }
 }
 
-impl<I, F, FM> StateTrajectory for NumericalTrajectory<'_, I, F, FM>
+impl<I, F, FM> crate::trajectory::Trajectory<OrbitState<Geocentric, F>>
+    for NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
     F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
-    fn state_at(&self, epoch: Time<TT>) -> Result<OrbitState<Geocentric, F>, Self::Error> {
+    type Error = NumericalTrajectoryError;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<OrbitState<Geocentric, F>, Self::Error> {
         if !self.validity.contains(epoch) {
             return Err(NumericalTrajectoryError::OutsideCoverage {
                 epoch,
@@ -215,9 +213,8 @@ where
         if node.epoch == epoch {
             return Ok(node);
         }
-        let mut state = self.propagator.propagate(node, epoch - node.epoch)?;
-        state.epoch = epoch;
-        Ok(state)
+        use super::PropagateTo;
+        Ok(self.propagator.propagate_to(&node, epoch)?)
     }
 }
 
@@ -238,7 +235,7 @@ mod tests {
     use crate::astro::dynamics::forces::{TwoBody, GM_EARTH};
     use crate::astro::dynamics::propagation::{Dop853Propagator, PropagatorConfig};
     use crate::astro::dynamics::{Position, Velocity};
-    use crate::trajectory::KeplerTrajectory;
+    use crate::trajectory::{GeocentricTrajectory, KeplerTrajectory};
 
     fn propagator() -> Dop853Propagator {
         let config = PropagatorConfig::default();

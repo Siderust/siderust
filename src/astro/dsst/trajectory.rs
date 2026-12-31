@@ -47,7 +47,7 @@ use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::{GCRS, ICRS};
 use crate::qtty::{unit::Kilometer, GravitationalParameter};
 use crate::time::{Time, TT};
-use crate::trajectory::{gcrs_to_icrs_axes, GeocentricTrajectory, StateTrajectory};
+use crate::trajectory::{gcrs_to_icrs_axes, GeocentricTrajectory};
 
 /// Numerical policy for mean propagation and osculating conversion.
 ///
@@ -246,11 +246,10 @@ impl<'m> DsstTrajectory<'m> {
     }
 }
 
-impl GeocentricTrajectory for DsstTrajectory<'_> {
-    type Frame = ICRS;
+impl crate::trajectory::Trajectory<Position<Geocentric, ICRS, Kilometer>> for DsstTrajectory<'_> {
     type Error = DsstTrajectoryError;
 
-    fn position_at(
+    fn evaluate(
         &self,
         epoch: Time<TT>,
     ) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
@@ -258,12 +257,13 @@ impl GeocentricTrajectory for DsstTrajectory<'_> {
     }
 }
 
-impl StateTrajectory for DsstTrajectory<'_> {
+impl crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, ICRS>> for DsstTrajectory<'_> {
+    type Error = DsstTrajectoryError;
     /// Kinematic derivative of the reconstructed position, computed with a
     /// centered 1 s TT stencil. This second-order approximation requires
     /// coverage of both sides of the epoch. Use [`Self::osculating_at`] for
     /// the velocity of the osculating conic at this epoch.
-    fn state_at(
+    fn evaluate(
         &self,
         epoch: Time<TT>,
     ) -> Result<DynamicsState<TT, Geocentric, ICRS>, Self::Error> {

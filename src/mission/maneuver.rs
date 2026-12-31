@@ -39,7 +39,6 @@ use apside::{
     impulsive::{Impulse, Increment, Mode, Trigger},
     problem::KeplerProblem,
     sequence::{Action, Conflict, Outcome, Plan, Policy, Receipt, Report},
-    state::CartesianState,
 };
 use principia::state::Velocity;
 use principia::{
@@ -58,8 +57,7 @@ use crate::coordinates::centers::Geocentric;
 use crate::qtty::{Kilometer, KmPerSeconds};
 use crate::time::{Time, TT};
 use crate::trajectory::{
-    EventSide, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory, StateTrajectory,
-    Validity, ValidityError,
+    EventSide, FiniteTrajectory, PiecewiseTrajectory, StateTrajectory, Validity, ValidityError,
 };
 
 /// Propagator families considered by the maneuver capability check.
@@ -572,24 +570,25 @@ impl<F: InertialFrame> crate::trajectory::Trajectory<MassiveState<TT, Geocentric
     }
 }
 
-impl<F: InertialFrame> GeocentricTrajectory for ManeuverTrajectory<F> {
-    type Frame = F;
+impl<F: InertialFrame> crate::trajectory::Trajectory<Position<Geocentric, F, Kilometer>>
+    for ManeuverTrajectory<F>
+{
     type Error = ManeuverError;
 
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+    fn evaluate(&self, epoch: Time<TT>) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
         Ok(self.state_at(epoch)?.position)
     }
 }
 
-impl<F: InertialFrame> StateTrajectory for ManeuverTrajectory<F> {
-    fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+impl<F: InertialFrame> crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, F>>
+    for ManeuverTrajectory<F>
+{
+    type Error = ManeuverError;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
         self.state_on(epoch, self.reset_side)
     }
 
-    fn state_on(
+    fn evaluate_on(
         &self,
         epoch: Time<TT>,
         side: EventSide,
@@ -598,7 +597,7 @@ impl<F: InertialFrame> StateTrajectory for ManeuverTrajectory<F> {
     }
 
     /// Impulse epochs and finite-burn ignition and cutoff epochs.
-    fn boundaries(&self) -> Vec<Time<TT>> {
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
         let mut epochs: Vec<_> = self
             .resets
             .iter()
@@ -616,7 +615,10 @@ impl<F: InertialFrame> FiniteTrajectory for ManeuverTrajectory<F> {
     }
 }
 
-impl<F: InertialFrame> PiecewiseTrajectory for ManeuverTrajectory<F> {}
+impl<F: InertialFrame> PiecewiseTrajectory<DynamicsState<TT, Geocentric, F>>
+    for ManeuverTrajectory<F>
+{
+}
 
 /// Propagate `initial` to `end` while executing `schedule`.
 ///
@@ -662,10 +664,12 @@ pub fn propagate_schedule<F: InertialFrame>(
 /// owns mass and applies impulses. A coast must preserve mass and must not
 /// introduce unreported discontinuities within a step.
 pub trait Coast<F: InertialFrame> {
-    /// Advance from the supplied state to a later epoch.
+    /// Advance from the supplied state to a later epoch. The mass includes
+    /// all preceding resets. Mass-dependent models must derive their force
+    /// parameters from it. The returned motion leaves the mass unchanged.
     fn advance(
         &self,
-        state: &OrbitState<Geocentric, F>,
+        state: &MassiveState<TT, Geocentric, F>,
         epoch: Time<TT>,
     ) -> Result<OrbitState<Geocentric, F>, ManeuverError>;
 }
@@ -673,15 +677,20 @@ pub trait Coast<F: InertialFrame> {
 impl<F: InertialFrame> Coast<F> for KeplerProblem<Geocentric, F> {
     fn advance(
         &self,
-        state: &OrbitState<Geocentric, F>,
+        state: &MassiveState<TT, Geocentric, F>,
         epoch: Time<TT>,
     ) -> Result<OrbitState<Geocentric, F>, ManeuverError> {
-        let cartesian = CartesianState::new(state.position, state.velocity);
-        let next = self.propagate(&cartesian, epoch - state.epoch)?;
-        Ok(DynamicsState::new(epoch, next.position, next.velocity))
+        Ok(crate::astro::dynamics::propagation::kepler_step(
+            self,
+            &state.motion,
+            epoch,
+        )?)
     }
 }
 
+/// The prepared numerical model uses its configured parameters unchanged.
+/// For a force that depends on changing mass, implement Coast and update
+/// the force parameters from the supplied mass before integrating.
 impl<I, F, FM> Coast<F> for Propagator<I, Geocentric, F, FM>
 where
     F: InertialFrame + crate::trajectory::NonRotatingFrame,
@@ -690,10 +699,11 @@ where
 {
     fn advance(
         &self,
-        state: &OrbitState<Geocentric, F>,
+        state: &MassiveState<TT, Geocentric, F>,
         epoch: Time<TT>,
     ) -> Result<OrbitState<Geocentric, F>, ManeuverError> {
-        Ok(self.propagate(*state, epoch - state.epoch)?)
+        use crate::astro::dynamics::propagation::PropagateTo;
+        Ok(self.propagate_to(&state.motion, epoch)?)
     }
 }
 
@@ -908,7 +918,7 @@ impl<F: InertialFrame, P: Coast<F> + ?Sized> Engine<'_, F, P> {
             if next <= cursor {
                 return Err(ManeuverError::InvalidCoast);
             }
-            let motion = self.coast.advance(&self.state.motion, next)?;
+            let motion = self.coast.advance(&self.state, next)?;
             if motion.epoch != next || !motion.is_finite() {
                 return Err(ManeuverError::InvalidCoast);
             }
@@ -946,7 +956,7 @@ struct BuiltInCoast {
 impl<F: InertialFrame> Coast<F> for BuiltInCoast {
     fn advance(
         &self,
-        state: &OrbitState<Geocentric, F>,
+        state: &MassiveState<TT, Geocentric, F>,
         epoch: Time<TT>,
     ) -> Result<OrbitState<Geocentric, F>, ManeuverError> {
         match self.propagator {
@@ -954,13 +964,14 @@ impl<F: InertialFrame> Coast<F> for BuiltInCoast {
                 KeplerProblem::<Geocentric, F>::new(self.mu).advance(state, epoch)
             }
             PropagatorKind::Numerical => {
-                let cfg = PropagationConfig::<(), TT, Geocentric, F>::new(state.epoch, epoch)
-                    .with_tolerances(self.policy.tolerances)
-                    .with_max_steps(self.policy.max_steps);
+                let cfg =
+                    PropagationConfig::<(), TT, Geocentric, F>::new(state.motion.epoch, epoch)
+                        .with_tolerances(self.policy.tolerances)
+                        .with_max_steps(self.policy.max_steps);
                 let result = propagate(
                     &Dop853::new(self.policy.tolerances),
                     &TwoBody::new(self.mu),
-                    *state,
+                    state.motion,
                     &cfg,
                     &(),
                 )?;

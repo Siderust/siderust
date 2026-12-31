@@ -61,6 +61,7 @@ where
     F: ReferenceFrame,
 {
     body_naif_id: i32,
+    validity: crate::trajectory::Validity<TDB>,
     table: CubicHermiteTable<qtty::Second, Position<C, F, Kilometer>>,
 }
 
@@ -73,6 +74,28 @@ where
     type Error = InterpolationError;
     fn evaluate(&self, epoch: Time<TDB>) -> Result<TabulatedCartesianState<C, F>, Self::Error> {
         self.state_at(epoch)
+    }
+}
+
+impl<C, F> crate::trajectory::FiniteTrajectory<TDB> for TabulatedEphemeris<C, F>
+where
+    C: ReferenceCenter<Params = ()>,
+    F: ReferenceFrame,
+{
+    fn validity(&self) -> crate::trajectory::Validity<TDB> {
+        self.validity
+    }
+}
+
+impl<C, F> crate::trajectory::Trajectory<Position<C, F, Kilometer>, TDB>
+    for TabulatedEphemeris<C, F>
+where
+    C: ReferenceCenter<Params = ()>,
+    F: ReferenceFrame,
+{
+    type Error = InterpolationError;
+    fn evaluate(&self, epoch: Time<TDB>) -> Result<Position<C, F, Kilometer>, Self::Error> {
+        Ok(self.state_at(epoch)?.position)
     }
 }
 
@@ -94,9 +117,18 @@ where
                 derivative: state.velocity,
             })
             .collect();
+        let table = CubicHermiteTable::new(nodes)?;
+        let samples = table.samples();
+        let start = seconds_to_time_tdb(samples[0].abscissa.value())
+            .map_err(|_| InterpolationError::NonFiniteAbscissa)?;
+        let end = seconds_to_time_tdb(samples[samples.len() - 1].abscissa.value())
+            .map_err(|_| InterpolationError::NonFiniteAbscissa)?;
+        let validity = crate::trajectory::Validity::new(start, end)
+            .map_err(|_| InterpolationError::InvalidSegmentWidth)?;
         Ok(Self {
             body_naif_id,
-            table: CubicHermiteTable::new(nodes)?,
+            table,
+            validity,
         })
     }
 
@@ -107,10 +139,7 @@ where
 
     /// Returns the first and last supported epochs.
     pub fn coverage(&self) -> Result<(Time<TDB>, Time<TDB>), TabulatedEphemerisError> {
-        let samples = self.table.samples();
-        let start = samples[0].abscissa.value();
-        let stop = samples[samples.len() - 1].abscissa.value();
-        Ok((seconds_to_time_tdb(start)?, seconds_to_time_tdb(stop)?))
+        Ok((self.validity.start(), self.validity.end()))
     }
 
     /// Evaluates this ephemeris at a typed TDB epoch.
@@ -118,7 +147,15 @@ where
         &self,
         epoch: Time<TDB>,
     ) -> Result<TabulatedCartesianState<C, F>, InterpolationError> {
-        let evaluated = self.table.evaluate(epoch.to::<tempoch::J2000s>().raw())?;
+        let seconds = epoch.to::<tempoch::J2000s>().raw();
+        if !self.validity.contains(epoch) {
+            return Err(InterpolationError::OutOfRange {
+                requested_raw: seconds.value(),
+                min_raw: self.validity.start().to::<tempoch::J2000s>().raw().value(),
+                max_raw: self.validity.end().to::<tempoch::J2000s>().raw().value(),
+            });
+        }
+        let evaluated = self.table.evaluate(seconds)?;
         Ok(TabulatedCartesianState {
             epoch,
             position: evaluated.value,

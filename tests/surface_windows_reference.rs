@@ -20,7 +20,6 @@ use siderust::qtty::{
     Degrees, Kilometers, Radians, Seconds,
 };
 use siderust::time::{Interval, ModifiedJulianDate, Time, TT};
-use siderust::trajectory::GeocentricTrajectory;
 
 mod reference {
     include!("reference_data/surface_windows_geographiclib.rs");
@@ -46,14 +45,10 @@ struct Track {
     r: f64,
 }
 
-impl GeocentricTrajectory for Track {
-    type Frame = ECEF;
+impl siderust::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for Track {
     type Error = core::convert::Infallible;
 
-    fn position_at(
-        &self,
-        t: Time<TT>,
-    ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
+    fn evaluate(&self, t: Time<TT>) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
         let (s, c) = (self.lon + seconds(t)).to_radians().sin_cos();
         let (z, h) = self.lat.to_radians().sin_cos();
         Ok(Position::new(self.r * h * c, self.r * h * s, self.r * z))

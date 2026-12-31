@@ -129,11 +129,10 @@ struct GroundTrack;
 #[error("sample file ends at {0} s")]
 struct EndOfFile(f64);
 
-impl GeocentricTrajectory for GroundTrack {
-    type Frame = ECEF;
+impl siderust::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for GroundTrack {
     type Error = EndOfFile;
 
-    fn position_at(
+    fn evaluate(
         &self,
         epoch: Time<TT>,
     ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
@@ -147,13 +146,13 @@ impl GeocentricTrajectory for GroundTrack {
 }
 
 macro_rules! capabilities {
-    ($type:ty) => {
+    ($type:ty, $frame:ty) => {
         [
-            implements!($type: GeocentricTrajectory),
-            implements!($type: StateTrajectory),
-            implements!($type: BoundedTrajectory),
+            implements!($type: GeocentricTrajectory<$frame>),
+            implements!($type: StateTrajectory<$frame>),
+            implements!($type: BoundedTrajectory<$frame>),
             implements!($type: FiniteTrajectory),
-            implements!($type: PiecewiseTrajectory),
+            implements!($type: PiecewiseTrajectory<State<$frame>>),
         ]
     };
 }
@@ -165,22 +164,25 @@ fn providers_claim_only_the_capabilities_they_support() {
     type Numerical<'p> = NumericalTrajectory<'p, Dop853, GCRS, TwoBody>;
 
     // Columns: position, state, bounds, finite, piecewise.
-    assert_eq!(capabilities!(GroundTrack), [Y, N, N, N, N]);
-    assert_eq!(capabilities!(State<GCRS>), [Y, Y, N, N, N]);
-    assert_eq!(capabilities!(KeplerTrajectory<GCRS>), [Y, Y, Y, N, N]);
-    assert_eq!(capabilities!(TlePropagator), [Y, Y, N, N, N]);
-    assert_eq!(capabilities!(Numerical<'static>), [Y, Y, N, Y, N]);
-    assert_eq!(capabilities!(ManeuverTrajectory<ICRS>), [Y, Y, N, Y, Y]);
-    assert_eq!(capabilities!(Coupled), [Y, Y, N, Y, N]);
-    assert_eq!(capabilities!(Prescribed), [Y, Y, N, Y, Y]);
+    assert_eq!(capabilities!(GroundTrack, ECEF), [Y, N, N, N, N]);
+    assert_eq!(capabilities!(State<GCRS>, GCRS), [Y, Y, N, N, N]);
+    assert_eq!(capabilities!(KeplerTrajectory<GCRS>, GCRS), [Y, Y, Y, N, N]);
+    assert_eq!(capabilities!(TlePropagator, TEME), [Y, Y, N, N, N]);
+    assert_eq!(capabilities!(Numerical<'static>, GCRS), [Y, Y, N, Y, N]);
+    assert_eq!(
+        capabilities!(ManeuverTrajectory<ICRS>, ICRS),
+        [Y, Y, N, Y, Y]
+    );
+    assert_eq!(capabilities!(Coupled, ICRS), [Y, Y, N, Y, N]);
+    assert_eq!(capabilities!(Prescribed, ICRS), [Y, Y, N, Y, Y]);
     // One continuous arc is no longer piecewise.
     assert_eq!(
-        capabilities!(Segment<'static, ManeuverTrajectory<ICRS>>),
+        capabilities!(Segment<'static, ManeuverTrajectory<ICRS>>, ICRS),
         [Y, Y, N, Y, N]
     );
     #[cfg(feature = "dsst")]
     assert_eq!(
-        capabilities!(siderust::astro::dsst::DsstTrajectory<'static>),
+        capabilities!(siderust::astro::dsst::DsstTrajectory<'static>, ICRS),
         [Y, Y, N, N, N]
     );
 
@@ -193,20 +195,23 @@ fn providers_claim_only_the_capabilities_they_support() {
 #[test]
 fn capabilities_survive_pointers_erasure_and_frame_changes() {
     type Plan = ManeuverTrajectory<ICRS>;
-    let all = capabilities!(Plan);
-    assert_eq!(capabilities!(&'static Plan), all);
-    assert_eq!(capabilities!(Box<Plan>), all);
-    assert_eq!(capabilities!(std::sync::Arc<Plan>), all);
-    assert_eq!(capabilities!(ErasedTrajectory<Plan>), all);
-    assert_eq!(capabilities!(InFrame<'static, GCRS, Plan, Context>), all);
+    let all = capabilities!(Plan, ICRS);
+    assert_eq!(capabilities!(&'static Plan, ICRS), all);
+    assert_eq!(capabilities!(Box<Plan>, ICRS), all);
+    assert_eq!(capabilities!(std::sync::Arc<Plan>, ICRS), all);
+    assert_eq!(capabilities!(ErasedTrajectory<Plan>, ICRS), all);
+    assert_eq!(
+        capabilities!(InFrame<'static, GCRS, Plan, Context, ICRS>, GCRS),
+        all
+    );
     // A wrapper never adds a capability.
     assert_eq!(
-        capabilities!(ErasedTrajectory<GroundTrack>),
-        capabilities!(GroundTrack)
+        capabilities!(ErasedTrajectory<GroundTrack>, ECEF),
+        capabilities!(GroundTrack, ECEF)
     );
     assert_eq!(
-        capabilities!(InFrame<'static, GCRS, TlePropagator, Context>),
-        capabilities!(TlePropagator)
+        capabilities!(InFrame<'static, GCRS, TlePropagator, Context, TEME>, GCRS),
+        capabilities!(TlePropagator, TEME)
     );
 }
 
@@ -216,7 +221,9 @@ fn velocity_is_not_rotated_into_a_rotating_frame() {
     assert!(implements!(TEME: QuasiInertialFrame));
     assert!(!implements!(TEME: NonRotatingFrame));
     assert!(!implements!(ECEF: QuasiInertialFrame));
-    assert!(!implements!(InFrame<'static, ECEF, TlePropagator, Context>: StateTrajectory));
+    assert!(
+        !implements!(InFrame<'static, ECEF, TlePropagator, Context, TEME>: StateTrajectory<ECEF>)
+    );
 }
 
 #[test]
@@ -231,7 +238,7 @@ fn sgp4_reaches_gcrs_and_icrs_through_the_same_rotation() {
     let epoch = tle.epoch.to::<TT>();
     let context = Context::from_eop(NullEop);
     let teme = sgp4.state_at(epoch).unwrap();
-    let transformed = InFrame::<GCRS, _, _>::new(&sgp4, &context);
+    let transformed = InFrame::<GCRS, _, _, _>::new(&sgp4, &context);
     let gcrs = transformed.state_at(epoch).unwrap();
     // Independently differentiate the transformed position on a 2 s
     // five-point stencil and compare with its reported kinematic velocity.
@@ -242,7 +249,7 @@ fn sgp4_reaches_gcrs_and_icrs_through_the_same_rotation() {
         transformed.position_at(epoch + h).unwrap() - transformed.position_at(epoch - h).unwrap();
     let velocity = (inner.scale(8.0) - outer).div_quantity(h * 12.0);
     assert!((velocity - gcrs.velocity).magnitude().value() < 5e-7);
-    let icrs = InFrame::<ICRS, _, _>::new(&sgp4, &context)
+    let icrs = InFrame::<ICRS, _, _, _>::new(&sgp4, &context)
         .state_at(epoch)
         .unwrap();
     assert_eq!(gcrs_to_icrs_axes(&gcrs), icrs);
@@ -270,7 +277,18 @@ fn every_state_provider_agrees_on_two_body_motion() {
     let plan = impulse_plan(end - Seconds::new(1.0));
     let context = Context::from_eop(NullEop);
 
-    let fleet: Vec<Box<dyn StateTrajectory<Frame = ICRS, Error = TrajectoryError> + '_>> = vec![
+    trait FleetOrbit:
+        StateTrajectory<ICRS, Error = TrajectoryError>
+        + GeocentricTrajectory<ICRS, Error = TrajectoryError>
+    {
+    }
+    impl<
+            T: StateTrajectory<ICRS, Error = TrajectoryError>
+                + GeocentricTrajectory<ICRS, Error = TrajectoryError>,
+        > FleetOrbit for T
+    {
+    }
+    let fleet: Vec<Box<dyn FleetOrbit + '_>> = vec![
         Box::new(ErasedTrajectory::new(&kepler)),
         Box::new(ErasedTrajectory::new(InFrame::new(&numerical, &context))),
         Box::new(ErasedTrajectory::new(&plan)),
@@ -461,8 +479,12 @@ fn impulse_schedule_accepts_a_prepared_model_and_rejects_stale_results() {
 
     struct Stale;
     impl Coast<ICRS> for Stale {
-        fn advance(&self, state: &State<ICRS>, _: Time<TT>) -> Result<State<ICRS>, ManeuverError> {
-            Ok(*state)
+        fn advance(
+            &self,
+            state: &MassiveState<TT, Geocentric, ICRS>,
+            _: Time<TT>,
+        ) -> Result<State<ICRS>, ManeuverError> {
+            Ok(state.motion)
         }
     }
 
@@ -526,6 +548,10 @@ fn tabular_trajectory_keeps_its_center_and_tdb_scale() {
         velocity: Velocity::new(1.0, 0.0, 0.0),
     };
     let table = TabulatedEphemeris::new(499, vec![sample(0.0), sample(60.0)]).unwrap();
+    assert_eq!(table.validity().end(), epoch + Seconds::new(60.0));
+    let position: Position<Barycentric, ICRS, Kilometer> =
+        table.evaluate(epoch + Seconds::new(30.0)).unwrap();
+    assert_eq!(position, sample(30.0).position);
     let trajectory: &dyn Trajectory<Sample, TDB, Error = _> = &table;
     let actual = trajectory.evaluate(epoch + Seconds::new(30.0)).unwrap();
     let expected = sample(30.0);
@@ -602,4 +628,90 @@ fn atmosphere_reuses_one_epoch_dependent_provider_across_consumers() {
     }
     state.epoch = origin() + Seconds::new(1.0);
     assert!(atmosphere_density(&state, &inputs).is_err());
+}
+
+#[test]
+fn coast_receives_the_mass_after_propellant_consumption() {
+    use siderust::mission::maneuver::{propagate_impulses_with, Coast, ManeuverError};
+    use siderust::principia::mass::Exhaust;
+    use std::cell::Cell;
+
+    struct Recorder(Cell<Kilograms>);
+    impl Coast<ICRS> for Recorder {
+        fn advance(
+            &self,
+            state: &MassiveState<TT, Geocentric, ICRS>,
+            epoch: Time<TT>,
+        ) -> Result<State<ICRS>, ManeuverError> {
+            self.0.set(state.mass.total());
+            siderust::apside::problem::KeplerProblem::new(GM_EARTH).advance(state, epoch)
+        }
+    }
+
+    let burn = origin() + Seconds::new(30.0);
+    let engine = Exhaust::new(
+        Second::new(300.0),
+        siderust::qtty::MetersPerSecondSquared::new(9.80665),
+    )
+    .unwrap();
+    let command = ImpulseCommand::new(1, burn, Velocity::new(0.0, 0.0, 0.05)).with_engine(engine);
+    let schedule = ManeuverSchedule::new(vec![command], Vec::new(), Policy::Reject).unwrap();
+    let recorder = Recorder(Cell::new(Kilograms::new(0.0)));
+    let plan = propagate_impulses_with(
+        MassiveState {
+            motion: circular::<ICRS>(),
+            mass: Mass::new(Kilograms::new(500.0), None).unwrap(),
+        },
+        burn + Seconds::new(30.0),
+        &schedule,
+        &recorder,
+        Second::new(30.0),
+        EventSide::Right,
+    )
+    .unwrap();
+    assert!(plan.status().is_complete());
+    assert!(recorder.0.get() < Kilograms::new(500.0));
+    assert_eq!(recorder.0.get(), plan.resets()[0].right.mass.total());
+}
+
+#[test]
+fn external_position_projection_composes_with_visibility_and_erasure() {
+    type Sample = Position<Geocentric, ECEF, Kilometer>;
+    let provider: std::sync::Arc<dyn Trajectory<Sample, Error = EndOfFile>> =
+        std::sync::Arc::new(GroundTrack);
+    let target = OrbitalAltitudeTarget::heuristic(
+        ErasedTrajectory::new(provider),
+        NullEop,
+        Seconds::new(10.0),
+    )
+    .unwrap();
+    assert!(target
+        .try_look_angles_at(&station(), origin().to::<MJD>())
+        .is_ok());
+    let failure = target
+        .try_look_angles_at(&station(), (origin() + Seconds::new(601.0)).to::<MJD>())
+        .unwrap_err();
+    let siderust::event::altitude::OrbitalAltitudeError::Trajectory(error) = failure else {
+        panic!("expected provider failure")
+    };
+    assert_eq!(error.downcast_ref::<EndOfFile>(), Some(&EndOfFile(600.0)));
+}
+
+#[test]
+fn restartable_models_share_absolute_epoch_propagation() {
+    use siderust::astro::dynamics::propagation::PropagateTo;
+    let initial = circular::<GCRS>();
+    let epoch = origin() + Seconds::new(60.0);
+    let kepler = siderust::apside::problem::KeplerProblem::new(GM_EARTH);
+    let numerical = Dop853Propagator::new(
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
+        TwoBody::new(GM_EARTH),
+        PropagatorConfig::default(),
+        DynamicsContext::empty(),
+    );
+    let a = kepler.propagate_to(&initial, epoch).unwrap();
+    let b = numerical.propagate_to(&initial, epoch).unwrap();
+    assert_eq!(a.epoch, epoch);
+    assert_eq!(b.epoch, epoch);
+    assert!((a.position - b.position).magnitude() < Kilometers::new(1e-5));
 }

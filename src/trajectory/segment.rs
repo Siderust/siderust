@@ -6,33 +6,28 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use principia::DynamicsState;
-
 use super::{
-    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, OrbitMotionBounds,
-    PiecewiseTrajectory, StateTrajectory, Validity,
+    BoundedTrajectory, EventSide, FiniteTrajectory, OrbitMotionBounds, Trajectory, Validity,
 };
-use crate::coordinates::cartesian::Position;
-use crate::coordinates::centers::Geocentric;
-use crate::qtty::unit::Kilometer;
 use crate::time::{Interval, ModifiedJulianDate, Time, MJD, TT};
+use tempoch::ContinuousScale;
 
 /// Failure while evaluating one continuous arc.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
-pub enum SegmentError<E> {
+pub enum SegmentError<E, S: ContinuousScale = TT> {
     /// The epoch lies outside the closed arc.
     OutsideSegment {
         /// Requested epoch.
-        epoch: Time<TT>,
+        epoch: Time<S>,
         /// Extent of the arc.
-        segment: Validity<TT>,
+        segment: Validity<S>,
     },
     /// The underlying trajectory failed.
     Trajectory(E),
 }
 
-impl<E: fmt::Display> fmt::Display for SegmentError<E> {
+impl<E: fmt::Display, S: ContinuousScale> fmt::Display for SegmentError<E, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OutsideSegment { epoch, segment } => write!(
@@ -46,7 +41,9 @@ impl<E: fmt::Display> fmt::Display for SegmentError<E> {
     }
 }
 
-impl<E: core::error::Error + 'static> core::error::Error for SegmentError<E> {
+impl<E: core::error::Error + 'static, S: ContinuousScale> core::error::Error
+    for SegmentError<E, S>
+{
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Trajectory(error) => Some(error),
@@ -55,28 +52,28 @@ impl<E: core::error::Error + 'static> core::error::Error for SegmentError<E> {
     }
 }
 
-/// One continuous arc of a [`PiecewiseTrajectory`].
+/// One continuous arc of a [`super::PiecewiseTrajectory`].
 ///
-/// The arc is closed. Its start epoch is evaluated from the right and every
-/// other epoch from the left, so both endpoints belong to this arc even when
+/// The arc is closed. Its start epoch is evaluated from the right and its
+/// end from the left, so both endpoints belong to this arc even when
 /// they coincide with a velocity jump.
 ///
-/// `Segment` implements the same contracts as its trajectory and can be
-/// passed directly to event searches and pointing laws.
-pub struct Segment<'a, T> {
+/// Each projection keeps its own interior boundaries. A segment split on
+/// motion can still contain an attitude switch.
+pub struct Segment<'a, T, S: ContinuousScale = TT> {
     trajectory: &'a T,
-    extent: Validity<TT>,
+    extent: Validity<S>,
 }
 
-impl<T> Clone for Segment<'_, T> {
+impl<T, S: ContinuousScale> Clone for Segment<'_, T, S> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T> Copy for Segment<'_, T> {}
+impl<T, S: ContinuousScale> Copy for Segment<'_, T, S> {}
 
-impl<T> fmt::Debug for Segment<'_, T> {
+impl<T, S: ContinuousScale> fmt::Debug for Segment<'_, T, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Segment")
             .field("extent", &self.extent)
@@ -84,13 +81,15 @@ impl<T> fmt::Debug for Segment<'_, T> {
     }
 }
 
-impl<'a, T> Segment<'a, T> {
+impl<'a, T, S: ContinuousScale> Segment<'a, T, S> {
     /// Trajectory that owns the arc.
     #[must_use]
     pub const fn trajectory(&self) -> &'a T {
         self.trajectory
     }
+}
 
+impl<T> Segment<'_, T, TT> {
     /// Part of `window` covered by this arc, or `None` when they share no
     /// time span.
     ///
@@ -112,14 +111,17 @@ impl<'a, T> Segment<'a, T> {
     }
 }
 
-impl<'a, T: PiecewiseTrajectory> Segment<'a, T> {
-    pub(super) fn split(trajectory: &'a T) -> Vec<Self> {
+impl<'a, T, S: ContinuousScale> Segment<'a, T, S> {
+    pub(super) fn split<Q>(trajectory: &'a T) -> Vec<Self>
+    where
+        T: Trajectory<Q, S> + FiniteTrajectory<S>,
+    {
         let validity = trajectory.validity();
         let mut cuts = Vec::new();
         cuts.push(validity.start());
         cuts.extend(
             trajectory
-                .boundaries()
+                .sample_boundaries()
                 .into_iter()
                 .filter(|epoch| *epoch > validity.start() && *epoch < validity.end()),
         );
@@ -136,23 +138,12 @@ impl<'a, T: PiecewiseTrajectory> Segment<'a, T> {
     }
 }
 
-impl<T: PiecewiseTrajectory> GeocentricTrajectory for Segment<'_, T> {
-    type Frame = T::Frame;
-    type Error = SegmentError<T::Error>;
-
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
-        Ok(self.state_at(epoch)?.position)
+impl<T: Trajectory<Q, S>, Q, S: ContinuousScale> Trajectory<Q, S> for Segment<'_, T, S> {
+    type Error = SegmentError<T::Error, S>;
+    fn evaluate(&self, epoch: Time<S>) -> Result<Q, Self::Error> {
+        self.evaluate_on(epoch, EventSide::Right)
     }
-}
-
-impl<T: PiecewiseTrajectory> StateTrajectory for Segment<'_, T> {
-    fn state_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
+    fn evaluate_on(&self, epoch: Time<S>, side: EventSide) -> Result<Q, Self::Error> {
         if !self.extent.contains(epoch) {
             return Err(SegmentError::OutsideSegment {
                 epoch,
@@ -161,22 +152,31 @@ impl<T: PiecewiseTrajectory> StateTrajectory for Segment<'_, T> {
         }
         let side = if epoch == self.extent.start() {
             EventSide::Right
-        } else {
+        } else if epoch == self.extent.end() {
             EventSide::Left
+        } else {
+            side
         };
         self.trajectory
-            .state_on(epoch, side)
+            .evaluate_on(epoch, side)
             .map_err(SegmentError::Trajectory)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<S>> {
+        self.trajectory
+            .sample_boundaries()
+            .into_iter()
+            .filter(|epoch| *epoch > self.extent.start() && *epoch < self.extent.end())
+            .collect()
     }
 }
 
-impl<T: PiecewiseTrajectory> FiniteTrajectory for Segment<'_, T> {
-    fn validity(&self) -> Validity<TT> {
+impl<T, S: ContinuousScale> FiniteTrajectory<S> for Segment<'_, T, S> {
+    fn validity(&self) -> Validity<S> {
         self.extent
     }
 }
 
-impl<T: PiecewiseTrajectory + BoundedTrajectory> BoundedTrajectory for Segment<'_, T> {
+impl<F: affn::ReferenceFrame, T: BoundedTrajectory<F>> BoundedTrajectory<F> for Segment<'_, T> {
     fn motion_bounds(&self) -> OrbitMotionBounds {
         self.trajectory.motion_bounds()
     }

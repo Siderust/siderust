@@ -414,7 +414,7 @@ where
     (): PointingRotations<F>,
     Ctx: TransformContext,
     Ctx::Eph: DynEphemeris,
-    Traj: StateTrajectory<Frame = F>,
+    Traj: StateTrajectory<F>,
 {
     /// Attitude at `epoch`, with the typed cause of any failure.
     ///
@@ -516,7 +516,7 @@ where
     (): PointingRotations<F>,
     Ctx: TransformContext,
     Ctx::Eph: DynEphemeris,
-    Traj: StateTrajectory<Frame = F>,
+    Traj: StateTrajectory<F>,
 {
     fn sample(&self, epoch: Time<TT>) -> Result<State<B, F, TT>, PrincipiaError> {
         self.evaluate(epoch).map_err(pointing_to_principia)

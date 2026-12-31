@@ -134,7 +134,11 @@ pub type WindowResult<E> =
 /// # Errors
 /// Invalid query or options, budget exhaustion, numerical stagnation or
 /// any [SurfaceError] abort the search without returning partial windows.
-pub fn overflight_windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
+pub fn overflight_windows<
+    F: affn::ReferenceFrame,
+    T: GeocentricTrajectory<F> + ?Sized,
+    Ctx: TransformContext,
+>(
     trajectory: &T,
     region: &SurfaceRegion,
     ctx: &Ctx,
@@ -142,7 +146,7 @@ pub fn overflight_windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContex
     search: WindowSearch,
 ) -> WindowResult<T::Error>
 where
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     windows(trajectory, region, None, ctx, query, search)
 }
@@ -153,7 +157,11 @@ where
 /// See the [search contract](crate::mission::geometry::surface) for limits and endpoint semantics.
 /// # Errors
 /// Same failures as [overflight_windows], including projection range errors.
-pub fn coverage_windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
+pub fn coverage_windows<
+    F: affn::ReferenceFrame,
+    T: GeocentricTrajectory<F> + ?Sized,
+    Ctx: TransformContext,
+>(
     trajectory: &T,
     region: &SurfaceRegion,
     radial_nadir: CircularFov,
@@ -162,12 +170,12 @@ pub fn coverage_windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>
     search: WindowSearch,
 ) -> WindowResult<T::Error>
 where
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     windows(trajectory, region, Some(radial_nadir), ctx, query, search)
 }
 
-fn windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
+fn windows<F: affn::ReferenceFrame, T: GeocentricTrajectory<F> + ?Sized, Ctx: TransformContext>(
     trajectory: &T,
     region: &SurfaceRegion,
     sensor: Option<CircularFov>,
@@ -176,7 +184,7 @@ fn windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
     search: WindowSearch,
 ) -> WindowResult<T::Error>
 where
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     let sphere = region.sphere();
     let radius = sphere.radius();

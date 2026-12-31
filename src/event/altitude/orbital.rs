@@ -240,13 +240,18 @@ pub struct LookAngles {
 /// }
 /// ```
 #[derive(Debug, Clone)]
-pub struct OrbitalAltitudeTarget<T: GeocentricTrajectory, Eop: EopProvider = IersEop> {
+pub struct OrbitalAltitudeTarget<
+    T,
+    Eop: EopProvider = IersEop,
+    F = crate::coordinates::frames::TEME,
+> {
+    frame: core::marker::PhantomData<F>,
     trajectory: T,
     ctx: AstroContext<DefaultEphemeris, Eop>,
     search: OrbitalSearch,
 }
 
-impl<T: BoundedTrajectory> OrbitalAltitudeTarget<T, IersEop> {
+impl<F: affn::ReferenceFrame, T: BoundedTrajectory<F>> OrbitalAltitudeTarget<T, IersEop, F> {
     /// Create a target with the default (strict) IERS Earth orientation.
     ///
     /// Predictions fail with [`OrbitalAltitudeError::EarthOrientation`] when
@@ -256,7 +261,9 @@ impl<T: BoundedTrajectory> OrbitalAltitudeTarget<T, IersEop> {
     }
 }
 
-impl<T: BoundedTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
+impl<F: affn::ReferenceFrame, T: BoundedTrajectory<F>, Eop: EopProvider>
+    OrbitalAltitudeTarget<T, Eop, F>
+{
     /// Create a target with an explicit Earth-orientation provider, e.g.
     /// [`NullEop`](crate::astro::eop::NullEop) for UT1 ≡ UTC.
     pub fn with_eop(trajectory: T, eop: Eop) -> Self {
@@ -265,7 +272,9 @@ impl<T: BoundedTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
     }
 }
 
-impl<T: GeocentricTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
+impl<F: affn::ReferenceFrame, T: GeocentricTrajectory<F>, Eop: EopProvider>
+    OrbitalAltitudeTarget<T, Eop, F>
+{
     /// Use a caller-justified motion envelope. The caller must establish
     /// that it holds over each search window. Sampled consistency checks
     /// can detect some violations.
@@ -310,6 +319,7 @@ impl<T: GeocentricTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
 
     fn with_search(trajectory: T, eop: Eop, search: OrbitalSearch) -> Self {
         Self {
+            frame: core::marker::PhantomData,
             trajectory,
             ctx: AstroContext::from_eop(eop),
             search,
@@ -349,11 +359,11 @@ impl<T: GeocentricTrajectory, Eop: EopProvider> OrbitalAltitudeTarget<T, Eop> {
     }
 }
 
-impl<T, Eop> OrbitalAltitudeTarget<T, Eop>
+impl<T, Eop, F: affn::ReferenceFrame> OrbitalAltitudeTarget<T, Eop, F>
 where
-    T: GeocentricTrajectory,
+    T: GeocentricTrajectory<F>,
     Eop: EopProvider,
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     /// Geometric azimuth, elevation and range from `observer`.
     ///
@@ -438,7 +448,7 @@ where
             .position_at(jd.into())
             .map_err(OrbitalAltitudeError::Trajectory)?
             .to_unit::<Meter>();
-        let rot = frame_rotation_with::<T::Frame, ECEF, _>(jd, &ctx);
+        let rot = frame_rotation_with::<F, ECEF, _>(jd, &ctx);
         // Rotation preserves the frame tag; reinterpret as ECEF after applying it.
         let [x, y, z] = rot * [pos.x().value(), pos.y().value(), pos.z().value()];
         let sat = Position::<Geocentric, ECEF, Meter>::new(
@@ -550,11 +560,11 @@ fn validate_window<E>(window: Interval<ModifiedJulianDate>) -> Result<(), Orbita
     }
 }
 
-impl<T, Eop> TryAltitudeProvider for OrbitalAltitudeTarget<T, Eop>
+impl<T, Eop, F: affn::ReferenceFrame> TryAltitudeProvider for OrbitalAltitudeTarget<T, Eop, F>
 where
-    T: GeocentricTrajectory,
+    T: GeocentricTrajectory<F>,
     Eop: EopProvider,
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     type Error = OrbitalAltitudeError<T::Error>;
 
@@ -661,11 +671,10 @@ mod tests {
     #[error("epoch outside model validity")]
     struct OutsideModel;
 
-    impl GeocentricTrajectory for CircularEcef {
-        type Frame = EcefFrame;
+    impl crate::trajectory::Trajectory<Position<Geocentric, EcefFrame, Kilometer>> for CircularEcef {
         type Error = OutsideModel;
 
-        fn position_at(
+        fn evaluate(
             &self,
             epoch: Time<TT>,
         ) -> Result<Position<Geocentric, EcefFrame, Kilometer>, Self::Error> {
@@ -682,7 +691,7 @@ mod tests {
         }
     }
 
-    impl BoundedTrajectory for CircularEcef {
+    impl BoundedTrajectory<EcefFrame> for CircularEcef {
         fn motion_bounds(&self) -> OrbitMotionBounds {
             let speed = self.radius_km * self.rate.abs() / Days::new(1.0).to::<Second>().value();
             OrbitMotionBounds::new(
@@ -791,11 +800,10 @@ mod tests {
     fn visibility_rejects_a_declared_jump_at_the_search_boundary() {
         struct PositionJump(Time<TT>);
 
-        impl GeocentricTrajectory for PositionJump {
-            type Frame = ECEF;
+        impl crate::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for PositionJump {
             type Error = core::convert::Infallible;
 
-            fn position_at(
+            fn evaluate(
                 &self,
                 epoch: Time<TT>,
             ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
@@ -803,11 +811,11 @@ mod tests {
                 Ok(Position::new(x, 0.0, 0.0))
             }
 
-            fn position_discontinuities(&self) -> Vec<Time<TT>> {
+            fn sample_boundaries(&self) -> Vec<Time<TT>> {
                 alloc::vec![self.0]
             }
 
-            fn position_on(
+            fn evaluate_on(
                 &self,
                 epoch: Time<TT>,
                 side: crate::trajectory::EventSide,

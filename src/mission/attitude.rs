@@ -95,8 +95,8 @@ use crate::mission::geometry::{CircularFov, PointedCone, SensorError, SensorPoin
 use crate::qtty::unit::Kilometer;
 use crate::time::TT;
 use crate::trajectory::{
-    EventSide, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory, StateTrajectory,
-    TrajectoryError, Validity, ValidityError,
+    EventSide, FiniteTrajectory, PiecewiseTrajectory, StateTrajectory, TrajectoryError, Validity,
+    ValidityError,
 };
 
 #[cfg(not(feature = "std"))]
@@ -192,55 +192,34 @@ impl<B: ReferenceFrame, F: InertialFrame, S: ContinuousScale> Provider<B, F, S>
 /// The trait is dyn compatible.
 pub trait AttitudeTrajectory<B: ReferenceFrame, F: InertialFrame, S: ContinuousScale>:
     Provider<B, F, S>
+    + FiniteTrajectory<S>
+    + crate::trajectory::Trajectory<AttitudeSample<B, F, S>, S, Error = AttitudeError>
 {
-    /// Closed interval in which every epoch can be evaluated.
-    fn validity(&self) -> Validity<S>;
-
-    /// Ordered, unique, finite epochs at which the orientation or its
-    /// derivatives can change abruptly. Integration restarts at each one.
-    ///
-    /// The default describes a continuous attitude law.
+    /// Epochs where the attitude or its derivatives can change abruptly.
     fn attitude_boundaries(&self) -> Vec<Time<S>> {
-        Vec::new()
+        self.sample_boundaries()
     }
 
-    /// Classified sample at `epoch`.
-    ///
-    /// `side` matters only on a switching boundary. Continuous trajectories
-    /// return the same sample for both sides.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AttitudeError::OutsideCoverage`] outside
-    /// [`validity`](Self::validity), or the failure of the law or integrator.
+    /// Classified, one-sided sample. Coverage and model failures propagate.
     fn attitude_at(
         &self,
         epoch: Time<S>,
         side: EventSide,
-    ) -> Result<AttitudeSample<B, F, S>, AttitudeError>;
+    ) -> Result<AttitudeSample<B, F, S>, AttitudeError> {
+        self.evaluate_on(epoch, side)
+    }
 }
 
-impl<B, F, S, P> crate::trajectory::Trajectory<AttitudeSample<B, F, S>, S> for P
+impl<B, F, S, P> AttitudeTrajectory<B, F, S> for P
 where
     B: ReferenceFrame,
     F: InertialFrame,
     S: ContinuousScale,
-    P: AttitudeTrajectory<B, F, S> + ?Sized,
+    P: Provider<B, F, S>
+        + FiniteTrajectory<S>
+        + crate::trajectory::Trajectory<AttitudeSample<B, F, S>, S, Error = AttitudeError>
+        + ?Sized,
 {
-    type Error = AttitudeError;
-    fn evaluate(&self, epoch: Time<S>) -> Result<AttitudeSample<B, F, S>, Self::Error> {
-        self.attitude_at(epoch, EventSide::Right)
-    }
-    fn evaluate_on(
-        &self,
-        epoch: Time<S>,
-        side: EventSide,
-    ) -> Result<AttitudeSample<B, F, S>, Self::Error> {
-        self.attitude_at(epoch, side)
-    }
-    fn sample_boundaries(&self) -> Vec<Time<S>> {
-        self.attitude_boundaries()
-    }
 }
 
 /// Adapts a borrowed or owned pointer to a Principia attitude provider.
@@ -272,28 +251,29 @@ where
     }
 }
 
-impl<B, F, S, P> AttitudeTrajectory<B, F, S> for AttitudeHandle<P>
+impl<S: ContinuousScale, P: core::ops::Deref> FiniteTrajectory<S> for AttitudeHandle<P>
 where
-    B: ReferenceFrame,
-    F: InertialFrame,
-    S: ContinuousScale,
-    P: core::ops::Deref,
-    P::Target: AttitudeTrajectory<B, F, S>,
+    P::Target: FiniteTrajectory<S>,
 {
     fn validity(&self) -> Validity<S> {
         self.0.validity()
     }
+}
 
-    fn attitude_boundaries(&self) -> Vec<Time<S>> {
-        self.0.attitude_boundaries()
+impl<Q, S: ContinuousScale, P: core::ops::Deref> crate::trajectory::Trajectory<Q, S>
+    for AttitudeHandle<P>
+where
+    P::Target: crate::trajectory::Trajectory<Q, S>,
+{
+    type Error = <P::Target as crate::trajectory::Trajectory<Q, S>>::Error;
+    fn evaluate(&self, epoch: Time<S>) -> Result<Q, Self::Error> {
+        self.0.evaluate(epoch)
     }
-
-    fn attitude_at(
-        &self,
-        epoch: Time<S>,
-        side: EventSide,
-    ) -> Result<AttitudeSample<B, F, S>, AttitudeError> {
-        self.0.attitude_at(epoch, side)
+    fn evaluate_on(&self, epoch: Time<S>, side: EventSide) -> Result<Q, Self::Error> {
+        self.0.evaluate_on(epoch, side)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<S>> {
+        self.0.sample_boundaries()
     }
 }
 
@@ -553,7 +533,7 @@ where
     }
 }
 
-impl<B, F, S, P> AttitudeTrajectory<B, F, S> for PrescribedTrajectory<'_, B, F, S, P>
+impl<B, F, S, P> FiniteTrajectory<S> for PrescribedTrajectory<'_, B, F, S, P>
 where
     B: ReferenceFrame,
     F: InertialFrame,
@@ -563,8 +543,22 @@ where
     fn validity(&self) -> Validity<S> {
         self.validity
     }
+}
 
-    fn attitude_at(
+impl<B, F, S, P> crate::trajectory::Trajectory<AttitudeSample<B, F, S>, S>
+    for PrescribedTrajectory<'_, B, F, S, P>
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    S: ContinuousScale,
+    P: Provider<B, F, S> + ?Sized,
+{
+    type Error = AttitudeError;
+    fn evaluate(&self, epoch: Time<S>) -> Result<AttitudeSample<B, F, S>, Self::Error> {
+        self.evaluate_on(epoch, EventSide::Right)
+    }
+
+    fn evaluate_on(
         &self,
         epoch: Time<S>,
         side: EventSide,
@@ -607,7 +601,7 @@ impl<'a, B, F, Traj> SwitchingTrajectory<'a, B, F, Traj>
 where
     B: ReferenceFrame,
     F: InertialFrame,
-    Traj: StateTrajectory<Frame = F>,
+    Traj: StateTrajectory<F>,
 {
     /// Bind a validated switching program, trajectory and coverage. `side` is
     /// used when a [`Provider`] query, which cannot name one, lands on a
@@ -628,17 +622,30 @@ where
     }
 }
 
-impl<B, F, Traj> AttitudeTrajectory<B, F, TT> for SwitchingTrajectory<'_, B, F, Traj>
+impl<B, F, Traj> FiniteTrajectory<TT> for SwitchingTrajectory<'_, B, F, Traj>
 where
     B: ReferenceFrame,
     F: InertialFrame,
-    Traj: StateTrajectory<Frame = F>,
+    Traj: StateTrajectory<F>,
 {
     fn validity(&self) -> Validity<TT> {
         self.validity
     }
+}
 
-    fn attitude_boundaries(&self) -> Vec<Time<TT>> {
+impl<B, F, Traj> crate::trajectory::Trajectory<AttitudeSample<B, F, TT>, TT>
+    for SwitchingTrajectory<'_, B, F, Traj>
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    Traj: StateTrajectory<F>,
+{
+    type Error = AttitudeError;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<AttitudeSample<B, F, TT>, Self::Error> {
+        self.evaluate_on(epoch, EventSide::Right)
+    }
+
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
         let mut cuts: Vec<_> = self.program.boundaries().collect();
         cuts.extend(self.trajectory.boundaries());
         cuts.retain(|epoch| crate::trajectory::is_finite(*epoch) && self.validity.contains(*epoch));
@@ -647,7 +654,7 @@ where
         cuts
     }
 
-    fn attitude_at(
+    fn evaluate_on(
         &self,
         epoch: Time<TT>,
         side: EventSide,
@@ -662,11 +669,20 @@ where
     }
 }
 
+impl<B, F, Traj> PiecewiseTrajectory<AttitudeSample<B, F, TT>>
+    for SwitchingTrajectory<'_, B, F, Traj>
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    Traj: StateTrajectory<F>,
+{
+}
+
 impl<B, F, Traj> Provider<B, F, TT> for SwitchingTrajectory<'_, B, F, Traj>
 where
     B: ReferenceFrame,
     F: InertialFrame,
-    Traj: StateTrajectory<Frame = F>,
+    Traj: StateTrajectory<F>,
 {
     fn sample(&self, epoch: Time<TT>) -> Result<State<B, F, TT>, PrincipiaError> {
         Ok(self
@@ -710,9 +726,8 @@ where
     }
 }
 
-/// Interior epochs re-integrate a shortened step from the previous accepted
-/// endpoint.
-impl<B, F, S, T> AttitudeTrajectory<B, F, S> for RigidBodyTrajectory<B, F, S, T>
+// Interior epochs re-integrate a shortened step from the previous accepted endpoint.
+impl<B, F, S, T> FiniteTrajectory<S> for RigidBodyTrajectory<B, F, S, T>
 where
     B: ReferenceFrame,
     F: InertialFrame,
@@ -722,8 +737,22 @@ where
     fn validity(&self) -> Validity<S> {
         self.validity
     }
+}
 
-    fn attitude_at(
+impl<B, F, S, T> crate::trajectory::Trajectory<AttitudeSample<B, F, S>, S>
+    for RigidBodyTrajectory<B, F, S, T>
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    S: ContinuousScale,
+    T: Fn(&State<B, F, S>) -> Result<Torque<B>, PrincipiaError>,
+{
+    type Error = AttitudeError;
+    fn evaluate(&self, epoch: Time<S>) -> Result<AttitudeSample<B, F, S>, Self::Error> {
+        self.evaluate_on(epoch, EventSide::Right)
+    }
+
+    fn evaluate_on(
         &self,
         epoch: Time<S>,
         side: EventSide,
@@ -852,14 +881,14 @@ macro_rules! orbit_contracts {
             }
         }
 
-        impl<$($generic),+> GeocentricTrajectory for $product
+        impl<$($generic),+> crate::trajectory::Trajectory<Position<Geocentric, ICRS, Kilometer>> for $product
         where
             $($bounds)+
         {
-            type Frame = ICRS;
+
             type Error = AttitudeError;
 
-            fn position_at(
+            fn evaluate(
                 &self,
                 epoch: Time<TT>,
             ) -> Result<Position<Geocentric, ICRS, Kilometer>, AttitudeError> {
@@ -867,11 +896,12 @@ macro_rules! orbit_contracts {
             }
         }
 
-        impl<$($generic),+> StateTrajectory for $product
+        impl<$($generic),+> crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, ICRS>> for $product
         where
             $($bounds)+
         {
-            fn state_at(
+    type Error = AttitudeError;
+            fn evaluate(
                 &self,
                 epoch: Time<TT>,
             ) -> Result<DynamicsState<TT, Geocentric, ICRS>, AttitudeError> {
@@ -879,7 +909,7 @@ macro_rules! orbit_contracts {
             }
 
             $(
-                fn boundaries(&self) -> Vec<Time<TT>> {
+                fn sample_boundaries(&self) -> Vec<Time<TT>> {
                     self.$cuts.clone()
                 }
             )?
@@ -894,15 +924,13 @@ macro_rules! orbit_contracts {
             }
         }
 
-        impl<$($generic),+> AttitudeTrajectory<B, ICRS, TT> for $product
-        where
-            $($bounds)+
-        {
-            fn validity(&self) -> Validity<TT> {
-                self.validity
+        impl<$($generic),+> crate::trajectory::Trajectory<AttitudeSample<B, ICRS, TT>> for $product
+        where $($bounds)+ {
+            type Error = AttitudeError;
+            fn evaluate(&self, epoch: Time<TT>) -> Result<AttitudeSample<B, ICRS, TT>, Self::Error> {
+                Ok(self.sample_at(epoch, EventSide::Right)?.attitude)
             }
-
-            fn attitude_at(
+            fn evaluate_on(
                 &self,
                 epoch: Time<TT>,
                 side: EventSide,
@@ -911,7 +939,7 @@ macro_rules! orbit_contracts {
             }
 
             $(
-                fn attitude_boundaries(&self) -> Vec<Time<TT>> {
+                fn sample_boundaries(&self) -> Vec<Time<TT>> {
                     self.$cuts.clone()
                 }
             )?
@@ -1149,7 +1177,8 @@ orbit_contracts! {
     }
 }
 
-impl<B, P, L> PiecewiseTrajectory for PrescribedOrbitTrajectory<B, P, L>
+impl<B, P, L> PiecewiseTrajectory<DynamicsState<TT, Geocentric, ICRS>>
+    for PrescribedOrbitTrajectory<B, P, L>
 where
     B: ReferenceFrame,
     P: AttitudeTrajectory<B, ICRS, TT>,

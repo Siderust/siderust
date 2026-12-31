@@ -51,13 +51,9 @@ const TRACK: Track = Track {
 #[error("end of stream")]
 struct EndOfStream;
 
-impl GeocentricTrajectory for Track {
-    type Frame = ECEF;
+impl siderust::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for Track {
     type Error = EndOfStream;
-    fn position_at(
-        &self,
-        t: Time<TT>,
-    ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
+    fn evaluate(&self, t: Time<TT>) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
         if seconds(t) > 80. {
             return Err(EndOfStream);
         }
@@ -305,22 +301,21 @@ fn position_discontinuities_bound_a_sub_step_window_exactly() {
         exit: Time<TT>,
     }
 
-    impl GeocentricTrajectory for JumpTrack {
-        type Frame = ECEF;
+    impl siderust::trajectory::Trajectory<Position<Geocentric, ECEF, Kilometer>> for JumpTrack {
         type Error = EndOfStream;
 
-        fn position_at(
+        fn evaluate(
             &self,
             epoch: Time<TT>,
         ) -> Result<Position<Geocentric, ECEF, Kilometer>, EndOfStream> {
             self.position_on(epoch, EventSide::Right)
         }
 
-        fn position_discontinuities(&self) -> Vec<Time<TT>> {
+        fn sample_boundaries(&self) -> Vec<Time<TT>> {
             vec![self.enter, self.exit]
         }
 
-        fn position_on(
+        fn evaluate_on(
             &self,
             epoch: Time<TT>,
             side: EventSide,

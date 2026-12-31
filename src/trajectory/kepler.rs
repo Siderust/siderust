@@ -11,8 +11,7 @@ use apside::{
 use principia::DynamicsState;
 
 use super::{
-    BoundedTrajectory, GeocentricTrajectory, NonRotatingFrame, OrbitMotionBounds,
-    OrbitMotionBoundsError, StateTrajectory,
+    BoundedTrajectory, NonRotatingFrame, OrbitMotionBounds, OrbitMotionBoundsError, StateTrajectory,
 };
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
@@ -139,28 +138,27 @@ fn cartesian<F: NonRotatingFrame>(
     CartesianState::new(state.position, state.velocity)
 }
 
-impl<F: NonRotatingFrame> GeocentricTrajectory for KeplerTrajectory<F> {
-    type Frame = F;
+impl<F: NonRotatingFrame> crate::trajectory::Trajectory<Position<Geocentric, F, Kilometer>>
+    for KeplerTrajectory<F>
+{
     type Error = KeplerTrajectoryError;
 
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+    fn evaluate(&self, epoch: Time<TT>) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
         Ok(self.state_at(epoch)?.position)
     }
 }
 
-impl<F: NonRotatingFrame> StateTrajectory for KeplerTrajectory<F> {
-    fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
-        let next = self
-            .problem
-            .propagate(&cartesian(&self.initial), epoch - self.initial.epoch)?;
-        Ok(DynamicsState::new(epoch, next.position, next.velocity))
+impl<F: NonRotatingFrame> crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, F>>
+    for KeplerTrajectory<F>
+{
+    type Error = KeplerTrajectoryError;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+        use crate::astro::dynamics::propagation::PropagateTo;
+        Ok(self.problem.propagate_to(&self.initial, epoch)?)
     }
 }
 
-impl<F: NonRotatingFrame> BoundedTrajectory for KeplerTrajectory<F> {
+impl<F: NonRotatingFrame> BoundedTrajectory<F> for KeplerTrajectory<F> {
     fn motion_bounds(&self) -> OrbitMotionBounds {
         self.bounds
     }

@@ -231,6 +231,14 @@ fn track_mode_uses_matching_sides_of_an_orbital_impulse() {
     }];
     let program = Program::new(&initial, (), &switches, Policy::Reject).unwrap();
     let switched = SwitchingTrajectory::new(&program, &orbit, orbit.validity(), EventSide::Right);
+    let arcs = switched.segments();
+    assert_eq!(arcs.len(), 2);
+    let incoming_sample: AttitudeSample<Bus, ICRS, TT> =
+        siderust::trajectory::Trajectory::evaluate(&arcs[0], at).unwrap();
+    let outgoing_sample: AttitudeSample<Bus, ICRS, TT> =
+        siderust::trajectory::Trajectory::evaluate(&arcs[1], at).unwrap();
+    assert_eq!(incoming_sample.side(), EventSide::Left);
+    assert_eq!(outgoing_sample.side(), EventSide::Right);
     let fov = CircularFov::new(Radians::new(0.05)).unwrap();
     for (side, expected) in [(EventSide::Left, incoming), (EventSide::Right, outgoing)] {
         let sample = switched.attitude_at(at, side).unwrap();
@@ -453,16 +461,23 @@ fn rejects_stale_outgoing_attitude_at_the_final_epoch() {
         }
     }
 
-    impl AttitudeTrajectory<Bus, ICRS, TT> for StaleAtEnd {
+    impl FiniteTrajectory for StaleAtEnd {
         fn validity(&self) -> Validity<TT> {
             self.0
         }
+    }
 
-        fn attitude_boundaries(&self) -> Vec<Time<TT>> {
+    impl siderust::trajectory::Trajectory<AttitudeSample<Bus, ICRS, TT>> for StaleAtEnd {
+        type Error = AttitudeError;
+        fn evaluate(&self, at: Time<TT>) -> Result<AttitudeSample<Bus, ICRS, TT>, Self::Error> {
+            self.evaluate_on(at, EventSide::Right)
+        }
+
+        fn sample_boundaries(&self) -> Vec<Time<TT>> {
             vec![self.0.end()]
         }
 
-        fn attitude_at(
+        fn evaluate_on(
             &self,
             at: Time<TT>,
             side: EventSide,

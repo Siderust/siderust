@@ -25,7 +25,7 @@ use crate::time::{Time, TT};
 /// Use the specialized traits for geocentric geometry and motion bounds.
 pub trait Trajectory<T, S: tempoch::ContinuousScale = TT> {
     /// Evaluation failure, including unsupported epochs.
-    type Error;
+    type Error: core::error::Error + Send + Sync + 'static;
 
     /// Evaluate at the provider's documented default side.
     fn evaluate(&self, epoch: Time<S>) -> Result<T, Self::Error>;
@@ -42,238 +42,114 @@ pub trait Trajectory<T, S: tempoch::ContinuousScale = TT> {
     }
 }
 
-impl<P: GeocentricTrajectory + ?Sized> Trajectory<Position<Geocentric, P::Frame, Kilometer>> for P {
-    type Error = P::Error;
-    fn evaluate(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, P::Frame, Kilometer>, Self::Error> {
-        self.position_at(epoch)
-    }
-    fn evaluate_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<Position<Geocentric, P::Frame, Kilometer>, Self::Error> {
-        self.position_on(epoch, side)
-    }
-    fn sample_boundaries(&self) -> Vec<Time<TT>> {
-        self.position_discontinuities()
-    }
-}
-
-impl<P: StateTrajectory + ?Sized> Trajectory<DynamicsState<TT, Geocentric, P::Frame>> for P {
-    type Error = P::Error;
-    fn evaluate(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<DynamicsState<TT, Geocentric, P::Frame>, Self::Error> {
-        self.state_at(epoch)
-    }
-    fn evaluate_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, P::Frame>, Self::Error> {
-        self.state_on(epoch, side)
-    }
-    fn sample_boundaries(&self) -> Vec<Time<TT>> {
-        self.boundaries()
-    }
-}
-
-/// Geocentric position as a function of a TT epoch.
-///
-/// This is the smallest trajectory contract. Implement it alone when velocity
-/// is unknown; consumers that need velocity require [`StateTrajectory`] and
-/// reject the provider at compile time.
-///
-/// The trait is dyn compatible. Shared references, `Box` and `Arc` forward it.
-pub trait GeocentricTrajectory {
-    /// Native frame of the returned positions, for example TEME for SGP4.
-    type Frame: ReferenceFrame;
-    /// Provider-specific failure.
-    type Error: core::error::Error + Send + Sync + 'static;
-
-    /// Geocentric position at `epoch`.
-    ///
-    /// # Errors
-    ///
-    /// Provider-defined: propagation failure, epoch outside the validity of
-    /// the model, time-scale conversion failure. A provider must report an
-    /// epoch it cannot evaluate and must not extrapolate silently.
+/// Geocentric position projection in frame F. Implement the corresponding
+/// Trajectory directly. Position jumps are independent of velocity resets.
+pub trait GeocentricTrajectory<F: ReferenceFrame>:
+    Trajectory<Position<Geocentric, F, Kilometer>>
+{
+    /// Position at the default side.
     fn position_at(
         &self,
         epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error>;
-
-    /// Ordered, unique, finite epochs at which the position has distinct
-    /// incoming and outgoing limits. Position is continuous on each
-    /// connected part of the evaluation domain between these epochs.
-    ///
-    /// The default describes continuous positions. Velocity changes alone
-    /// (for example impulsive maneuvers) do not require a position cut.
-    fn position_discontinuities(&self) -> Vec<Time<TT>> {
-        Vec::new()
+    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+        self.evaluate(epoch)
     }
 
-    /// One-sided position at `epoch`.
-    ///
-    /// Providers that declare position discontinuities must override this
-    /// method to return the corresponding limit.
-    ///
-    /// # Errors
-    ///
-    /// Same as [`Self::position_at`].
+    /// One-sided position.
     fn position_on(
         &self,
         epoch: Time<TT>,
-        _side: EventSide,
-    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
-        self.position_at(epoch)
+        side: EventSide,
+    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+        self.evaluate_on(epoch, side)
+    }
+
+    /// Position discontinuities, excluding velocity-only resets.
+    fn position_discontinuities(&self) -> Vec<Time<TT>> {
+        self.sample_boundaries()
     }
 }
 
-/// Geocentric position and velocity as a function of a TT epoch.
-///
-/// The velocity is the time derivative of the position in the same frame.
-/// Do not implement this trait by differencing positions unless the provider
-/// documents the resulting accuracy.
-pub trait StateTrajectory: GeocentricTrajectory {
-    /// Cartesian state at `epoch`. The returned state carries that epoch.
-    ///
-    /// At a discontinuity the provider returns the side it documents. Use
-    /// [`Self::state_on`] to select a side.
-    ///
-    /// # Errors
-    ///
-    /// Same as [`GeocentricTrajectory::position_at`].
-    fn state_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error>;
+impl<F: ReferenceFrame, P: Trajectory<Position<Geocentric, F, Kilometer>> + ?Sized>
+    GeocentricTrajectory<F> for P
+{
+}
 
-    /// One-sided Cartesian state at `epoch`. Its position agrees with
-    /// [`GeocentricTrajectory::position_on`] on the same side.
-    ///
-    /// Providers with state discontinuities must override this method to
-    /// return the corresponding limit. Continuous states use the default.
-    ///
-    /// # Errors
-    ///
-    /// Same as [`Self::state_at`].
+/// Geocentric Cartesian motion in F. Velocity is the derivative of position
+/// in those axes. Numerical derivatives must document their accuracy.
+pub trait StateTrajectory<F: ReferenceFrame>: Trajectory<DynamicsState<TT, Geocentric, F>> {
+    /// Motion at the default side.
+    fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+        self.evaluate(epoch)
+    }
+
+    /// One-sided motion.
     fn state_on(
         &self,
         epoch: Time<TT>,
-        _side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-        self.state_at(epoch)
+        side: EventSide,
+    ) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+        self.evaluate_on(epoch, side)
     }
 
-    /// Ordered, unique, finite epochs at which the state or its governing
-    /// model can change abruptly. Typical examples are an impulse or the
-    /// start and end of a finite burn. The default reports only the
-    /// declared position discontinuities.
+    /// Changes in motion or its governing model.
     fn boundaries(&self) -> Vec<Time<TT>> {
-        self.position_discontinuities()
+        self.sample_boundaries()
     }
 }
 
-/// Trajectory with a conservative kinematic envelope.
-///
-/// Event searches may use the envelope to exclude intervals when the relevant
-/// observable has a known relationship to the trajectory motion.
-pub trait BoundedTrajectory: GeocentricTrajectory {
-    /// Envelope that holds over every epoch the provider can evaluate.
+impl<F: ReferenceFrame, P: Trajectory<DynamicsState<TT, Geocentric, F>> + ?Sized> StateTrajectory<F>
+    for P
+{
+}
+
+/// Conservative geocentric motion envelope over the evaluation domain.
+pub trait BoundedTrajectory<F: ReferenceFrame>: GeocentricTrajectory<F> {
+    /// Envelope holding over every supported epoch.
     fn motion_bounds(&self) -> OrbitMotionBounds;
 }
 
-/// Trajectory defined only on a closed interval.
-///
-/// Analytical theories without a sharp limit, such as SGP4, do not implement
-/// this trait and document their degradation instead.
-pub trait FiniteTrajectory: GeocentricTrajectory {
-    /// Closed interval in which every epoch can be evaluated.
-    fn validity(&self) -> Validity<TT>;
+/// Closed coverage shared by a provider's samples on this time scale.
+pub trait FiniteTrajectory<S: tempoch::ContinuousScale = TT> {
+    /// Closed interval in which the provider supports evaluation.
+    fn validity(&self) -> Validity<S>;
 }
 
-/// Trajectory made of continuous arcs joined at known epochs.
-///
-/// Consumers that interpolate or require continuous velocity can operate
-/// on one [`Segment`] at a time. Position-only consumers need to split
-/// only at the discontinuities reported by
-/// [`GeocentricTrajectory::position_discontinuities`].
-pub trait PiecewiseTrajectory: StateTrajectory + FiniteTrajectory {
-    /// Continuous arcs in time order. Adjacent arcs share their boundary
-    /// epoch, evaluated from the inside of each arc.
-    fn segments(&self) -> Vec<Segment<'_, Self>>
+/// Continuous arcs of one sample projection on a closed domain.
+pub trait PiecewiseTrajectory<T, S: tempoch::ContinuousScale = TT>:
+    Trajectory<T, S> + FiniteTrajectory<S>
+{
+    /// Split at interior boundaries of this projection. Adjacent arcs share
+    /// the boundary epoch and evaluate it from their own interior.
+    fn segments(&self) -> Vec<Segment<'_, Self, S>>
     where
         Self: Sized,
     {
-        Segment::split(self)
+        Segment::split::<T>(self)
     }
 }
 
 macro_rules! forward_contracts {
     ($($pointer:ty),+ $(,)?) => {$(
-        impl<T: GeocentricTrajectory + ?Sized> GeocentricTrajectory for $pointer {
-            type Frame = T::Frame;
+        impl<T: ?Sized, Q, S: tempoch::ContinuousScale> Trajectory<Q, S> for $pointer
+        where T: Trajectory<Q, S> {
             type Error = T::Error;
-
-            fn position_at(
-                &self,
-                epoch: Time<TT>,
-            ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
-                (**self).position_at(epoch)
+            fn evaluate(&self, epoch: Time<S>) -> Result<Q, Self::Error> { (**self).evaluate(epoch) }
+            fn evaluate_on(&self, epoch: Time<S>, side: EventSide) -> Result<Q, Self::Error> {
+                (**self).evaluate_on(epoch, side)
             }
-
-            fn position_discontinuities(&self) -> Vec<Time<TT>> {
-                (**self).position_discontinuities()
-            }
-
-            fn position_on(
-                &self,
-                epoch: Time<TT>,
-                side: EventSide,
-            ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
-                (**self).position_on(epoch, side)
-            }
+            fn sample_boundaries(&self) -> Vec<Time<S>> { (**self).sample_boundaries() }
         }
 
-        impl<T: StateTrajectory + ?Sized> StateTrajectory for $pointer {
-            fn state_at(
-                &self,
-                epoch: Time<TT>,
-            ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-                (**self).state_at(epoch)
-            }
-
-            fn state_on(
-                &self,
-                epoch: Time<TT>,
-                side: EventSide,
-            ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-                (**self).state_on(epoch, side)
-            }
-
-            fn boundaries(&self) -> Vec<Time<TT>> {
-                (**self).boundaries()
-            }
+        impl<F: ReferenceFrame, T: BoundedTrajectory<F> + ?Sized> BoundedTrajectory<F> for $pointer {
+            fn motion_bounds(&self) -> OrbitMotionBounds { (**self).motion_bounds() }
         }
 
-        impl<T: BoundedTrajectory + ?Sized> BoundedTrajectory for $pointer {
-            fn motion_bounds(&self) -> OrbitMotionBounds {
-                (**self).motion_bounds()
-            }
+        impl<T: FiniteTrajectory<S> + ?Sized, S: tempoch::ContinuousScale> FiniteTrajectory<S> for $pointer {
+            fn validity(&self) -> Validity<S> { (**self).validity() }
         }
 
-        impl<T: FiniteTrajectory + ?Sized> FiniteTrajectory for $pointer {
-            fn validity(&self) -> Validity<TT> {
-                (**self).validity()
-            }
-        }
-
-        impl<T: PiecewiseTrajectory + ?Sized> PiecewiseTrajectory for $pointer {}
+        impl<T: PiecewiseTrajectory<Q, S> + ?Sized, Q, S: tempoch::ContinuousScale> PiecewiseTrajectory<Q, S> for $pointer {}
     )+};
 }
 
@@ -313,20 +189,21 @@ impl fmt::Display for SingleEpochError {
 impl core::error::Error for SingleEpochError {}
 
 /// A state is the trajectory of one instant: any other epoch is an error.
-impl<F: ReferenceFrame> GeocentricTrajectory for DynamicsState<TT, Geocentric, F> {
-    type Frame = F;
+impl<F: ReferenceFrame> crate::trajectory::Trajectory<Position<Geocentric, F, Kilometer>>
+    for DynamicsState<TT, Geocentric, F>
+{
     type Error = SingleEpochError;
 
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+    fn evaluate(&self, epoch: Time<TT>) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
         Ok(self.state_at(epoch)?.position)
     }
 }
 
-impl<F: ReferenceFrame> StateTrajectory for DynamicsState<TT, Geocentric, F> {
-    fn state_at(&self, epoch: Time<TT>) -> Result<Self, Self::Error> {
+impl<F: ReferenceFrame> crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, F>>
+    for DynamicsState<TT, Geocentric, F>
+{
+    type Error = SingleEpochError;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<Self, Self::Error> {
         if self.epoch == epoch {
             Ok(*self)
         } else {

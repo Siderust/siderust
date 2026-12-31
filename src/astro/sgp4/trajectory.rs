@@ -37,9 +37,7 @@ use crate::coordinates::frames::TEME;
 use crate::qtty::unit::{Kilometer, Second};
 use crate::qtty::{Days, Kilometers, KmPerSecond, Quantity, Seconds};
 use crate::time::{Time, JD, TT, UTC};
-use crate::trajectory::{
-    GeocentricTrajectory, MotionBoundsEstimate, OrbitMotionBoundsError, StateTrajectory,
-};
+use crate::trajectory::{GeocentricTrajectory, MotionBoundsEstimate, OrbitMotionBoundsError};
 
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
@@ -51,11 +49,10 @@ fn teme_state(propagator: &TlePropagator, epoch: Time<TT>) -> Result<TemeState, 
     propagator.propagate_at(epoch.to::<JD>().to::<UTC>())
 }
 
-impl GeocentricTrajectory for TlePropagator {
-    type Frame = TEME;
+impl crate::trajectory::Trajectory<Position<Geocentric, TEME, Kilometer>> for TlePropagator {
     type Error = Sgp4Error;
 
-    fn position_at(
+    fn evaluate(
         &self,
         epoch: Time<TT>,
     ) -> Result<Position<Geocentric, TEME, Kilometer>, Sgp4Error> {
@@ -63,12 +60,13 @@ impl GeocentricTrajectory for TlePropagator {
     }
 }
 
-impl StateTrajectory for TlePropagator {
+impl crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, TEME>> for TlePropagator {
+    type Error = Sgp4Error;
     /// Evaluate the kinematic state using a centered 0.5 s TT stencil of the
     /// SGP4 position. The derivative is second-order in the stencil width
     /// on smooth arcs. It requires coverage of the entire stencil. Use
     /// [`Self::propagate_at`] to obtain the conventional SGP4 velocity output.
-    fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, TEME>, Sgp4Error> {
+    fn evaluate(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, TEME>, Sgp4Error> {
         let h = Seconds::new(0.25);
         let before = self.position_at(epoch - h)?;
         let position = self.position_at(epoch)?;

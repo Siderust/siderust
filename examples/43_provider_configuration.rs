@@ -112,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Kilometers::new(AU_IN_KM),
     )
     .with_context(&context);
-    let icrs = InFrame::<ICRS, _, _>::new(&orbit, &transforms);
+    let icrs = InFrame::<ICRS, _, _, _>::new(&orbit, &transforms);
     let attitude = Fixed::<Bus, ICRS>(BasisChange::new(Rotation3::try_from_matrix([
         [1., 0., 0.],
         [0., 1., 0.],

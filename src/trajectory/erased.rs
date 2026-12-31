@@ -7,16 +7,11 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::fmt;
 
-use principia::DynamicsState;
-
 use super::{
-    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, OrbitMotionBounds,
-    PiecewiseTrajectory, StateTrajectory, Validity,
+    BoundedTrajectory, EventSide, FiniteTrajectory, OrbitMotionBounds, PiecewiseTrajectory,
+    Validity,
 };
-use crate::coordinates::cartesian::Position;
-use crate::coordinates::centers::Geocentric;
-use crate::qtty::unit::Kilometer;
-use crate::time::{Time, TT};
+use crate::time::Time;
 
 /// A trajectory failure whose concrete type was erased.
 ///
@@ -80,7 +75,7 @@ impl core::error::Error for TrajectoryError {
 /// );
 /// let orbit = KeplerTrajectory::new(state, GM_EARTH).unwrap();
 ///
-/// type Dyn = dyn StateTrajectory<Frame = GCRS, Error = TrajectoryError>;
+/// type Dyn = dyn StateTrajectory<GCRS, Error = TrajectoryError>;
 /// let providers: Vec<Box<Dyn>> = vec![
 ///     Box::new(ErasedTrajectory::new(state)),
 ///     Box::new(ErasedTrajectory::new(orbit)),
@@ -114,65 +109,41 @@ impl<T> ErasedTrajectory<T> {
     }
 }
 
-impl<T: GeocentricTrajectory> GeocentricTrajectory for ErasedTrajectory<T> {
-    type Frame = T::Frame;
+impl<T, Q, S: tempoch::ContinuousScale> super::Trajectory<Q, S> for ErasedTrajectory<T>
+where
+    T: super::Trajectory<Q, S>,
+{
     type Error = TrajectoryError;
-
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
-        self.inner.position_at(epoch).map_err(TrajectoryError::new)
+    fn evaluate(&self, epoch: Time<S>) -> Result<Q, Self::Error> {
+        self.inner.evaluate(epoch).map_err(TrajectoryError::new)
     }
-
-    fn position_discontinuities(&self) -> Vec<Time<TT>> {
-        self.inner.position_discontinuities()
-    }
-
-    fn position_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
+    fn evaluate_on(&self, epoch: Time<S>, side: EventSide) -> Result<Q, Self::Error> {
         self.inner
-            .position_on(epoch, side)
+            .evaluate_on(epoch, side)
             .map_err(TrajectoryError::new)
+    }
+    fn sample_boundaries(&self) -> Vec<Time<S>> {
+        self.inner.sample_boundaries()
     }
 }
 
-impl<T: StateTrajectory> StateTrajectory for ErasedTrajectory<T> {
-    fn state_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-        self.inner.state_at(epoch).map_err(TrajectoryError::new)
-    }
-
-    fn state_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-        self.inner
-            .state_on(epoch, side)
-            .map_err(TrajectoryError::new)
-    }
-
-    fn boundaries(&self) -> Vec<Time<TT>> {
-        self.inner.boundaries()
-    }
-}
-
-impl<T: BoundedTrajectory> BoundedTrajectory for ErasedTrajectory<T> {
+impl<F: affn::ReferenceFrame, T: BoundedTrajectory<F>> BoundedTrajectory<F>
+    for ErasedTrajectory<T>
+{
     fn motion_bounds(&self) -> OrbitMotionBounds {
         self.inner.motion_bounds()
     }
 }
 
-impl<T: FiniteTrajectory> FiniteTrajectory for ErasedTrajectory<T> {
-    fn validity(&self) -> Validity<TT> {
+impl<T: FiniteTrajectory<S>, S: tempoch::ContinuousScale> FiniteTrajectory<S>
+    for ErasedTrajectory<T>
+{
+    fn validity(&self) -> Validity<S> {
         self.inner.validity()
     }
 }
 
-impl<T: PiecewiseTrajectory> PiecewiseTrajectory for ErasedTrajectory<T> {}
+impl<T: PiecewiseTrajectory<Q, S>, Q, S: tempoch::ContinuousScale> PiecewiseTrajectory<Q, S>
+    for ErasedTrajectory<T>
+{
+}

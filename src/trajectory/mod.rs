@@ -22,7 +22,7 @@
 //! | Trait | Promise | Typical consumer |
 //! |-------|---------|------------------|
 //! | [`GeocentricTrajectory`] | Position at an epoch | Visibility, overflight, coverage |
-//! | [`StateTrajectory`] | Position **and** velocity at an epoch | Pointing, switching laws |
+//! | [`StateTrajectory`] | Cartesian motion at an epoch | Pointing, switching laws |
 //! | [`BoundedTrajectory`] | Conservative [`OrbitMotionBounds`] | Motion-bounded interval pruning |
 //! | [`FiniteTrajectory`] | Closed [`Validity`] interval | Planning windows |
 //! | [`PiecewiseTrajectory`] | Discontinuities and one-sided states | Maneuver analysis |
@@ -47,7 +47,7 @@
 //! For the geocentric contracts below:
 //!
 //! * **Epochs** are [`Time<TT>`](crate::time::Time). Julian dates and modified
-//!   Julian dates convert without loss through `Into`.
+//!   Julian dates are display formats. Retain the compensated epoch for comparisons.
 //! * **Center** is always [`Geocentric`](crate::coordinates::centers::Geocentric).
 //!   A barycentric ephemeris retains its own center and time scale.
 //! * **Frame** is the provider's native frame. It is never converted
@@ -63,9 +63,9 @@
 //!
 //! For generic consumers, use a bound such as
 //! `T: Trajectory<Position<Geocentric, ICRS, Kilometer>> + ?Sized`.
-//! A provider that implements [GeocentricTrajectory] or [StateTrajectory]
-//! already satisfies the corresponding bound. The same applies to attitude
-//! samples through [AttitudeTrajectory](crate::mission::attitude::AttitudeTrajectory).
+//! Implement [Trajectory] for the returned sample. Position and state
+//! projections automatically provide [GeocentricTrajectory] and [StateTrajectory]
+//! methods. The built-in attitude products also provide typed samples.
 //! For a provider exposing multiple sample types, select the projection with
 //! a result type annotation or fully qualified syntax. Each projection has its
 //! own boundary list. An impulse appears in the motion and mass projections
@@ -77,17 +77,17 @@
 //! use siderust::coordinates::{cartesian::Position, centers::Geocentric, frames::ICRS};
 //! use siderust::qtty::unit::Kilometer;
 //! use siderust::time::{Time, TT};
-//! use siderust::trajectory::GeocentricTrajectory;
+//! use siderust::trajectory::Trajectory;
 //!
 //! /// A table lookup that knows positions only, so it implements only
 //! /// `GeocentricTrajectory` and cannot be passed where a velocity is needed.
 //! struct Fixed;
 //!
-//! impl GeocentricTrajectory for Fixed {
-//!     type Frame = ICRS;
+//! impl Trajectory<Position<Geocentric, ICRS, Kilometer>> for Fixed {
+//!
 //!     type Error = core::convert::Infallible;
 //!
-//!     fn position_at(
+//!     fn evaluate(
 //!         &self,
 //!         _epoch: Time<TT>,
 //!     ) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
@@ -102,16 +102,16 @@
 //! # use siderust::coordinates::{cartesian::Position, centers::Geocentric, frames::ICRS};
 //! # use siderust::qtty::unit::Kilometer;
 //! # use siderust::time::{Time, TT};
-//! # use siderust::trajectory::{GeocentricTrajectory, StateTrajectory};
+//! # use siderust::trajectory::{Trajectory, StateTrajectory};
 //! # struct Fixed;
-//! # impl GeocentricTrajectory for Fixed {
-//! #     type Frame = ICRS;
+//! # impl Trajectory<Position<Geocentric, ICRS, Kilometer>> for Fixed {
+//! #
 //! #     type Error = core::convert::Infallible;
-//! #     fn position_at(&self, _: Time<TT>) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
+//! #     fn evaluate(&self, _: Time<TT>) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
 //! #         Ok(Position::new(42_164.0, 0.0, 0.0))
 //! #     }
 //! # }
-//! fn needs_velocity(_: &impl StateTrajectory) {}
+//! fn needs_velocity(_: &impl StateTrajectory<ICRS>) {}
 //! needs_velocity(&Fixed);
 //! ```
 //!

@@ -98,23 +98,22 @@ impl NonRotatingFrame for EclipticMeanJ2000 {}
 ///     "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
 /// ).unwrap();
 /// let context = AstroContext::<DefaultEphemeris, NullEop>::from_eop(NullEop);
-/// let iss = InFrame::<ICRS, _, _>::new(TlePropagator::from_tle(&tle).unwrap(), &context);
+/// let iss = InFrame::<ICRS, _, _, _>::new(TlePropagator::from_tle(&tle).unwrap(), &context);
 /// let state = iss.state_at(tle.epoch.to::<TT>().into()).unwrap();
 /// assert!((6_600.0..6_900.0).contains(&state.position_norm()));
 /// ```
 #[derive(Debug)]
-pub struct InFrame<'a, F, T, Ctx> {
+pub struct InFrame<'a, F, T, Ctx, A> {
     trajectory: T,
     context: &'a Ctx,
-    frame: PhantomData<F>,
+    frame: PhantomData<(A, F)>,
 }
 
-impl<'a, F, T, Ctx> InFrame<'a, F, T, Ctx>
+impl<'a, F, T, Ctx, A: QuasiInertialFrame> InFrame<'a, F, T, Ctx, A>
 where
     F: QuasiInertialFrame,
-    T: GeocentricTrajectory<Frame: QuasiInertialFrame>,
     Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
+    (): FrameRotationProvider<A, F>,
 {
     /// Express `trajectory` in frame `F` using the model of `context`.
     #[must_use]
@@ -127,16 +126,16 @@ where
     }
 
     fn rotation(&self, epoch: Time<TT>) -> Rotation3 {
-        frame_rotation_with::<T::Frame, F, _>(epoch.to::<JD>(), self.context)
+        frame_rotation_with::<A, F, _>(epoch.to::<JD>(), self.context)
     }
 
     fn transform_state(
         &self,
-        state: &DynamicsState<TT, Geocentric, T::Frame>,
+        state: &DynamicsState<TT, Geocentric, A>,
     ) -> DynamicsState<TT, Geocentric, F> {
         let mut rotated = rotate_state(self.rotation(state.epoch), state);
-        if (<T::Frame as sealed::Sealed>::FIXED_AXES && F::FIXED_AXES)
-            || core::any::TypeId::of::<T::Frame>() == core::any::TypeId::of::<F>()
+        if (<A as sealed::Sealed>::FIXED_AXES && F::FIXED_AXES)
+            || core::any::TypeId::of::<A>() == core::any::TypeId::of::<F>()
         {
             return rotated;
         }
@@ -153,7 +152,7 @@ where
     }
 }
 
-impl<F, T, Ctx> InFrame<'_, F, T, Ctx> {
+impl<F, T, Ctx, A: QuasiInertialFrame> InFrame<'_, F, T, Ctx, A> {
     /// Trajectory in its native frame.
     #[must_use]
     pub const fn get_ref(&self) -> &T {
@@ -191,29 +190,26 @@ fn rotate_position<A: ReferenceFrame, B: ReferenceFrame>(
     Position::new(x, y, z)
 }
 
-impl<F, T, Ctx> GeocentricTrajectory for InFrame<'_, F, T, Ctx>
+impl<F, T, Ctx, A: QuasiInertialFrame>
+    crate::trajectory::Trajectory<Position<Geocentric, F, Kilometer>> for InFrame<'_, F, T, Ctx, A>
 where
     F: QuasiInertialFrame,
-    T: GeocentricTrajectory<Frame: QuasiInertialFrame>,
+    T: GeocentricTrajectory<A>,
     Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
+    (): FrameRotationProvider<A, F>,
 {
-    type Frame = F;
     type Error = T::Error;
 
-    fn position_at(
-        &self,
-        epoch: Time<TT>,
-    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+    fn evaluate(&self, epoch: Time<TT>) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
         let native = self.trajectory.position_at(epoch)?;
         Ok(rotate_position(self.rotation(epoch), &native))
     }
 
-    fn position_discontinuities(&self) -> Vec<Time<TT>> {
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
         self.trajectory.position_discontinuities()
     }
 
-    fn position_on(
+    fn evaluate_on(
         &self,
         epoch: Time<TT>,
         side: EventSide,
@@ -223,19 +219,21 @@ where
     }
 }
 
-impl<F, T, Ctx> StateTrajectory for InFrame<'_, F, T, Ctx>
+impl<F, T, Ctx, A: QuasiInertialFrame>
+    crate::trajectory::Trajectory<DynamicsState<TT, Geocentric, F>> for InFrame<'_, F, T, Ctx, A>
 where
     F: QuasiInertialFrame,
-    T: StateTrajectory<Frame: QuasiInertialFrame>,
+    T: StateTrajectory<A>,
     Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
+    (): FrameRotationProvider<A, F>,
 {
-    fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+    type Error = T::Error;
+    fn evaluate(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
         let native = self.trajectory.state_at(epoch)?;
         Ok(self.transform_state(&native))
     }
 
-    fn state_on(
+    fn evaluate_on(
         &self,
         epoch: Time<TT>,
         side: EventSide,
@@ -244,41 +242,43 @@ where
         Ok(self.transform_state(&native))
     }
 
-    fn boundaries(&self) -> Vec<Time<TT>> {
+    fn sample_boundaries(&self) -> Vec<Time<TT>> {
         self.trajectory.boundaries()
     }
 }
 
-impl<F, T, Ctx> BoundedTrajectory for InFrame<'_, F, T, Ctx>
+impl<F, T, Ctx, A: QuasiInertialFrame> BoundedTrajectory<F> for InFrame<'_, F, T, Ctx, A>
 where
     F: QuasiInertialFrame + NonRotatingFrame,
-    T: BoundedTrajectory<Frame: QuasiInertialFrame + NonRotatingFrame>,
+    T: BoundedTrajectory<A>,
+    A: NonRotatingFrame,
     Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
+    (): FrameRotationProvider<A, F>,
 {
     fn motion_bounds(&self) -> OrbitMotionBounds {
         self.trajectory.motion_bounds()
     }
 }
 
-impl<F, T, Ctx> FiniteTrajectory for InFrame<'_, F, T, Ctx>
+impl<F, T, Ctx, A: QuasiInertialFrame> FiniteTrajectory for InFrame<'_, F, T, Ctx, A>
 where
     F: QuasiInertialFrame,
-    T: FiniteTrajectory<Frame: QuasiInertialFrame>,
+    T: FiniteTrajectory,
     Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
+    (): FrameRotationProvider<A, F>,
 {
     fn validity(&self) -> Validity<TT> {
         self.trajectory.validity()
     }
 }
 
-impl<F, T, Ctx> PiecewiseTrajectory for InFrame<'_, F, T, Ctx>
+impl<F, T, Ctx, A: QuasiInertialFrame> PiecewiseTrajectory<DynamicsState<TT, Geocentric, F>>
+    for InFrame<'_, F, T, Ctx, A>
 where
     F: QuasiInertialFrame,
-    T: PiecewiseTrajectory<Frame: QuasiInertialFrame>,
+    T: PiecewiseTrajectory<DynamicsState<TT, Geocentric, A>>,
     Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
+    (): FrameRotationProvider<A, F>,
 {
 }
 
@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(icrs_to_gcrs_axes(&icrs), gcrs);
 
         let context = AstroContext::<DefaultEphemeris, NullEop>::from_eop(NullEop);
-        let rotated = InFrame::<ICRS, _, _>::new(gcrs, &context)
+        let rotated = InFrame::<ICRS, _, _, _>::new(gcrs, &context)
             .state_at(gcrs.epoch)
             .unwrap();
         assert_eq!(rotated, icrs);
@@ -363,7 +363,7 @@ mod tests {
             Position::new(42_164.0, 0.0, 0.0),
             Velocity::new(0.0, 0.0, 0.0),
         );
-        let transformed = InFrame::<ICRS, _, _>::new(native, &context);
+        let transformed = InFrame::<ICRS, _, _, _>::new(native, &context);
         let actual = transformed.state_at(epoch).unwrap().velocity;
         let h = Seconds::new(60.0);
         let before = rotate_position::<_, ICRS>(transformed.rotation(epoch - h), &native.position);

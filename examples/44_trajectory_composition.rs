@@ -43,13 +43,13 @@ struct Bus;
 type Error = Box<dyn std::error::Error>;
 
 /// Passes above 10° for a target with its search policy already selected.
-fn count_passes<T>(
-    target: OrbitalAltitudeTarget<T, NullEop>,
+fn count_passes<T, F: siderust::affn::ReferenceFrame>(
+    target: OrbitalAltitudeTarget<T, NullEop, F>,
     window: Interval<ModifiedJulianDate>,
 ) -> Result<usize, Error>
 where
-    T: GeocentricTrajectory,
-    (): FrameRotationProvider<T::Frame, ECEF>,
+    T: GeocentricTrajectory<F>,
+    (): FrameRotationProvider<F, ECEF>,
 {
     let station =
         Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0))?;
@@ -81,8 +81,8 @@ fn main() -> Result<(), Error> {
 
     // Initial state for the other propagators: the SGP4 state, moved
     // explicitly from TEME to GCRS and ICRS axes.
-    let gcrs = InFrame::<GCRS, _, _>::new(&sgp4, &context).state_at(epoch)?;
-    let icrs = InFrame::<ICRS, _, _>::new(&sgp4, &context).state_at(epoch)?;
+    let gcrs = InFrame::<GCRS, _, _, _>::new(&sgp4, &context).state_at(epoch)?;
+    let icrs = InFrame::<ICRS, _, _, _>::new(&sgp4, &context).state_at(epoch)?;
 
     let kepler = KeplerTrajectory::new(gcrs, GM_EARTH)?;
 
@@ -136,7 +136,7 @@ fn main() -> Result<(), Error> {
     // 2. Different providers in one collection, in one frame.
     type Fleet<'a> = Vec<(
         &'a str,
-        Box<dyn StateTrajectory<Frame = GCRS, Error = TrajectoryError> + 'a>,
+        Box<dyn StateTrajectory<GCRS, Error = TrajectoryError> + 'a>,
     )>;
     let fleet: Fleet<'_> = vec![
         (

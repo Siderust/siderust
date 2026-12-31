@@ -44,7 +44,6 @@ use siderust::{
         Quantity, Seconds, SquareMeters, SrpCoefficient,
     },
     tempoch::{Time, TT},
-    trajectory::GeocentricTrajectory,
 };
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
@@ -66,14 +65,10 @@ fn leo() -> Motion {
 
 struct FixedPosition(Position<Geocentric, ICRS, Kilometer>);
 
-impl GeocentricTrajectory for FixedPosition {
-    type Frame = ICRS;
+impl siderust::trajectory::Trajectory<Position<Geocentric, ICRS, Kilometer>> for FixedPosition {
     type Error = core::convert::Infallible;
 
-    fn position_at(
-        &self,
-        _: Time<TT>,
-    ) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
+    fn evaluate(&self, _: Time<TT>) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
         Ok(self.0)
     }
 }

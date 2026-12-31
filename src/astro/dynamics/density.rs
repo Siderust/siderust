@@ -89,13 +89,22 @@ pub struct AtmosphereRequest {
 impl AtmosphereRequest {
     /// Derive the altitude once, rejecting invalid geometry and epochs.
     pub fn new(state: &OrbitState, model: AltitudeModel) -> Result<Self, AtmospherePolicyError> {
-        if !crate::trajectory::is_finite(state.epoch) {
+        Self::from_position(state.epoch, state.position, model)
+    }
+
+    /// Construct a query without requiring a velocity.
+    pub fn from_position(
+        epoch: crate::time::Time<crate::time::TT>,
+        position: Position<Geocentric, GCRS, Kilometer>,
+        model: AltitudeModel,
+    ) -> Result<Self, AtmospherePolicyError> {
+        if !crate::trajectory::is_finite(epoch) {
             return Err(AtmospherePolicyError::NonFiniteState);
         }
         Ok(Self {
-            epoch: state.epoch,
-            position: state.position,
-            altitude: model.altitude(&state.position)?,
+            epoch,
+            position,
+            altitude: model.altitude(&position)?,
             model,
         })
     }

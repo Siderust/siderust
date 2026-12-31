@@ -364,7 +364,7 @@ fn require<T>(slot: Option<T>, kind: ProviderKind) -> Result<T, EnvironmentError
     slot.ok_or_else(|| DynamicsError::MissingProvider(kind).into())
 }
 
-fn evaluate_state<T: StateTrajectory<Frame = ICRS> + ?Sized>(
+fn evaluate_state<T: StateTrajectory<ICRS> + ?Sized>(
     trajectory: &T,
     epoch: Time<TT>,
 ) -> Result<OrbitState<Geocentric, ICRS>, EnvironmentError> {
@@ -375,7 +375,7 @@ fn evaluate_state<T: StateTrajectory<Frame = ICRS> + ?Sized>(
     Ok(state)
 }
 
-fn evaluate_position<T: GeocentricTrajectory<Frame = ICRS> + ?Sized>(
+fn evaluate_position<T: GeocentricTrajectory<ICRS> + ?Sized>(
     trajectory: &T,
     epoch: Time<TT>,
 ) -> Result<Position<Geocentric, ICRS, Kilometer>, EnvironmentError> {
@@ -645,7 +645,7 @@ impl<E: EclipseModel> Environment<TT, Geocentric, ICRS> for RadiationEnvironment
 /// Returns an error when the trajectory cannot be evaluated, the attitude
 /// is unavailable, or the environment sample fails.
 pub fn drag_wrench<B: ReferenceFrame>(
-    trajectory: &(impl StateTrajectory<Frame = ICRS> + ?Sized),
+    trajectory: &(impl StateTrajectory<ICRS> + ?Sized),
     attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
@@ -670,7 +670,7 @@ pub fn drag_wrench<B: ReferenceFrame>(
 /// Returns an error when the trajectory cannot be evaluated, the attitude
 /// is unavailable, or the illumination sample fails.
 pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
-    trajectory: &(impl GeocentricTrajectory<Frame = ICRS> + ?Sized),
+    trajectory: &(impl GeocentricTrajectory<ICRS> + ?Sized),
     attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
@@ -695,7 +695,7 @@ pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
 /// Returns an error when gravity is missing, the trajectory cannot be
 /// evaluated, or Principia rejects the inertia or range.
 pub fn gravity_gradient_torque<B: ReferenceFrame>(
-    trajectory: &(impl StateTrajectory<Frame = ICRS> + ?Sized),
+    trajectory: &(impl StateTrajectory<ICRS> + ?Sized),
     attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
@@ -774,7 +774,7 @@ pub fn gravity_acceleration(
 /// Returns an error when the magnetic provider is missing, the trajectory
 /// cannot be evaluated, or the field sample fails.
 pub fn magnetic_torque<B: ReferenceFrame>(
-    trajectory: &(impl GeocentricTrajectory<Frame = ICRS> + ?Sized),
+    trajectory: &(impl GeocentricTrajectory<ICRS> + ?Sized),
     attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,

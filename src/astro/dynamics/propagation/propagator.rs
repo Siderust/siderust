@@ -229,6 +229,25 @@ where
     _marker: PhantomData<(C, F)>,
 }
 
+impl<I, C, F, FM> super::PropagateTo<C, F> for Propagator<I, C, F, FM>
+where
+    I: AdaptiveStepper<DynamicsContext, TT, C, F>,
+    C: ReferenceCenter,
+    F: NonRotatingFrame,
+    FM: AccelerationModel<DynamicsContext, TT, C, F>,
+{
+    type Error = DynamicsError;
+    fn propagate_to(
+        &self,
+        initial: &OrbitState<C, F>,
+        epoch: Time<TT>,
+    ) -> Result<OrbitState<C, F>, Self::Error> {
+        let mut state = self.propagate(initial.clone(), epoch - initial.epoch)?;
+        state.epoch = epoch;
+        Ok(state)
+    }
+}
+
 impl<I, C, F, FM> Propagator<I, C, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, C, F>,
