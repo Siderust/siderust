@@ -33,7 +33,7 @@
 //! from an already computed angle without evaluating the ephemeris again:
 //!
 //! ```rust
-//! use siderust::{moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
+//! use siderust::{event::lunar::position_angle::moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
 //! use siderust::qtty::Radians;
 //! use siderust::coordinates::centers::Geocentric;
 //!
@@ -86,7 +86,7 @@ pub trait LunarObservationCenter: ReferenceCenter {
     /// # Examples
     ///
     /// ```rust
-    /// use siderust::{LunarObservationCenter, coordinates::centers::Geocentric};
+    /// use siderust::{event::lunar::position_angle::LunarObservationCenter, coordinates::centers::Geocentric};
     /// use siderust::ephemeris::Vsop87Ephemeris;
     /// let angle = Geocentric::bright_limb_position_angle::<Vsop87Ephemeris>(siderust::J2000);
     /// assert!(angle.unwrap().is_finite());
@@ -163,7 +163,7 @@ impl LunarObservationCenter for Topocentric {
 /// # Examples
 ///
 /// ```rust
-/// use siderust::{moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
+/// use siderust::{event::lunar::position_angle::moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
 /// use siderust::coordinates::{centers::{Geocentric, Geodetic, Topocentric}, frames::ECEF};
 /// use siderust::qtty::{Degrees, Meters};
 /// let jd = siderust::J2000;
@@ -176,7 +176,7 @@ impl LunarObservationCenter for Topocentric {
 /// Unsupported centers cannot be selected:
 ///
 /// ```compile_fail,E0277
-/// use siderust::{moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
+/// use siderust::{event::lunar::position_angle::moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
 /// use siderust::coordinates::centers::Heliocentric;
 /// let _ = moon_bright_limb_position_angle::<Vsop87Ephemeris, Heliocentric>(siderust::J2000);
 /// ```
@@ -184,14 +184,14 @@ impl LunarObservationCenter for Topocentric {
 /// A topocentric observation requires its site at compile time:
 ///
 /// ```compile_fail,E0308
-/// use siderust::{moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
+/// use siderust::{event::lunar::position_angle::moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
 /// use siderust::coordinates::centers::Topocentric;
 /// let _ = moon_bright_limb_position_angle::<Vsop87Ephemeris, Topocentric>(siderust::J2000);
 /// ```
 /// A geocentric observation accepts only the epoch:
 ///
 /// ```compile_fail,E0308
-/// use siderust::{moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
+/// use siderust::{event::lunar::position_angle::moon_bright_limb_position_angle, ephemeris::Vsop87Ephemeris};
 /// use siderust::coordinates::{centers::{Geocentric, Geodetic}, frames::ECEF};
 /// use siderust::qtty::{Degrees, Meters};
 /// let site = Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)).unwrap();

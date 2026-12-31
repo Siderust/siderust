@@ -29,6 +29,18 @@
 //! - **Ephemeris backends**: `Ephemeris` trait with VSOP87/ELP2000 and optional DE440/DE441.
 //! - **Serde**: optional `serde` feature for public types.
 //!
+//! ## Import paths
+//!
+//! Every item has one canonical path, inside the module that owns it, for
+//! example [`event::altitude::crossings`]. The crate root re-exports only the
+//! modules, the public dependencies and the epoch names [`J2000`],
+//! [`JulianDate`] and [`ModifiedJulianDate`] with their format markers.
+//!
+//! - [`coordinates::prelude`] adds the coordinate type aliases.
+//!
+//! The [stability policy](https://github.com/Siderust/siderust/blob/main/doc/reference/stability.md)
+//! states which items downstream code can rely on.
+//!
 //! ## Crate composition
 //!
 //! `siderust` is an orchestration crate that composes the specialized
@@ -48,7 +60,7 @@
 //!
 //! ## Crate Modules
 //!
-//! - [`coordinates`]             : Cartesian & Spherical coordinate types and transformations; includes [`SkyGrid`] sampling utility
+//! - [`coordinates`]             : Cartesian & Spherical coordinate types and transformations; includes the [`SkyGrid`](coordinates::SkyGrid) sampling utility
 //! - [`healpix`]                 : Typed HEALPix full-sky grid, index, and map primitives
 //! - [`starlight`]               : Stellar surface-brightness HEALPix map builder and validators
 //! - [`targets`]                 : `CoordinateWithPM<T>` + `Trackable` trait for observation targets
@@ -164,64 +176,11 @@ pub mod time;
 
 pub(crate) use siderust_archive as archive;
 
-// Ergonomic re-exports of common time markers / epoch (`siderust::J2000` in rustdoc examples).
+// The epoch types every API takes. Everything else is named through its
+// module.
 pub use time::{JulianDate, ModifiedJulianDate, J2000, JD, MJD};
 
-// Convenience re-export: sky sampling utilities.
-pub use coordinates::{SkyGrid, SkyGridCell};
-
 pub(crate) mod macros;
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: unified azimuth API
-// ---------------------------------------------------------------------------
-pub use event::azimuth::{
-    azimuth_crossings, azimuth_extrema, azimuth_periods as compute_azimuth_periods, azimuth_ranges,
-    in_azimuth_range, outside_azimuth_range, AzimuthCrossingDirection, AzimuthCrossingEvent,
-    AzimuthExtremum, AzimuthExtremumKind, AzimuthProvider, AzimuthQuery,
-};
-pub use event::solar::{twilight, Twilight};
-pub use event::solar::{twilight_classification, TwilightPhase};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: unified altitude API
-// ---------------------------------------------------------------------------
-pub use affn::conic::ConicKind;
-pub use astro::conic::{ConicError, ConicOrbit, MeanMotionOrbit};
-pub use astro::orbit::{KeplerianOrbit, PreparedOrbit};
-pub use event::altitude::{
-    above_threshold, altitude_ranges, below_threshold, crossings, culminations, AltitudeEventsExt,
-    AltitudeProvider, CrossingDirection, CrossingEvent, CulminationEvent, CulminationKind,
-    SearchOpts,
-};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: lunar phase API
-// ---------------------------------------------------------------------------
-pub use event::lunar::phase::{
-    find_phase_events, illumination_above, illumination_below, illumination_range,
-    moon_phase_geocentric, moon_phase_topocentric, MoonPhaseGeometry, MoonPhaseLabel,
-    MoonPhaseSeries, PhaseEvent, PhaseKind, PhaseSearchOpts, PhaseThresholds,
-};
-pub use event::lunar::photometry::{
-    lunar_albedo_jones2013, lunar_full_moon_albedo_jones2013, lunar_phase_attenuation_jones2013,
-    reflected_lunar_spectral_irradiance_jones2013, reflected_lunar_spectral_radiance_jones2013,
-};
-pub use event::lunar::position_angle::{moon_bright_limb_position_angle, LunarObservationCenter};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: planetary physical orientation
-// ---------------------------------------------------------------------------
-pub use event::planetary::{
-    body_orientation, mars_orientation, saturn_ring_orientation, saturn_rings, BodyOrientation,
-    MarsOrientation, ObservationGeometry, PlanetaryObservationCenter, SaturnRingOrientation,
-    SkyOrientationFrame, ORIENTATION_CORRECTIONS,
-};
-
-// ---------------------------------------------------------------------------
-// Convenience re‑exports: target abstractions
-// ---------------------------------------------------------------------------
-pub use targets::{CoordinateWithPM, Trackable};
 
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]

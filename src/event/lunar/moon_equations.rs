@@ -143,7 +143,7 @@ impl Moon {
     /// Bright-limb orientation with compile-time observation center `C`.
     ///
     /// Uses `DefaultEphemeris`. For a different backend, call
-    /// [`crate::moon_bright_limb_position_angle`].
+    /// [`crate::event::lunar::position_angle::moon_bright_limb_position_angle`].
     ///
     /// # Arguments
     ///

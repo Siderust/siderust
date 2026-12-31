@@ -1194,7 +1194,7 @@ pub extern "C" fn siderust_prepared_orbit_create(
         if out.is_null() {
             return SiderustStatus::NullPointer;
         }
-        let prepared = match siderust::PreparedOrbit::try_from_elements(
+        let prepared = match siderust::astro::orbit::PreparedOrbit::try_from_elements(
             AstronomicalUnits::new(orbit.semi_major_axis_au),
             orbit.eccentricity,
             Degrees::new(orbit.inclination_deg),
@@ -1227,7 +1227,7 @@ pub extern "C" fn siderust_prepared_orbit_position(
         if handle.is_null() || out.is_null() {
             return SiderustStatus::NullPointer;
         }
-        let prepared = unsafe { &*(handle as *const siderust::PreparedOrbit) };
+        let prepared = unsafe { &*(handle as *const siderust::astro::orbit::PreparedOrbit) };
         let pos = prepared.position_at(ffi_try!(crate::ffi_utils::jd_from_f64::<tempoch::TT>(jd)));
         write_ecliptic_au_position(out, pos, SiderustCenter::Heliocentric);
         SiderustStatus::Ok
@@ -1246,7 +1246,7 @@ pub extern "C" fn siderust_prepared_orbit_destroy(
             return SiderustStatus::NullPointer;
         }
         // SAFETY: raw-pointer use follows this function's C ABI preconditions.
-        unsafe { drop(Box::from_raw(handle as *mut siderust::PreparedOrbit)) };
+        unsafe { drop(Box::from_raw(handle as *mut siderust::astro::orbit::PreparedOrbit)) };
         SiderustStatus::Ok
     }}
 }

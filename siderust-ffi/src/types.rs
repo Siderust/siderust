@@ -539,7 +539,7 @@ pub struct SiderustMeanMotionOrbit {
 
 impl SiderustMeanMotionOrbit {
     /// Convert to the Rust domain type.
-    pub fn to_rust(&self) -> siderust::MeanMotionOrbit {
+    pub fn to_rust(&self) -> siderust::astro::conic::MeanMotionOrbit {
         self.try_to_rust()
             .expect("SiderustMeanMotionOrbit must be valid")
     }
@@ -549,8 +549,8 @@ impl SiderustMeanMotionOrbit {
     /// Returns an error if any field is invalid: non-positive semi-major axis,
     /// non-finite or negative eccentricity, non-finite orientation angles,
     /// eccentricity ≥ 1, or a non-finite epoch.
-    pub fn try_to_rust(&self) -> Result<siderust::MeanMotionOrbit, SiderustStatus> {
-        Ok(siderust::MeanMotionOrbit::new_unchecked(
+    pub fn try_to_rust(&self) -> Result<siderust::astro::conic::MeanMotionOrbit, SiderustStatus> {
+        Ok(siderust::astro::conic::MeanMotionOrbit::new_unchecked(
             AstronomicalUnits::new(self.semi_major_axis_au),
             self.eccentricity,
             Degrees::new(self.inclination_deg),
@@ -562,8 +562,10 @@ impl SiderustMeanMotionOrbit {
     }
 
     /// Convert to the Rust domain type with full geometric validation.
-    pub fn try_to_rust_validated(&self) -> Result<siderust::MeanMotionOrbit, SiderustStatus> {
-        siderust::MeanMotionOrbit::try_new(
+    pub fn try_to_rust_validated(
+        &self,
+    ) -> Result<siderust::astro::conic::MeanMotionOrbit, SiderustStatus> {
+        siderust::astro::conic::MeanMotionOrbit::try_new(
             AstronomicalUnits::new(self.semi_major_axis_au),
             self.eccentricity,
             Degrees::new(self.inclination_deg),
@@ -576,7 +578,7 @@ impl SiderustMeanMotionOrbit {
     }
 
     /// Create from the Rust domain type.
-    pub fn from_rust(o: &siderust::MeanMotionOrbit) -> Self {
+    pub fn from_rust(o: &siderust::astro::conic::MeanMotionOrbit) -> Self {
         Self {
             semi_major_axis_au: o.geometry().shape().semi_major_axis().value(),
             eccentricity: o.geometry().shape().eccentricity(),
@@ -615,14 +617,14 @@ pub struct SiderustConicOrbit {
 
 impl SiderustConicOrbit {
     /// Convert to the Rust domain type.
-    pub fn to_rust(&self) -> siderust::ConicOrbit {
+    pub fn to_rust(&self) -> siderust::astro::conic::ConicOrbit {
         self.try_to_rust()
             .expect("SiderustConicOrbit must be valid")
     }
 
     /// Convert to the Rust domain type with epoch validation.
-    pub fn try_to_rust(&self) -> Result<siderust::ConicOrbit, SiderustStatus> {
-        Ok(siderust::ConicOrbit::new_unchecked(
+    pub fn try_to_rust(&self) -> Result<siderust::astro::conic::ConicOrbit, SiderustStatus> {
+        Ok(siderust::astro::conic::ConicOrbit::new_unchecked(
             AstronomicalUnits::new(self.periapsis_distance_au),
             self.eccentricity,
             Degrees::new(self.inclination_deg),
@@ -634,8 +636,10 @@ impl SiderustConicOrbit {
     }
 
     /// Convert to the Rust domain type with full geometric validation.
-    pub fn try_to_rust_validated(&self) -> Result<siderust::ConicOrbit, SiderustStatus> {
-        siderust::ConicOrbit::try_new(
+    pub fn try_to_rust_validated(
+        &self,
+    ) -> Result<siderust::astro::conic::ConicOrbit, SiderustStatus> {
+        siderust::astro::conic::ConicOrbit::try_new(
             AstronomicalUnits::new(self.periapsis_distance_au),
             self.eccentricity,
             Degrees::new(self.inclination_deg),
@@ -648,7 +652,7 @@ impl SiderustConicOrbit {
     }
 
     /// Create from the Rust domain type.
-    pub fn from_rust(o: &siderust::ConicOrbit) -> Self {
+    pub fn from_rust(o: &siderust::astro::conic::ConicOrbit) -> Self {
         Self {
             periapsis_distance_au: o.geometry().shape().periapsis_distance().value(),
             eccentricity: o.geometry().shape().eccentricity(),
@@ -732,18 +736,17 @@ pub struct SiderustSearchOpts {
 
 impl SiderustSearchOpts {
     /// Convert to the Rust domain type, rejecting non-finite or non-positive values.
-    pub fn try_to_rust(&self) -> Result<siderust::SearchOpts, SiderustStatus> {
+    pub fn try_to_rust(&self) -> Result<siderust::event::altitude::SearchOpts, SiderustStatus> {
         if !self.time_tolerance_days.is_finite() || self.time_tolerance_days <= 0.0 {
             return Err(SiderustStatus::InvalidArgument);
         }
 
-        Ok(siderust::SearchOpts {
-            time_tolerance: Days::new(self.time_tolerance_days),
-        })
+        Ok(siderust::event::altitude::SearchOpts::default()
+            .with_time_tolerance(Days::new(self.time_tolerance_days)))
     }
 
     /// Convert to the Rust domain type.
-    pub fn to_rust(&self) -> siderust::SearchOpts {
+    pub fn to_rust(&self) -> siderust::event::altitude::SearchOpts {
         self.try_to_rust()
             .expect("SiderustSearchOpts::time_tolerance_days must be finite and positive")
     }
@@ -769,12 +772,16 @@ pub struct SiderustCrossingEvent {
 
 impl SiderustCrossingEvent {
     /// Create from the Rust domain type.
-    pub fn from_rust(e: &siderust::CrossingEvent) -> Self {
+    pub fn from_rust(e: &siderust::event::altitude::CrossingEvent) -> Self {
         Self {
             mjd: e.mjd.raw().value(),
             direction: match e.direction {
-                siderust::CrossingDirection::Rising => SiderustCrossingDirection::Rising,
-                siderust::CrossingDirection::Setting => SiderustCrossingDirection::Setting,
+                siderust::event::altitude::CrossingDirection::Rising => {
+                    SiderustCrossingDirection::Rising
+                }
+                siderust::event::altitude::CrossingDirection::Setting => {
+                    SiderustCrossingDirection::Setting
+                }
             },
         }
     }
@@ -794,13 +801,13 @@ pub struct SiderustCulminationEvent {
 
 impl SiderustCulminationEvent {
     /// Create from the Rust domain type.
-    pub fn from_rust(e: &siderust::CulminationEvent) -> Self {
+    pub fn from_rust(e: &siderust::event::altitude::CulminationEvent) -> Self {
         Self {
             mjd: e.mjd.raw().value(),
             altitude_deg: e.altitude.value(),
             kind: match e.kind {
-                siderust::CulminationKind::Max => SiderustCulminationKind::Max,
-                siderust::CulminationKind::Min => SiderustCulminationKind::Min,
+                siderust::event::altitude::CulminationKind::Max => SiderustCulminationKind::Max,
+                siderust::event::altitude::CulminationKind::Min => SiderustCulminationKind::Min,
             },
         }
     }
@@ -1053,14 +1060,14 @@ impl FfiFrom<Interval<ModifiedJulianDate>> for TempochPeriodMjd {
     }
 }
 
-impl FfiFrom<siderust::CrossingEvent> for SiderustCrossingEvent {
-    fn ffi_from(e: &siderust::CrossingEvent) -> Self {
+impl FfiFrom<siderust::event::altitude::CrossingEvent> for SiderustCrossingEvent {
+    fn ffi_from(e: &siderust::event::altitude::CrossingEvent) -> Self {
         SiderustCrossingEvent::from_rust(e)
     }
 }
 
-impl FfiFrom<siderust::CulminationEvent> for SiderustCulminationEvent {
-    fn ffi_from(e: &siderust::CulminationEvent) -> Self {
+impl FfiFrom<siderust::event::altitude::CulminationEvent> for SiderustCulminationEvent {
+    fn ffi_from(e: &siderust::event::altitude::CulminationEvent) -> Self {
         SiderustCulminationEvent::from_rust(e)
     }
 }
@@ -1274,10 +1281,10 @@ mod tests {
 
     #[test]
     fn crossing_event_from_rust_rising() {
-        let e = siderust::CrossingEvent {
+        let e = siderust::event::altitude::CrossingEvent {
             mjd: tempoch::ModifiedJulianDate::<tempoch::TT>::try_new(qtty::Day::new(60000.5))
                 .unwrap(),
-            direction: siderust::CrossingDirection::Rising,
+            direction: siderust::event::altitude::CrossingDirection::Rising,
         };
         let ffi = SiderustCrossingEvent::from_rust(&e);
         assert!((ffi.mjd - 60000.5).abs() < 1e-10);
@@ -1286,10 +1293,10 @@ mod tests {
 
     #[test]
     fn crossing_event_from_rust_setting() {
-        let e = siderust::CrossingEvent {
+        let e = siderust::event::altitude::CrossingEvent {
             mjd: tempoch::ModifiedJulianDate::<tempoch::TT>::try_new(qtty::Day::new(60000.5))
                 .unwrap(),
-            direction: siderust::CrossingDirection::Setting,
+            direction: siderust::event::altitude::CrossingDirection::Setting,
         };
         let ffi = SiderustCrossingEvent::ffi_from(&e);
         assert_eq!(ffi.direction, SiderustCrossingDirection::Setting);
@@ -1297,11 +1304,11 @@ mod tests {
 
     #[test]
     fn culmination_event_from_rust_max() {
-        let e = siderust::CulminationEvent {
+        let e = siderust::event::altitude::CulminationEvent {
             mjd: tempoch::ModifiedJulianDate::<tempoch::TT>::try_new(qtty::Day::new(60000.0))
                 .unwrap(),
             altitude: qtty::angular::Degrees::new(45.0),
-            kind: siderust::CulminationKind::Max,
+            kind: siderust::event::altitude::CulminationKind::Max,
         };
         let ffi = SiderustCulminationEvent::from_rust(&e);
         assert!((ffi.altitude_deg - 45.0).abs() < 1e-10);
@@ -1310,11 +1317,11 @@ mod tests {
 
     #[test]
     fn culmination_event_from_rust_min() {
-        let e = siderust::CulminationEvent {
+        let e = siderust::event::altitude::CulminationEvent {
             mjd: tempoch::ModifiedJulianDate::<tempoch::TT>::try_new(qtty::Day::new(60000.0))
                 .unwrap(),
             altitude: qtty::angular::Degrees::new(-10.0),
-            kind: siderust::CulminationKind::Min,
+            kind: siderust::event::altitude::CulminationKind::Min,
         };
         let ffi = SiderustCulminationEvent::ffi_from(&e);
         assert_eq!(ffi.kind, SiderustCulminationKind::Min);

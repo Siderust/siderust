@@ -13,7 +13,10 @@ use siderust::qtty::angular_rate::AngularRate;
 use siderust::qtty::unit::{Day, Degree};
 use siderust::qtty::AstronomicalUnits;
 use siderust::time::JulianDate;
-use siderust::{ConicKind, ConicOrbit, KeplerianOrbit, MeanMotionOrbit, PreparedOrbit};
+use siderust::{
+    affn::conic::ConicKind, astro::conic::ConicOrbit, astro::conic::MeanMotionOrbit,
+    astro::orbit::KeplerianOrbit, astro::orbit::PreparedOrbit,
+};
 
 fn main() {
     let jd = JulianDate::new(2458850.0);

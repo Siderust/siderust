@@ -155,7 +155,7 @@ macro_rules! dispatch_body {
 ///
 /// ```ignore
 /// dispatch_subject!(subject, |p| {
-///     siderust::above_threshold(p, &observer, window, threshold, opts)
+///     siderust::event::altitude::above_threshold(p, &observer, window, threshold, opts)
 /// })
 /// ```
 #[macro_export]

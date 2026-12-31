@@ -44,10 +44,7 @@ fn phase_kind_from_rust(k: PhaseKind) -> SiderustPhaseKind {
 }
 
 fn search_opts_to_phase(opts: SiderustSearchOpts) -> PhaseSearchOpts {
-    PhaseSearchOpts {
-        time_tolerance: Days::new(opts.time_tolerance_days),
-        scan_step: PhaseSearchOpts::default().scan_step,
-    }
+    PhaseSearchOpts::default().with_time_tolerance(Days::new(opts.time_tolerance_days))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
