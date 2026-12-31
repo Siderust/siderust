@@ -9,22 +9,17 @@ use siderust::apside::{
 };
 use siderust::{
     astro::{
-        dsst::{
-            trajectory::{DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy},
-            zonal_coefficients,
-        },
+        dsst::{zonal_coefficients, DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy},
         dynamics::gravity::{LowDegreeEarth, TwoBodyEarth},
         eop::NullEop,
     },
     coordinates::centers::{Geocentric, Geodetic},
     coordinates::frames::{ECEF, GCRS, ICRS},
-    event::altitude::{
-        GeocentricTrajectory, OrbitMotionBounds, OrbitalAltitudeTarget, SearchOpts,
-        TryAltitudeEventsExt,
-    },
+    event::altitude::{OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt},
     principia::{DynamicsState, GravityFieldProvider},
     qtty::{Days, Degrees, Kilometers, Meters, Radians, Second},
     time::{Interval, JulianDate, ModifiedJulianDate, Time, MJD, TT},
+    trajectory::{GeocentricTrajectory, OrbitMotionBounds},
 };
 
 fn epoch() -> Time<TT> {
@@ -38,8 +33,8 @@ fn policy() -> DsstTrajectoryPolicy {
         inclination: 1.0e-12,
         longitude: Radians::new(1.0e-12),
     };
-    DsstTrajectoryPolicy {
-        integration: Integration {
+    DsstTrajectoryPolicy::new(
+        Integration {
             tolerance: conversion,
             minimum: Second::new(1.0e-6),
             maximum: Second::new(600.0),
@@ -47,9 +42,8 @@ fn policy() -> DsstTrajectoryPolicy {
             rejections: 100,
         },
         conversion,
-        conversion_updates: 12,
-        anomaly: AnomalyOptions::default(),
-    }
+        12,
+    )
 }
 
 fn leo(mu: f64) -> DynamicsState<TT, Geocentric, ICRS> {
@@ -188,12 +182,11 @@ fn event_consumer_samples_osculating_position() {
     let state = leo(mu.value());
     let trajectory =
         DsstTrajectory::from_osculating(&[], &state, mu, policy(), bounds(mu.value())).unwrap();
-    let jd: JulianDate = epoch().to::<siderust::JD>();
-    let sampled = trajectory.position_at(jd).unwrap();
+    let sampled = trajectory.position_at(epoch()).unwrap();
     let osculating = trajectory.osculating_at(epoch()).unwrap();
     assert!((sampled.x().value() - osculating.position.x().value()).abs() < 1.0e-12);
 
-    let target = OrbitalAltitudeTarget::<_, NullEop>::with_eop(trajectory);
+    let target = OrbitalAltitudeTarget::with_eop(trajectory, NullEop);
     let station =
         Geodetic::<ECEF>::new(Degrees::new(0.0), Degrees::new(0.0), Meters::new(0.0)).unwrap();
     let start: ModifiedJulianDate = epoch().to::<MJD>();

@@ -7,7 +7,7 @@
 
 use siderust::astro::{
     aberration::apply_aberration_to_direction_with_velocity,
-    eop::{EopProvider, EopValues},
+    eop::{EopError, EopProvider, EopValues},
     nutation::{nutation_iau2000b, Iau2000B},
 };
 use siderust::bodies::{Jupiter, Mars, Mercury, Neptune, Saturn, Uranus, Venus};
@@ -420,6 +420,10 @@ fn offline_topocentric_geometry() {
 struct ReferenceEop;
 
 impl EopProvider for ReferenceEop {
+    fn try_eop_at(&self, utc: tempoch::JulianDate<UTC>) -> Result<EopValues, EopError> {
+        Ok(self.eop_at(utc))
+    }
+
     fn eop_at(&self, _: tempoch::JulianDate<UTC>) -> EopValues {
         EopValues {
             dut1: Seconds::new(0.4),

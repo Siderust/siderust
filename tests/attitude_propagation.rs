@@ -23,10 +23,9 @@ use siderust::{
             communication_coverage, content_of, diagnose, force_direction, propagate_coupled,
             propagate_prescribed_orbit, propagate_rigid_body, require_rotational,
             rotational_invariants, sensor_coverage, two_body_loads, AttitudeContent, AttitudeKind,
-            IntegrationPolicy, PrescribedTrajectory, SwitchingTrajectory, Validity,
+            AttitudeTrajectory, IntegrationPolicy, PrescribedTrajectory, SwitchingTrajectory,
         },
         geometry::CircularFov,
-        maneuver::EventSide,
     },
     principia::{
         attitude::{Provider, Rate, State},
@@ -41,6 +40,7 @@ use siderust::{
     },
     qtty::{Kilograms, Radians, Seconds},
     tempoch::{Time, TT},
+    trajectory::{EventSide, Validity},
 };
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
@@ -73,10 +73,7 @@ fn leo(at: Time<TT>) -> Motion {
 }
 
 fn policy() -> IntegrationPolicy {
-    IntegrationPolicy {
-        step: Seconds::new(0.05),
-        max_steps: 10_000,
-    }
+    IntegrationPolicy::new(Seconds::new(0.05), 10_000).unwrap()
 }
 
 fn inertia() -> Inertia<Bus> {
@@ -105,7 +102,7 @@ fn prescribed_and_dynamic_samples_keep_distinct_content() {
     let validity = Validity::new(start, epoch(10.0)).unwrap();
     let fixed = Fixed::<Bus, ICRS>(identity());
     let prescribed = PrescribedTrajectory::new(&fixed, validity);
-    let sample = prescribed.sample(start, EventSide::Right).unwrap();
+    let sample = prescribed.attitude_at(start, EventSide::Right).unwrap();
     assert_eq!(sample.kind(), AttitudeKind::Prescribed);
     assert_eq!(sample.content(), AttitudeContent::Rotational);
     assert!(require_rotational(sample.state()).is_ok());
@@ -130,8 +127,16 @@ fn prescribed_and_dynamic_samples_keep_distinct_content() {
     assert!(require_rotational(&orientation_only).is_err());
 
     let diagnostics = diagnose(&sample).unwrap();
-    assert!((diagnostics.quaternion_norm - 1.0).abs() < 1e-12);
-    assert!(prescribed.sample(epoch(11.0), EventSide::Right).is_err());
+    let norm: f64 = diagnostics
+        .quaternion
+        .components()
+        .iter()
+        .map(|q| q * q)
+        .sum();
+    assert!((norm.sqrt() - 1.0).abs() < 1e-12);
+    assert!(prescribed
+        .attitude_at(epoch(11.0), EventSide::Right)
+        .is_err());
 }
 
 #[test]
@@ -154,8 +159,10 @@ fn switching_requires_an_event_side_at_the_jump() {
         Validity::new(switch_epoch, switch_epoch).unwrap(),
         EventSide::Right,
     );
-    let left = switched.sample_at(switch_epoch, EventSide::Left).unwrap();
-    let right = switched.sample_at(switch_epoch, EventSide::Right).unwrap();
+    let left = switched.attitude_at(switch_epoch, EventSide::Left).unwrap();
+    let right = switched
+        .attitude_at(switch_epoch, EventSide::Right)
+        .unwrap();
     let left_x = left
         .state()
         .basis()
@@ -211,7 +218,9 @@ fn torque_free_principal_spin_conserves_invariants() {
         Ok(Torque::<Bus>::new(0.0, 0.0, 0.0))
     })
     .unwrap();
-    let sample = trajectory.sample(epoch(1.0), EventSide::Right).unwrap();
+    let sample = trajectory
+        .attitude_at(epoch(1.0), EventSide::Right)
+        .unwrap();
     assert_eq!(sample.kind(), AttitudeKind::Dynamic);
     assert_eq!(sample.content(), AttitudeContent::Rotational);
     let rate = sample.state().rate().unwrap().as_array().map(|c| c.value());
@@ -219,15 +228,23 @@ fn torque_free_principal_spin_conserves_invariants() {
     assert!(rate[1].abs() < 1e-9);
     assert!(rate[2].abs() < 1e-9);
     let final_invariants = rotational_invariants(sample.state(), &inertia()).unwrap();
-    assert!((final_invariants.kinetic_energy_j - initial.kinetic_energy_j).abs() < 1e-9);
+    assert!(
+        (final_invariants.kinetic_energy - initial.kinetic_energy)
+            .value()
+            .abs()
+            < 1e-9
+    );
     for (left, right) in initial
-        .angular_momentum_nms
+        .angular_momentum
+        .as_array()
         .iter()
-        .zip(final_invariants.angular_momentum_nms.iter())
+        .zip(final_invariants.angular_momentum.as_array())
     {
-        assert!((left - right).abs() < 1e-9);
+        assert!((left.value() - right.value()).abs() < 1e-9);
     }
-    let interior = trajectory.sample(epoch(0.37), EventSide::Left).unwrap();
+    let interior = trajectory
+        .attitude_at(epoch(0.37), EventSide::Left)
+        .unwrap();
     assert_eq!(interior.state().epoch(), epoch(0.37));
 }
 
@@ -269,17 +286,19 @@ fn coupled_and_prescribed_orbits_share_two_body_loads() {
         |state, _| two_body_loads(&gravity, state, Wrench::<Bus>::zero()),
     )
     .unwrap();
-    let (coupled_motion, coupled_attitude) = coupled.sample(epoch(1.0), EventSide::Right).unwrap();
-    let (prescribed_motion, prescribed_attitude) =
-        prescribed.sample(epoch(1.0), EventSide::Right).unwrap();
-    assert_eq!(coupled_attitude.kind(), AttitudeKind::Dynamic);
-    assert_eq!(prescribed_attitude.kind(), AttitudeKind::Prescribed);
-    let coupled_position = coupled_motion.position;
-    let prescribed_position = prescribed_motion.position;
+    let coupled_sample = coupled.sample_at(epoch(1.0), EventSide::Right).unwrap();
+    let prescribed_sample = prescribed.sample_at(epoch(1.0), EventSide::Right).unwrap();
+    assert_eq!(coupled_sample.attitude().kind(), AttitudeKind::Dynamic);
+    assert_eq!(
+        prescribed_sample.attitude().kind(),
+        AttitudeKind::Prescribed
+    );
+    let coupled_position = coupled_sample.motion().position;
+    let prescribed_position = prescribed_sample.motion().position;
     let residual = ((coupled_position.x().value() - prescribed_position.x().value()).powi(2)
         + (coupled_position.y().value() - prescribed_position.y().value()).powi(2)
         + (coupled_position.z().value() - prescribed_position.z().value()).powi(2))
     .sqrt();
     assert!(residual < 1e-9);
-    assert!(coupled.sample(epoch(0.4), EventSide::Left).is_ok());
+    assert!(coupled.sample_at(epoch(0.4), EventSide::Left).is_ok());
 }

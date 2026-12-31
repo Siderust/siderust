@@ -67,6 +67,7 @@ mod model;
 mod propagator;
 mod state;
 mod time;
+mod trajectory;
 
 pub use error::Sgp4Error;
 pub use propagator::{GravityModel, TlePropagator};

@@ -81,10 +81,7 @@ impl AccelerationModel<DynamicsContext, TT, Geocentric, GCRS> for DragForce {
         let pos_typed: &affn::cartesian::Position<Geocentric, GCRS, Kilometer> = &s.position;
         let h = geodetic_altitude(pos_typed, Kilometers::new(WGS84_A_KM), Ratios::new(WGS84_F));
         if h.value() < 0.0 {
-            return Err(DynamicsError::AltitudeBelowSurface {
-                altitude_km: h.value(),
-            }
-            .into_principia());
+            return Err(DynamicsError::AltitudeBelowSurface { altitude: h }.into_principia());
         }
         let rho = provider
             .density(h)
@@ -122,6 +119,7 @@ mod tests {
     use crate::astro::dynamics::density::{
         ConstantDensity, DensityProvider, ExponentialAtmosphere,
     };
+    use crate::astro::dynamics::errors::ProviderKind;
     use crate::astro::dynamics::forces::R_EARTH;
     use crate::astro::dynamics::{Position, Velocity};
     use crate::qtty::{AreaToMass, DragCoefficient, KilogramsPerCubicMeter};
@@ -156,8 +154,8 @@ mod tests {
             &DynamicsContext::empty(),
         );
         assert!(matches!(
-            err,
-            Err(PrincipiaError::ContextDataUnavailable { what: "atmosphere" })
+            err.map_err(DynamicsError::from),
+            Err(DynamicsError::MissingProvider(ProviderKind::Atmosphere))
         ));
     }
 

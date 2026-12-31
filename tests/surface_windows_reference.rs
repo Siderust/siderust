@@ -14,13 +14,13 @@ use siderust::coordinates::{
     frames::ECEF,
     transform::{context::DefaultEphemeris, AstroContext},
 };
-use siderust::event::altitude::{GeocentricTrajectory, OrbitMotionBounds};
 use siderust::mission::geometry::{surface::*, CircularFov};
 use siderust::qtty::{
     unit::{Kilometer, Second},
-    Degrees, Kilometers, Quantity, Radians, Seconds,
+    Degrees, Kilometers, Radians, Seconds,
 };
-use siderust::time::{Interval, JulianDate};
+use siderust::time::{Interval, ModifiedJulianDate, Time, TT};
+use siderust::trajectory::GeocentricTrajectory;
 
 mod reference {
     include!("reference_data/surface_windows_geographiclib.rs");
@@ -32,12 +32,12 @@ type Context = AstroContext<DefaultEphemeris, NullEop>;
 /// 1 ms search tolerance plus 50 µs for Julian-day rounding.
 const WINDOW_TOLERANCE_S: f64 = 0.00105;
 
-fn origin() -> JulianDate {
-    JulianDate::new(2451545.)
+fn origin() -> ModifiedJulianDate {
+    ModifiedJulianDate::new(51_544.5)
 }
 
-fn seconds(t: JulianDate) -> f64 {
-    (t - origin()).to::<Second>().value()
+fn seconds(t: impl Into<Time<TT>>) -> f64 {
+    (t.into() - Time::from(origin())).to::<Second>().value()
 }
 
 struct Track {
@@ -48,25 +48,15 @@ struct Track {
 
 impl GeocentricTrajectory for Track {
     type Frame = ECEF;
-    type Error = &'static str;
+    type Error = core::convert::Infallible;
 
     fn position_at(
         &self,
-        t: JulianDate,
+        t: Time<TT>,
     ) -> Result<Position<Geocentric, ECEF, Kilometer>, Self::Error> {
         let (s, c) = (self.lon + seconds(t)).to_radians().sin_cos();
         let (z, h) = self.lat.to_radians().sin_cos();
         Ok(Position::new(self.r * h * c, self.r * h * s, self.r * z))
-    }
-
-    fn motion_bounds(&self) -> OrbitMotionBounds {
-        OrbitMotionBounds::new(
-            Seconds::new(360.).to(),
-            Kilometers::new(self.r),
-            Kilometers::new(self.r),
-            Quantity::new(self.r * 1f64.to_radians()),
-        )
-        .unwrap()
     }
 }
 
@@ -97,7 +87,7 @@ fn region(case: &RefCase) -> SurfaceRegion {
     SurfaceRegion::try_new(case.polygons.iter().map(|def| polygon(&sphere, def))).unwrap()
 }
 
-fn evaluate(case: &RefCase) -> Vec<Interval<JulianDate>> {
+fn evaluate(case: &RefCase) -> Vec<Interval<ModifiedJulianDate>> {
     let track = Track {
         lon: case.lon0_deg,
         lat: case.lat_deg,
@@ -107,10 +97,7 @@ fn evaluate(case: &RefCase) -> Vec<Interval<JulianDate>> {
         origin() + Seconds::new(case.query_start_s),
         origin() + Seconds::new(case.query_end_s),
     );
-    let search = WindowSearch {
-        step: Seconds::new(case.step_s),
-        tolerance: Seconds::new(0.001),
-    };
+    let search = WindowSearch::new(Seconds::new(case.step_s), Seconds::new(0.001));
     let ctx = Context::default();
     let area = region(case);
     match case.fov_deg {
@@ -127,7 +114,7 @@ fn evaluate(case: &RefCase) -> Vec<Interval<JulianDate>> {
     }
 }
 
-fn assert_windows(case: &RefCase, found: &[Interval<JulianDate>]) {
+fn assert_windows(case: &RefCase, found: &[Interval<ModifiedJulianDate>]) {
     assert_eq!(
         found.len(),
         case.windows.len(),

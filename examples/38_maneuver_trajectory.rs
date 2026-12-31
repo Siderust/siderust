@@ -10,8 +10,7 @@ use siderust::{
     astro::dynamics::GM_EARTH,
     coordinates::centers::Geocentric,
     mission::maneuver::{
-        propagate_schedule, EventSide, ImpulseCommand, ManeuverSchedule, PropagatorKind,
-        SamplingPolicy,
+        propagate_schedule, ImpulseCommand, ManeuverSchedule, PropagatorKind, SamplingPolicy,
     },
     principia::{
         mass::{Mass, MassiveState},
@@ -20,6 +19,7 @@ use siderust::{
     },
     qtty::{Kilograms, Second},
     tempoch::{Time, TT},
+    trajectory::{EventSide, FiniteTrajectory, PiecewiseTrajectory},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -36,13 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         mass: Mass::new(Kilograms::new(500.0), Some(Kilograms::new(400.0)))?,
     };
     let schedule = ManeuverSchedule::new(
-        vec![ImpulseCommand {
-            id: 1,
-            priority: 0,
-            epoch: burn,
-            delta: Velocity::<ICRS>::new(0.0, 0.2, 0.0),
-            engine: None,
-        }],
+        vec![ImpulseCommand::new(
+            1,
+            burn,
+            Velocity::<ICRS>::new(0.0, 0.2, 0.0),
+        )],
         Vec::new(),
         siderust::apside::sequence::Policy::Reject,
     )?;
@@ -51,25 +49,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Time::<TT>::new(1_200.0),
         &schedule,
         PropagatorKind::Kepler,
-        SamplingPolicy {
-            cadence: Second::new(60.0),
-            reset_side: EventSide::Right,
-            finite_step: Second::new(1.0),
-            tolerances: IntegratorTolerances::uniform(1e-12, 1e-9, 1e-12),
-            max_steps: 100_000,
-        },
+        SamplingPolicy::new(
+            Second::new(60.0),
+            Second::new(1.0),
+            IntegratorTolerances::uniform(1e-12, 1e-9, 1e-12),
+            100_000,
+            EventSide::Right,
+        )?,
         GM_EARTH,
     )?;
-    let left = trajectory.state_at(burn, EventSide::Left)?;
-    let right = trajectory.state_at(burn, EventSide::Right)?;
+    let left = trajectory.state_on(burn, EventSide::Left)?;
+    let right = trajectory.state_on(burn, EventSide::Right)?;
     println!(
         "Incoming speed = {:.6} km/s",
-        left.motion.velocity.magnitude().value()
+        left.velocity.magnitude().value()
     );
     println!(
         "Outgoing speed = {:.6} km/s",
-        right.motion.velocity.magnitude().value()
+        right.velocity.magnitude().value()
     );
+    // The impulse splits the span into two arcs. Searches run on one at a time.
+    for arc in trajectory.segments() {
+        let extent = arc.validity();
+        println!(
+            "Continuous arc of {:.0}",
+            (extent.end() - extent.start()).to::<siderust::qtty::unit::Second>()
+        );
+    }
     println!(
         "Reported delta-v = {:.3} km/s",
         trajectory.reports()[0].receipt.scalar_delta_v.value()

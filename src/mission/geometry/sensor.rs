@@ -25,11 +25,11 @@
 //! use siderust::astro::{eop::NullEop, sgp4::TlePropagator};
 //! use siderust::coordinates::frames::ECEF;
 //! use siderust::coordinates::transform::{AstroContext, PositionAstroExt, context::DefaultEphemeris};
-//! use siderust::event::altitude::GeocentricTrajectory;
 //! use siderust::formats::tle::parse_3le;
 //! use siderust::mission::geometry::CircularFov;
 //! use siderust::qtty::{Kilometers, Radians};
 //! use siderust::time::{JulianDate, TT, JD};
+//! use siderust::trajectory::GeocentricTrajectory;
 //!
 //! let tle = parse_3le(
 //!     "ISS (ZARYA)",
@@ -40,7 +40,7 @@
 //! let tt: JulianDate = tle.epoch.to::<TT>().to::<JD>();
 //! let ctx = AstroContext::<DefaultEphemeris, NullEop>::default();
 //! ctx.try_eop_at_tt(tt).unwrap();
-//! let position = orbit.position_at(tt).unwrap().to_frame_with::<ECEF, _>(&tt, &ctx);
+//! let position = orbit.position_at(tt.into()).unwrap().to_frame_with::<ECEF, _>(&tt, &ctx);
 //! let cone = CircularFov::new(Radians::new(0.2)).unwrap().radial_nadir(&position).unwrap();
 //! let outward = position.direction().unwrap();
 //! assert!(cone.contains(-outward).unwrap());
@@ -68,6 +68,7 @@ use tempoch::{ContinuousScale, Time};
 
 /// Invalid sensor configuration or geometry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum SensorError {
     /// The forward cone must have positive aperture and at most hemispherical coverage.
     #[error("sensor half-angle must be finite and in (0, π/2] radians")]
@@ -85,6 +86,7 @@ pub enum SensorError {
 
 /// Failure to point a circular sensor using a spacecraft attitude.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SensorPointingError {
     /// The mounting direction or pointed geometry is invalid.
     #[error(transparent)]

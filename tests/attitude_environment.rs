@@ -14,16 +14,17 @@ use siderust::{
         forces::{NoEclipse, AU_IN_KM, OMEGA_EARTH_RAD_S, P0},
         gravity::GravityFieldProvider,
         gravity::TwoBodyEarth,
+        AltitudeModel, AtmosphereRotation, DynamicsError, ProviderKind,
     },
     astro::eop::NullEop,
+    astro::sgp4::TlePropagator,
     coordinates::centers::Geocentric,
     ephemeris::Vsop87Ephemeris,
     mission::environment::{
         atmosphere_density, dipole_field, drag_incident, drag_wrench, gravity_acceleration,
         gravity_gradient_torque, magnetic_torque, propulsion, radiation_incident, radiation_wrench,
-        require_instantaneous_cartesian, AltitudeModel, AtmosphereRotation, EarthRotation,
-        EarthTiltedDipole, EnvironmentError, EnvironmentInputs, GravityFrame,
-        MagneticFieldProvider, TrajectoryKind,
+        EarthRotation, EarthTiltedDipole, EnvironmentError, EnvironmentInputs, GravityFrame,
+        MagneticFieldProvider,
     },
     principia::{
         attitude::State,
@@ -44,7 +45,11 @@ use siderust::{
         Quantity, Seconds, SquareMeters, SrpCoefficient,
     },
     tempoch::{Time, TT},
+    trajectory::{InstantaneousTrajectory, StateTrajectory},
 };
+
+mod support;
+use support::implements;
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
 struct Bus;
@@ -123,24 +128,25 @@ fn missing_atmosphere_is_rejected() {
         Kilometers::new(AU_IN_KM),
     );
     let err = atmosphere_density(&state, &inputs).unwrap_err();
-    assert!(matches!(err, EnvironmentError::Missing("atmosphere")));
+    assert!(matches!(
+        err,
+        EnvironmentError::Dynamics(DynamicsError::MissingProvider(ProviderKind::Atmosphere))
+    ));
 }
 
 #[test]
 fn dsst_and_sgp4_are_rejected() {
-    assert!(require_instantaneous_cartesian(TrajectoryKind::InstantaneousCartesian).is_ok());
-    assert!(matches!(
-        require_instantaneous_cartesian(TrajectoryKind::DsstMean),
-        Err(EnvironmentError::Unsupported(_))
-    ));
-    assert!(matches!(
-        require_instantaneous_cartesian(TrajectoryKind::DsstOsculating),
-        Err(EnvironmentError::Unsupported(_))
-    ));
-    assert!(matches!(
-        require_instantaneous_cartesian(TrajectoryKind::Sgp4),
-        Err(EnvironmentError::Unsupported(_))
-    ));
+    // Facet loads require `InstantaneousTrajectory`. SGP4 and DSST provide
+    // position and velocity, but from a mean theory, so they lack it.
+    assert!(implements!(Motion: InstantaneousTrajectory));
+    assert!(implements!(TlePropagator: StateTrajectory));
+    assert!(!implements!(TlePropagator: InstantaneousTrajectory));
+    #[cfg(feature = "dsst")]
+    {
+        use siderust::astro::dsst::DsstTrajectory;
+        assert!(implements!(DsstTrajectory<'static>: StateTrajectory));
+        assert!(!implements!(DsstTrajectory<'static>: InstantaneousTrajectory));
+    }
 }
 
 #[test]
@@ -177,18 +183,18 @@ fn drag_wrench_depends_on_attitude() {
     let inputs = inputs(&atmosphere, &gravity, &magnetic, &ephemeris);
     let facets = [panel(Direction::new(0.0, 1.0, 0.0).unwrap(), 1.0)];
     let aligned = drag_wrench(
-        TrajectoryKind::InstantaneousCartesian,
         &leo(),
         &identity(),
+        epoch(),
         &inputs,
         DragCoefficient::new(2.2),
         &facets,
     )
     .unwrap();
     let turned = drag_wrench(
-        TrajectoryKind::InstantaneousCartesian,
         &leo(),
         &quarter_turn(),
+        epoch(),
         &inputs,
         DragCoefficient::new(2.2),
         &facets,
@@ -220,9 +226,9 @@ fn radiation_uses_explicit_eclipse_and_ephemeris() {
         Visibility::Visible,
     )];
     let wrench = radiation_wrench::<Bus, NoEclipse>(
-        TrajectoryKind::InstantaneousCartesian,
         &leo(),
         &identity(),
+        epoch(),
         &inputs,
         SrpCoefficient::new(1.3),
         &cannonball,
@@ -239,7 +245,9 @@ fn radiation_uses_explicit_eclipse_and_ephemeris() {
     );
     assert!(matches!(
         radiation_incident::<NoEclipse>(&leo(), &empty, SrpCoefficient::new(1.3)),
-        Err(EnvironmentError::Missing("ephemeris"))
+        Err(EnvironmentError::Dynamics(DynamicsError::MissingProvider(
+            ProviderKind::Ephemeris
+        )))
     ));
 }
 
@@ -265,18 +273,18 @@ fn radiation_wrench_is_zero_on_the_back_face() {
         0.0,
     )];
     let lit = radiation_wrench::<Bus, NoEclipse>(
-        TrajectoryKind::InstantaneousCartesian,
         &leo(),
         &identity(),
+        epoch(),
         &inputs,
         SrpCoefficient::new(1.3),
         &facets,
     )
     .unwrap();
     let dark = radiation_wrench::<Bus, NoEclipse>(
-        TrajectoryKind::InstantaneousCartesian,
         &leo(),
         &identity(),
+        epoch(),
         &inputs,
         SrpCoefficient::new(1.3),
         &[panel(
@@ -307,14 +315,7 @@ fn gravity_gradient_vanishes_on_a_principal_radial_axis() {
         Quantity::<siderust::qtty::Prod<Kilogram, siderust::qtty::Prod<Meter, Meter>>>::new(value)
     };
     let inertia = Inertia::<Bus>::principal([moment(10.0), moment(20.0), moment(30.0)]).unwrap();
-    let aligned = gravity_gradient_torque(
-        TrajectoryKind::InstantaneousCartesian,
-        &leo(),
-        &identity(),
-        &inputs,
-        &inertia,
-    )
-    .unwrap();
+    let aligned = gravity_gradient_torque(&leo(), &identity(), epoch(), &inputs, &inertia).unwrap();
     assert!(aligned.magnitude().value() < 1.0e-12);
 
     let skewed = Motion::new(
@@ -322,14 +323,7 @@ fn gravity_gradient_vanishes_on_a_principal_radial_axis() {
         Position::new(7_000.0 / 2.0_f64.sqrt(), 7_000.0 / 2.0_f64.sqrt(), 0.0),
         siderust::principia::state::Velocity::new(-7.5 / 2.0_f64.sqrt(), 7.5 / 2.0_f64.sqrt(), 0.0),
     );
-    let torque = gravity_gradient_torque(
-        TrajectoryKind::InstantaneousCartesian,
-        &skewed,
-        &identity(),
-        &inputs,
-        &inertia,
-    )
-    .unwrap();
+    let torque = gravity_gradient_torque(&skewed, &identity(), epoch(), &inputs, &inertia).unwrap();
     assert!(torque.magnitude().value() > 0.0);
 }
 
@@ -371,14 +365,7 @@ fn magnetic_torque_follows_m_cross_b() {
     let ephemeris = Vsop87Ephemeris;
     let inputs = inputs(&atmosphere, &gravity, &magnetic, &ephemeris);
     let dipole = Dipole::<Bus>::new(Quantity::new(1.0), Quantity::new(0.0), Quantity::new(0.0));
-    let torque = magnetic_torque(
-        TrajectoryKind::InstantaneousCartesian,
-        &leo(),
-        &identity(),
-        &inputs,
-        dipole,
-    )
-    .unwrap();
+    let torque = magnetic_torque(&leo(), &identity(), epoch(), &inputs, dipole).unwrap();
     let field = magnetic.field(epoch(), leo().position).unwrap();
     let expected_z = dipole.x().value() * field.y().value();
     assert!((torque.z().value() - expected_z).abs() < 1.0e-12);
@@ -396,14 +383,10 @@ fn magnetic_provider_is_required() {
     );
     let dipole = Dipole::<Bus>::new(Quantity::new(0.0), Quantity::new(0.0), Quantity::new(1.0));
     assert!(matches!(
-        magnetic_torque(
-            TrajectoryKind::InstantaneousCartesian,
-            &leo(),
-            &identity(),
-            &inputs,
-            dipole
-        ),
-        Err(EnvironmentError::Missing("magnetic field"))
+        magnetic_torque(&leo(), &identity(), epoch(), &inputs, dipole),
+        Err(EnvironmentError::Dynamics(DynamicsError::MissingProvider(
+            ProviderKind::MagneticField
+        )))
     ));
 }
 
@@ -422,13 +405,7 @@ fn propulsion_torque_uses_the_mount_arm() {
         )
         .unwrap(),
     };
-    let result = propulsion(
-        TrajectoryKind::InstantaneousCartesian,
-        epoch,
-        &identity(),
-        &[mount],
-    )
-    .unwrap();
+    let result = propulsion(&identity(), epoch, &[mount]).unwrap();
     assert!((result.translation.force.x().value() - 2.0).abs() < 1.0e-12);
     assert!((result.torque.z().value() + 2.0).abs() < 1.0e-12);
 }
@@ -453,9 +430,9 @@ fn propagated_attitude_sample_is_accepted() {
     .unwrap();
     let facets = [panel(Direction::new(0.0, 1.0, 0.0).unwrap(), 0.0)];
     let wrench = drag_wrench(
-        TrajectoryKind::InstantaneousCartesian,
         &leo(),
         &sample,
+        epoch(),
         &inputs,
         DragCoefficient::new(2.2),
         &facets,
@@ -472,20 +449,28 @@ fn tesseral_gravity_requires_earth_fixed_rotation() {
     let gravity = siderust::astro::dynamics::gravity::LowDegreeEarth;
     let magnetic = EarthTiltedDipole::delta_t();
     let ephemeris = Vsop87Ephemeris;
-    let mut inputs = inputs(&atmosphere, &TwoBodyEarth, &magnetic, &ephemeris);
-    inputs.gravity = Some(&gravity);
+    let zonal = inputs(&atmosphere, &TwoBodyEarth, &magnetic, &ephemeris).with_gravity(&gravity);
+    assert!(gravity_acceleration(&leo(), &zonal, 4, 0).is_ok());
     assert!(matches!(
-        gravity_acceleration(&leo(), &inputs, 4, 4),
-        Err(EnvironmentError::Mismatch(_))
+        gravity_acceleration(&leo(), &zonal, 4, 4),
+        Err(EnvironmentError::TesseralWithoutRotation { order: 4 })
     ));
-    inputs.gravity_frame = GravityFrame::EarthRotationAngle;
-    inputs.earth_rotation = EarthRotation::EarthOrientation;
+    let rotating = EnvironmentInputs::new(
+        AltitudeModel::Wgs84Identity,
+        AtmosphereRotation::Inertial,
+        GravityFrame::EarthRotationAngle,
+        EarthRotation::EarthOrientation,
+        P0,
+        Kilometers::new(AU_IN_KM),
+    )
+    .with_gravity(&gravity);
     assert!(matches!(
-        gravity_acceleration(&leo(), &inputs, 4, 4),
-        Err(EnvironmentError::Missing("Earth orientation"))
+        gravity_acceleration(&leo(), &rotating, 4, 4),
+        Err(EnvironmentError::Dynamics(DynamicsError::MissingProvider(
+            ProviderKind::EarthOrientation
+        )))
     ));
-    inputs = inputs.with_eop(&NullEop);
-    assert!(gravity_acceleration(&leo(), &inputs, 4, 4).is_ok());
+    assert!(gravity_acceleration(&leo(), &rotating.with_eop(&NullEop), 4, 4).is_ok());
 }
 
 #[test]
@@ -498,9 +483,27 @@ fn hidden_defaults_are_absent() {
         Pascals::new(4.560e-6),
         Kilometers::new(AU_IN_KM),
     );
-    assert!(inputs.atmosphere.is_none());
-    assert!(inputs.ephemeris.is_none());
-    assert!(inputs.gravity.is_none());
-    assert!(inputs.magnetic.is_none());
-    assert!(inputs.eop.is_none());
+    let missing = |error: EnvironmentError| match error {
+        EnvironmentError::Dynamics(DynamicsError::MissingProvider(kind)) => kind,
+        other => panic!("unexpected error: {other}"),
+    };
+    assert_eq!(
+        missing(atmosphere_density(&leo(), &inputs).unwrap_err()),
+        ProviderKind::Atmosphere
+    );
+    assert_eq!(
+        missing(
+            radiation_incident::<NoEclipse>(&leo(), &inputs, SrpCoefficient::new(1.3)).unwrap_err()
+        ),
+        ProviderKind::Ephemeris
+    );
+    assert_eq!(
+        missing(gravity_acceleration(&leo(), &inputs, 0, 0).unwrap_err()),
+        ProviderKind::Gravity
+    );
+    let dipole = Dipole::<Bus>::new(Quantity::new(0.0), Quantity::new(0.0), Quantity::new(1.0));
+    assert_eq!(
+        missing(magnetic_torque(&leo(), &identity(), epoch(), &inputs, dipole).unwrap_err()),
+        ProviderKind::MagneticField
+    );
 }

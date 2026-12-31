@@ -43,6 +43,7 @@
 //! * IERS Technical Note 36
 
 use crate::qtty::*;
+use alloc::{boxed::Box, sync::Arc};
 use tempoch::{JulianDate, UTC};
 
 /// A set of Earth Orientation Parameters at a given epoch.
@@ -85,15 +86,14 @@ impl Default for EopValues {
 
 /// EOP lookup error.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum EopError {
     /// A time-format or scale conversion failed.
     TimeConversion(tempoch::ConversionError),
     /// No EOP entry covers the requested UTC epoch.
     NoData {
-        /// Requested UTC Julian Date.
-        jd_utc: f64,
-        /// Requested UTC Modified Julian Date.
-        mjd_utc: f64,
+        /// Requested UTC epoch.
+        epoch: JulianDate<UTC>,
     },
 }
 
@@ -101,15 +101,27 @@ impl core::fmt::Display for EopError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
             Self::TimeConversion(e) => write!(f, "EOP time conversion: {e}"),
-            Self::NoData { jd_utc, mjd_utc } => write!(
-                f,
-                "no Earth Orientation Parameters cover UTC JD {jd_utc} (MJD {mjd_utc})"
-            ),
+            Self::NoData { epoch } => {
+                let tt = epoch.to::<tempoch::TT>().to::<tempoch::JD>();
+                write!(f, "no Earth Orientation Parameters cover JD {tt} (TT)")
+            }
         }
     }
 }
 
-impl core::error::Error for EopError {}
+impl core::error::Error for EopError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            #[cfg(feature = "std")]
+            Self::TimeConversion(error) => Some(error),
+            // Tempoch 0.12 implements `Error` for its conversion failure only
+            // with `std`. The cause stays available in the variant.
+            #[cfg(not(feature = "std"))]
+            Self::TimeConversion(_) => None,
+            Self::NoData { .. } => None,
+        }
+    }
+}
 
 impl From<tempoch::ConversionError> for EopError {
     fn from(error: tempoch::ConversionError) -> Self {
@@ -132,16 +144,29 @@ impl From<tempoch::ConversionError> for EopError {
 /// using the wrong time scale introduces a bias of up to ~70 s (≈ accumulated
 /// leap seconds + TT–TAI) in the interpolation, which can shift the looked-up
 /// `dUT1` by several milliseconds and shift `xp`/`yp` by a perceptible amount.
+///
+/// # Implementing a provider
+///
+/// Both methods are required, so a provider with limited coverage cannot
+/// report success by accident. A provider that covers every epoch returns
+/// `Ok(self.eop_at(jd_utc))` from [`try_eop_at`](Self::try_eop_at).
+///
+/// Shared references, `Box` and `Arc` forward the trait. The same
+/// `Arc<dyn EopProvider + Send + Sync>` can therefore serve a transform
+/// context and a [`DynamicsContext`](crate::astro::dynamics::DynamicsContext).
 pub trait EopProvider {
-    /// Fallibly look up EOP values for the given **UTC** Julian Date.
+    /// Look up EOP values for the given **UTC** Julian Date.
     ///
-    /// Total providers, such as [`NullEop`], can use this default implementation.
-    #[inline]
-    fn try_eop_at(&self, jd_utc: JulianDate<UTC>) -> Result<EopValues, EopError> {
-        Ok(self.eop_at(jd_utc))
-    }
+    /// # Errors
+    ///
+    /// [`EopError::NoData`] when the provider does not cover the epoch. A
+    /// provider must not replace missing data with zero corrections here.
+    fn try_eop_at(&self, jd_utc: JulianDate<UTC>) -> Result<EopValues, EopError>;
 
-    /// Look up (or interpolate) EOP values for the given **UTC** Julian Date.
+    /// EOP values under the provider's documented fallback policy.
+    ///
+    /// This infallible form exists for transforms that accept a coarser
+    /// value. Each provider documents what it returns outside its coverage.
     ///
     /// # Time-scale contract
     /// `jd_utc` **must** be a UTC Julian Date.  Passing a TT or UT1 Julian
@@ -149,6 +174,24 @@ pub trait EopProvider {
     /// between UTC and those scales (up to ~70 s accumulated).
     fn eop_at(&self, jd_utc: JulianDate<UTC>) -> EopValues;
 }
+
+macro_rules! forward_eop_provider {
+    ($($pointer:ty),+ $(,)?) => {$(
+        impl<T: EopProvider + ?Sized> EopProvider for $pointer {
+            #[inline]
+            fn try_eop_at(&self, jd_utc: JulianDate<UTC>) -> Result<EopValues, EopError> {
+                (**self).try_eop_at(jd_utc)
+            }
+
+            #[inline]
+            fn eop_at(&self, jd_utc: JulianDate<UTC>) -> EopValues {
+                (**self).eop_at(jd_utc)
+            }
+        }
+    )+};
+}
+
+forward_eop_provider!(&T, Box<T>, Arc<T>);
 
 /// Null EOP provider: returns zero for all parameters.
 ///
@@ -238,10 +281,7 @@ impl EopProvider for IersEop {
         let ctx = tempoch::TimeContext::with_builtin_eop();
         let mjd = jd_utc.to_with::<tempoch::MJD>(&ctx)?.try_raw_with(&ctx)?;
 
-        let e = ctx.eop_at(mjd).ok_or(EopError::NoData {
-            jd_utc: jd_utc.try_raw_with(&ctx)?.value(),
-            mjd_utc: mjd.value(),
-        })?;
+        let e = ctx.eop_at(mjd).ok_or(EopError::NoData { epoch: jd_utc })?;
 
         Ok(EopValues {
             dut1: e.ut1_minus_utc,
@@ -332,6 +372,17 @@ mod tests {
         let (m_hi, m_lo) = model.raw_seconds_pair();
         assert!(((s_hi - m_hi) + (s_lo - m_lo)).value().abs() < 1e-8);
         assert_eq!(vals.xp.value(), 0.0);
+    }
+
+    #[test]
+    fn shared_pointers_forward_the_provider() {
+        fn lookup(provider: impl EopProvider) -> Result<EopValues, EopError> {
+            provider.try_eop_at(crate::J2000.to::<UTC>())
+        }
+        let shared: Arc<dyn EopProvider + Send + Sync> = Arc::new(IersEop);
+        assert!(matches!(lookup(&shared), Err(EopError::NoData { .. })));
+        assert!(matches!(lookup(shared), Err(EopError::NoData { .. })));
+        assert!(lookup(Box::new(NullEop)).is_ok());
     }
 
     #[test]

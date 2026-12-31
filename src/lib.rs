@@ -36,7 +36,9 @@
 //! modules, the public dependencies and the epoch names [`J2000`],
 //! [`JulianDate`] and [`ModifiedJulianDate`] with their format markers.
 //!
+//! - [`prelude`] brings the extension and provider traits into scope.
 //! - [`coordinates::prelude`] adds the coordinate type aliases.
+//! - [`mission::prelude`] adds the trajectory, attitude and pointing types.
 //!
 //! The [stability policy](https://github.com/Siderust/siderust/blob/main/doc/reference/stability.md)
 //! states which items downstream code can rely on.
@@ -70,7 +72,9 @@
 //! - [`event`]                   : Altitude/azimuth/lunar/solar/stellar event-search APIs
 //! - [`bodies`]                  : Planets, stars, satellites, asteroids, comets, and built-in catalogs
 //! - [`mission`]                 : Mission geometry, runtime context, site metadata, spacecraft attitude, target pointing, maneuver trajectories, attitude environment loads, and attitude or coupled spacecraft trajectories
+//! - [`trajectory`]              : Trajectory contracts shared by propagators, event searches, pointing, maneuvers, and attitude
 //! - [`catalogs`]`::observatories` : Predefined observatory locations (Roque, Paranal, Mauna Kea, La Silla)
+//! - [`prelude`]                 : Traits needed by most programs
 //! - [`qtty`]                    : Re-exports of typed quantity newtypes from the `qtty` crate
 //! - [`formats`]                 : Low-level binary file-format parsers (e.g. SPICE DAF/SPK)
 //! - `atmosphere` *(optional)* : Atmospheric refraction, extinction, airmass, and optical-depth models (`atmosphere` feature)
@@ -167,17 +171,19 @@ pub mod mission;
 pub mod photometry;
 #[cfg(feature = "pod")]
 pub mod pod;
+pub mod prelude;
 pub mod qtty;
 #[cfg(feature = "spice")]
 pub mod spice;
 pub mod starlight;
 pub mod targets;
 pub mod time;
+pub mod trajectory;
 
 pub(crate) use siderust_archive as archive;
 
-// The epoch types every API takes. Everything else is named through its
-// module.
+// The epoch types every API takes. Everything else is named through its module
+// or through `prelude`.
 pub use time::{JulianDate, ModifiedJulianDate, J2000, JD, MJD};
 
 pub(crate) mod macros;

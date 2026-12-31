@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
-//! [`GeocentricTrajectory`] adapter for the SGP4/SDP4 TLE propagator.
+//! Trajectory contracts of the SGP4/SDP4 TLE propagator.
 //!
-//! This is the *only* place where the altitude-event layer meets SGP4: the
-//! search engines and [`OrbitalAltitudeTarget`](super::OrbitalAltitudeTarget)
-//! are written against the trajectory trait.
+//! Every consumer of [`crate::trajectory`] accepts [`TlePropagator`] through
+//! these implementations, so no consumer depends on SGP4.
+//!
+//! The propagator is **not** an
+//! [`InstantaneousTrajectory`](crate::trajectory::InstantaneousTrajectory): it
+//! evaluates a theory fitted to two-line elements. It has no sharp validity
+//! limit either, so it does not implement
+//! [`FiniteTrajectory`](crate::trajectory::FiniteTrajectory).
 //!
 //! ## Time scales
 //!
-//! The trait supplies a TT epoch.  It is converted to UTC with the built-in
+//! The contracts supply a TT epoch.  It is converted to UTC with the built-in
 //! leap-second table and passed to [`TlePropagator::propagate_at`], which rejects
 //! instants that have no nominal Julian date (leap-second labels).
 //!
@@ -29,14 +34,18 @@
 //! decaying elements; the search verifies them against the sampled geometry
 //! and reports a violation as an error.
 
-use super::orbital::{GeocentricTrajectory, OrbitMotionBounds};
-use crate::astro::sgp4::{Sgp4Error, TlePropagator};
+use principia::DynamicsState;
+
+use super::{Sgp4Error, TemeState, TlePropagator};
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::TEME;
-use crate::qtty::unit::Second;
-use crate::qtty::*;
-use crate::time::JulianDate;
+use crate::qtty::unit::{Kilometer, Second};
+use crate::qtty::{Days, Kilometers, KmPerSecond, Quantity};
+use crate::time::{Time, JD, TT, UTC};
+use crate::trajectory::{
+    BoundedTrajectory, GeocentricTrajectory, OrbitMotionBounds, StateTrajectory,
+};
 
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
@@ -44,19 +53,34 @@ use crate::qtty::{Real, Scalar, Transcendental};
 /// WGS-72 gravitational parameter, km³/s² (the constant used by SGP4).
 const MU_KM3_S2: f64 = 398_600.8;
 
+fn teme_state(propagator: &TlePropagator, epoch: Time<TT>) -> Result<TemeState, Sgp4Error> {
+    propagator.propagate_at(epoch.to::<JD>().to::<UTC>())
+}
+
 impl GeocentricTrajectory for TlePropagator {
     type Frame = TEME;
     type Error = Sgp4Error;
 
     fn position_at(
         &self,
-        epoch_tt: JulianDate,
+        epoch: Time<TT>,
     ) -> Result<Position<Geocentric, TEME, Kilometer>, Sgp4Error> {
-        let utc = epoch_tt.to::<tempoch::UTC>();
-        let state = self.propagate_at(utc)?;
-        Ok(*state.position())
+        Ok(*teme_state(self, epoch)?.position())
     }
+}
 
+impl StateTrajectory for TlePropagator {
+    fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, TEME>, Sgp4Error> {
+        let state = teme_state(self, epoch)?;
+        Ok(DynamicsState::new(
+            epoch,
+            *state.position(),
+            *state.velocity(),
+        ))
+    }
+}
+
+impl BoundedTrajectory for TlePropagator {
     fn motion_bounds(&self) -> OrbitMotionBounds {
         let e = self.eccentricity().value().clamp(0.0, 0.999_9);
         let period = Days::new(1.0 / self.mean_motion().value());

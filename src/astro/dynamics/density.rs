@@ -54,13 +54,21 @@ use crate::archive::atmosphere::tables::NRLMSISE_TABLE;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 use affn::cartesian::Position;
+use affn::ReferenceFrame;
+use core::fmt;
+use principia::state::Velocity;
 
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::GCRS;
 use crate::qtty::unit::Kilometer;
-use crate::qtty::{KilogramsPerCubicMeter, Kilometers, Ratios};
+use crate::qtty::{InverseSeconds, KilogramsPerCubicMeter, Kilometers, Ratios};
+use crate::trajectory::QuasiInertialFrame;
 
 use super::errors::DynamicsError;
+use super::state::OrbitState;
+
+const WGS84_A: Kilometers = Kilometers::new(6_378.137);
+const WGS84_F: Ratios = Ratios::new(1.0 / 298.257_223_563);
 
 // =============================================================================
 // DensityProvider trait
@@ -89,13 +97,132 @@ pub trait DensityProvider: Send + Sync {
     fn density(&self, altitude: Kilometers) -> Result<KilogramsPerCubicMeter, DynamicsError>;
 }
 
-/// Convenience alias for dynamic [`DensityProvider`] trait objects.
+// =============================================================================
+// Altitude and wind policies
+// =============================================================================
+
+/// Rejected altitude or atmosphere-rotation policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AtmospherePolicyError {
+    /// The spherical Earth radius is not finite and positive.
+    InvalidRadius,
+    /// The atmosphere rotation rate is not finite.
+    InvalidRotationRate,
+    /// The position or velocity is not finite.
+    NonFiniteState,
+}
+
+impl fmt::Display for AtmospherePolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidRadius => "spherical Earth radius must be finite and positive",
+            Self::InvalidRotationRate => "atmosphere rotation rate must be finite",
+            Self::NonFiniteState => "spacecraft state must be finite",
+        })
+    }
+}
+
+impl core::error::Error for AtmospherePolicyError {}
+
+/// Altitude used to query a [`DensityProvider`].
 ///
-/// Use `Arc<AtmosphereProvider>` to hold a heap-allocated, thread-safe
-/// density provider in a [`DynamicsContext`].
-///
-/// [`DynamicsContext`]: super::context::DynamicsContext
-pub type AtmosphereProvider = dyn DensityProvider + Send + Sync;
+/// The choice is always explicit because neither option performs the full
+/// inertial to Earth-fixed transformation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum AltitudeModel {
+    /// Geocentric radius minus the supplied spherical radius.
+    Spherical {
+        /// Spherical Earth radius.
+        radius: Kilometers,
+    },
+    /// WGS-84 geodetic altitude after treating inertial axes as Earth-fixed.
+    ///
+    /// The omitted rotation about the pole does not change the altitude.
+    /// Precession, nutation and polar motion do, by at most about 20 km near
+    /// the poles.
+    Wgs84Identity,
+}
+
+impl AltitudeModel {
+    /// Altitude of a geocentric position. It is negative below the datum.
+    ///
+    /// # Errors
+    ///
+    /// [`AtmospherePolicyError`] when the radius is unusable or the position
+    /// is not finite.
+    pub fn altitude<F: QuasiInertialFrame>(
+        self,
+        position: &Position<Geocentric, F, Kilometer>,
+    ) -> Result<Kilometers, AtmospherePolicyError> {
+        let altitude = match self {
+            Self::Spherical { radius } => {
+                if !radius.is_finite() || radius.value() <= 0.0 {
+                    return Err(AtmospherePolicyError::InvalidRadius);
+                }
+                position.distance() - radius
+            }
+            Self::Wgs84Identity => {
+                let inertial = Position::<Geocentric, GCRS, Kilometer>::new(
+                    position.x(),
+                    position.y(),
+                    position.z(),
+                );
+                geodetic_altitude(&inertial, WGS84_A, WGS84_F)
+            }
+        };
+        if altitude.is_finite() {
+            Ok(altitude)
+        } else {
+            Err(AtmospherePolicyError::NonFiniteState)
+        }
+    }
+}
+
+/// Atmosphere rotation used to form the relative wind.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum AtmosphereRotation {
+    /// Atmosphere rotating with the supplied rate about inertial +Z.
+    Corotating {
+        /// Rotation rate about inertial +Z, for example
+        /// [`OMEGA_EARTH_RAD_S`](super::forces::OMEGA_EARTH_RAD_S).
+        omega: InverseSeconds,
+    },
+    /// Inertial atmosphere: the relative velocity is the spacecraft velocity.
+    Inertial,
+}
+
+impl AtmosphereRotation {
+    /// Spacecraft velocity relative to the atmosphere, `v − ω × r`.
+    ///
+    /// # Errors
+    ///
+    /// [`AtmospherePolicyError`] when the rate or the state is not finite.
+    pub fn relative_velocity<F: ReferenceFrame>(
+        self,
+        state: &OrbitState<Geocentric, F>,
+    ) -> Result<Velocity<F>, AtmospherePolicyError> {
+        if !state.is_finite() {
+            return Err(AtmospherePolicyError::NonFiniteState);
+        }
+        match self {
+            Self::Inertial => Ok(state.velocity),
+            Self::Corotating { omega } => {
+                if !omega.is_finite() {
+                    return Err(AtmospherePolicyError::InvalidRotationRate);
+                }
+                let oz = omega.value();
+                Ok(Velocity::new(
+                    state.velocity.x().value() + oz * state.position.y().value(),
+                    state.velocity.y().value() - oz * state.position.x().value(),
+                    state.velocity.z().value(),
+                ))
+            }
+        }
+    }
+}
 
 // =============================================================================
 // ExponentialAtmosphere
@@ -152,7 +279,7 @@ impl DensityProvider for ExponentialAtmosphere {
     fn density(&self, altitude: Kilometers) -> Result<KilogramsPerCubicMeter, DynamicsError> {
         let h = altitude.value();
         if h < 0.0 {
-            return Err(DynamicsError::AltitudeBelowSurface { altitude_km: h });
+            return Err(DynamicsError::AltitudeBelowSurface { altitude });
         }
         let exponent = -(h - self.h0.value()) / self.scale_height.value();
         Ok(KilogramsPerCubicMeter::new(
@@ -225,7 +352,7 @@ impl DensityProvider for Nrlmsise00LiteApprox {
     fn density(&self, altitude: Kilometers) -> Result<KilogramsPerCubicMeter, DynamicsError> {
         let h = altitude.value();
         if h < 0.0 {
-            return Err(DynamicsError::AltitudeBelowSurface { altitude_km: h });
+            return Err(DynamicsError::AltitudeBelowSurface { altitude });
         }
         Ok(KilogramsPerCubicMeter::new(nrlmsise_interpolate(h)))
     }
@@ -342,6 +469,69 @@ pub fn geodetic_altitude(
 mod tests {
     use super::*;
     use affn::cartesian::Position as AffnPos;
+
+    // ── Altitude and wind policies ───────────────────────────────────────────
+
+    #[test]
+    fn altitude_and_wind_policies_match_hand_computed_values() {
+        let state = OrbitState::<Geocentric, GCRS>::new(
+            crate::time::Time::new(0.0),
+            AffnPos::new(7_000.0, 100.0, 0.0),
+            Velocity::new(1.0, 7.5, 0.5),
+        );
+        let spherical = AltitudeModel::Spherical {
+            radius: Kilometers::new(6_371.0),
+        };
+        let expected = 7_000.0_f64.hypot(100.0) - 6_371.0;
+        assert!((spherical.altitude(&state.position).unwrap().value() - expected).abs() < 1e-9);
+        let geodetic = AltitudeModel::Wgs84Identity
+            .altitude(&state.position)
+            .unwrap();
+        assert!((geodetic.value() - (7_000.0_f64.hypot(100.0) - 6_378.137)).abs() < 1e-6);
+
+        // ω × r = (−ω y, ω x, 0)
+        let wind = AtmosphereRotation::Corotating {
+            omega: InverseSeconds::new(1.0e-4),
+        }
+        .relative_velocity(&state)
+        .unwrap();
+        assert!((wind.x().value() - 1.01).abs() < 1e-12);
+        assert!((wind.y().value() - 6.8).abs() < 1e-12);
+        assert_eq!(wind.z().value(), 0.5);
+        assert_eq!(
+            AtmosphereRotation::Inertial.relative_velocity(&state),
+            Ok(state.velocity)
+        );
+    }
+
+    #[test]
+    fn invalid_policies_are_classified() {
+        let position = AffnPos::<Geocentric, GCRS, Kilometer>::new(7_000.0, 0.0, 0.0);
+        let radius = AltitudeModel::Spherical {
+            radius: Kilometers::new(0.0),
+        };
+        assert_eq!(
+            radius.altitude(&position),
+            Err(AtmospherePolicyError::InvalidRadius)
+        );
+        let state = OrbitState::<Geocentric, GCRS>::new(
+            crate::time::Time::new(0.0),
+            position,
+            Velocity::new(0.0, 7.5, 0.0),
+        );
+        assert_eq!(
+            AtmosphereRotation::Corotating {
+                omega: InverseSeconds::new(f64::NAN)
+            }
+            .relative_velocity(&state),
+            Err(AtmospherePolicyError::InvalidRotationRate)
+        );
+        let broken = AffnPos::<Geocentric, GCRS, Kilometer>::new(f64::NAN, 0.0, 0.0);
+        assert_eq!(
+            AltitudeModel::Wgs84Identity.altitude(&broken),
+            Err(AtmospherePolicyError::NonFiniteState)
+        );
+    }
 
     // ── ExponentialAtmosphere ─────────────────────────────────────────────────
 

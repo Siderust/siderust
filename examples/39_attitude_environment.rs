@@ -17,13 +17,13 @@ use siderust::{
         density::ConstantDensity,
         forces::{NoEclipse, AU_IN_KM, OMEGA_EARTH_RAD_S, P0},
         gravity::TwoBodyEarth,
+        AltitudeModel, AtmosphereRotation,
     },
     coordinates::centers::Geocentric,
     ephemeris::Vsop87Ephemeris,
     mission::environment::{
         drag_wrench, gravity_gradient_torque, magnetic_torque, propulsion, radiation_wrench,
-        AltitudeModel, AtmosphereRotation, EarthRotation, EarthTiltedDipole, EnvironmentInputs,
-        GravityFrame, TrajectoryKind,
+        EarthRotation, EarthTiltedDipole, EnvironmentInputs, GravityFrame,
     },
     principia::{
         disturbance::Dipole,
@@ -90,17 +90,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Visibility::Visible,
     )];
     let drag = drag_wrench(
-        TrajectoryKind::InstantaneousCartesian,
         &state,
         &attitude,
+        epoch,
         &inputs,
         DragCoefficient::new(2.2),
         &facet,
     )?;
     let radiation = radiation_wrench::<Bus, NoEclipse>(
-        TrajectoryKind::InstantaneousCartesian,
         &state,
         &attitude,
+        epoch,
         &inputs,
         SrpCoefficient::new(1.3),
         &facet,
@@ -118,24 +118,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         siderust::principia::state::Velocity::new(-7.5 / 2.0_f64.sqrt(), 7.5 / 2.0_f64.sqrt(), 0.0),
     );
-    let gravity_torque = gravity_gradient_torque(
-        TrajectoryKind::InstantaneousCartesian,
-        &skewed,
-        &attitude,
-        &inputs,
-        &inertia,
-    )?;
+    let gravity_torque = gravity_gradient_torque(&skewed, &attitude, epoch, &inputs, &inertia)?;
     let magnetic_torque = magnetic_torque(
-        TrajectoryKind::InstantaneousCartesian,
         &state,
         &attitude,
+        epoch,
         &inputs,
         Dipole::<Bus>::new(Quantity::new(0.2), Quantity::new(0.0), Quantity::new(0.1)),
     )?;
     let burn = propulsion(
-        TrajectoryKind::InstantaneousCartesian,
-        epoch,
         &attitude,
+        epoch,
         &[Mount {
             point: Arm::new(Vector::new(0.0, 0.4, 0.0))?,
             axis: Direction::new(1.0, 0.0, 0.0)?,

@@ -4,11 +4,12 @@
 //! Error types for the astronomy-specific dynamics layer.
 
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
 use principia::{PrincipiaError, PropagationError};
+
+use crate::qtty::Kilometers;
 
 /// Lightweight `core::error::Error` carrier for opaque provider failures.
 #[derive(Debug)]
@@ -26,9 +27,74 @@ pub(crate) fn msg_err(message: impl Into<String>) -> Box<dyn core::error::Error 
     Box::new(SimpleMessage(message.into()))
 }
 
+/// Provider roles that a runtime context can supply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ProviderKind {
+    /// Solar-system ephemeris.
+    Ephemeris,
+    /// Atmospheric density model.
+    Atmosphere,
+    /// Gravity field.
+    Gravity,
+    /// Earth orientation parameters.
+    EarthOrientation,
+    /// Magnetic field.
+    MagneticField,
+}
+
+impl ProviderKind {
+    /// Key that carries a missing provider through Principia, whose
+    /// `ContextDataUnavailable` variant accepts only a static string.
+    pub(crate) const fn principia_key(self) -> &'static str {
+        match self {
+            Self::Ephemeris => "ephemeris provider",
+            Self::Atmosphere => "atmosphere provider",
+            Self::Gravity => "gravity field provider",
+            Self::EarthOrientation => "Earth orientation provider",
+            Self::MagneticField => "magnetic field provider",
+        }
+    }
+
+    fn from_principia_key(key: &str) -> Option<Self> {
+        [
+            Self::Ephemeris,
+            Self::Atmosphere,
+            Self::Gravity,
+            Self::EarthOrientation,
+            Self::MagneticField,
+        ]
+        .into_iter()
+        .find(|kind| kind.principia_key() == key)
+    }
+}
+
+impl fmt::Display for ProviderKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Ephemeris => "ephemeris",
+            Self::Atmosphere => "atmosphere",
+            Self::Gravity => "gravity field",
+            Self::EarthOrientation => "Earth orientation",
+            Self::MagneticField => "magnetic field",
+        })
+    }
+}
+
 /// Errors produced by force models, runtime-context accessors, and astronomy-specific wrappers.
+///
+/// A provider that was never configured is
+/// [`MissingProvider`](Self::MissingProvider). A configured provider that
+/// failed has its own variant and keeps its cause in
+/// [`source`](core::error::Error::source).
+///
+/// Force models run inside Principia, whose error type has no source slot. An
+/// error raised there keeps its category but not its cause.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum DynamicsError {
+    /// No provider was configured for a role that the calculation needs.
+    MissingProvider(ProviderKind),
     /// An ephemeris provider could not return the requested body's position.
     EphemerisUnavailable {
         /// Human-readable body name (e.g. `"Sun"`, `"Moon"`).
@@ -50,8 +116,8 @@ pub enum DynamicsError {
     },
     /// The spacecraft is below the planetary surface (altitude < 0).
     AltitudeBelowSurface {
-        /// Computed altitude in kilometres (may be negative).
-        altitude_km: f64,
+        /// Computed altitude, negative below the surface.
+        altitude: Kilometers,
     },
     /// A geometric computation degenerated.
     DegenerateGeometry {
@@ -67,8 +133,6 @@ pub enum DynamicsError {
     AtmosphereProviderError(Box<dyn core::error::Error + Send + Sync>),
     /// An opaque provider error not covered by the more specific variants.
     Provider(Box<dyn core::error::Error + Send + Sync>),
-    /// A gravity field is required but no provider was set in the context.
-    GravityFieldUnavailable,
     /// The requested degree/order exceeds what the gravity field provider supports.
     GeopotentialDegreeOutOfRange {
         /// Degree requested by the force model.
@@ -76,12 +140,19 @@ pub enum DynamicsError {
         /// Maximum degree the provider supports.
         max: usize,
     },
+    /// Numerical propagation stopped before the requested end epoch.
+    Propagation(PropagationError),
+    /// A Principia failure without a more specific category.
+    Principia(PrincipiaError),
 }
 
 impl DynamicsError {
     /// Collapse this astronomy-layer error into the generic `principia` error surface.
     pub(crate) fn into_principia(self) -> PrincipiaError {
         match self {
+            Self::MissingProvider(kind) => PrincipiaError::ContextDataUnavailable {
+                what: kind.principia_key(),
+            },
             Self::EphemerisUnavailable { .. } => {
                 PrincipiaError::ContextDataUnavailable { what: "ephemeris" }
             }
@@ -98,12 +169,25 @@ impl DynamicsError {
                 PrincipiaError::ContextDataUnavailable { what: "atmosphere" }
             }
             Self::Provider(_) => PrincipiaError::ContextDataUnavailable { what: "provider" },
-            Self::GravityFieldUnavailable => PrincipiaError::ContextDataUnavailable {
-                what: "gravity field",
-            },
             Self::GeopotentialDegreeOutOfRange { requested, max } => {
                 PrincipiaError::GeopotentialDegreeOutOfRange { requested, max }
             }
+            Self::Propagation(PropagationError::StepBelowMinimum { .. }) => {
+                PrincipiaError::StepBelowMinimum {
+                    reason: "requested step below configured minimum",
+                }
+            }
+            Self::Propagation(PropagationError::MaxStepsExceeded { .. }) => {
+                PrincipiaError::PropagationFailed {
+                    reason: "propagator max_steps exceeded",
+                }
+            }
+            Self::Propagation(
+                PropagationError::StepControl(source)
+                | PropagationError::InvalidConfiguration(source)
+                | PropagationError::EventEvaluation { source, .. },
+            )
+            | Self::Principia(source) => source,
         }
     }
 }
@@ -122,22 +206,22 @@ impl From<PrincipiaError> for DynamicsError {
             PrincipiaError::GeopotentialDegreeOutOfRange { requested, max } => {
                 Self::GeopotentialDegreeOutOfRange { requested, max }
             }
-            PrincipiaError::PartialsUnavailable { model } => Self::Provider(msg_err(format!(
-                "analytic partials not available for model '{model}'"
-            ))),
             PrincipiaError::ContextDataUnavailable { what } => match what {
                 "ephemeris" => Self::EphemerisUnavailable {
                     body: "(any)",
                     source: None,
                 },
                 "eop" => Self::EOPUnavailable { source: None },
-                "gravity" | "gravity field" => Self::GravityFieldUnavailable,
+                "gravity" | "gravity field" => Self::MissingProvider(ProviderKind::Gravity),
                 "atmosphere" => Self::AtmosphereProviderError(msg_err(
-                    "no atmosphere provider in DynamicsContext",
+                    "the density provider failed during force evaluation",
                 )),
-                other => Self::Provider(msg_err(format!("context data unavailable: {other}"))),
+                other => ProviderKind::from_principia_key(other).map_or(
+                    Self::Principia(PrincipiaError::ContextDataUnavailable { what }),
+                    Self::MissingProvider,
+                ),
             },
-            _ => Self::Provider(msg_err("unmapped principia error")),
+            other => Self::Principia(other),
         }
     }
 }
@@ -146,12 +230,8 @@ impl From<PropagationError> for DynamicsError {
     fn from(value: PropagationError) -> Self {
         match value {
             PropagationError::StepControl(source) => source.into(),
-            PropagationError::StepBelowMinimum { .. } => Self::InvalidStepRequest {
-                reason: "requested step below configured minimum",
-            },
-            PropagationError::MaxStepsExceeded { .. } => Self::InvalidStepRequest {
-                reason: "propagator max_steps exceeded",
-            },
+            PropagationError::StepBelowMinimum { .. }
+            | PropagationError::MaxStepsExceeded { .. } => Self::Propagation(value),
             PropagationError::EventEvaluation { source, .. } => source.into(),
             PropagationError::InvalidConfiguration(source) => source.into(),
         }
@@ -161,6 +241,7 @@ impl From<PropagationError> for DynamicsError {
 impl fmt::Display for DynamicsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MissingProvider(kind) => write!(f, "no {kind} provider is configured"),
             Self::EphemerisUnavailable { body, .. } => {
                 write!(f, "ephemeris unavailable for body '{body}'")
             }
@@ -171,20 +252,23 @@ impl fmt::Display for DynamicsError {
                     "gravity coefficient C_{degree},{order} not available in current model"
                 )
             }
-            Self::AltitudeBelowSurface { altitude_km } => {
-                write!(f, "altitude {altitude_km:.3} km is below the surface")
+            Self::AltitudeBelowSurface { altitude } => {
+                write!(
+                    f,
+                    "altitude {:.3} km is below the surface",
+                    altitude.value()
+                )
             }
             Self::DegenerateGeometry { reason } => write!(f, "degenerate geometry: {reason}"),
             Self::InvalidStepRequest { reason } => write!(f, "invalid step request: {reason}"),
             Self::AtmosphereProviderError(e) => write!(f, "atmosphere provider error: {e}"),
             Self::Provider(e) => write!(f, "provider error: {e}"),
-            Self::GravityFieldUnavailable => {
-                write!(f, "no gravity field provider set in dynamics context")
-            }
             Self::GeopotentialDegreeOutOfRange { requested, max } => write!(
                 f,
                 "requested geopotential degree {requested} exceeds provider maximum {max}"
             ),
+            Self::Propagation(e) => write!(f, "propagation failed: {e}"),
+            Self::Principia(e) => write!(f, "dynamics evaluation failed: {e}"),
         }
     }
 }
@@ -199,6 +283,8 @@ impl core::error::Error for DynamicsError {
                 .as_ref()
                 .map(|e| e.as_ref() as &(dyn core::error::Error + 'static)),
             Self::AtmosphereProviderError(e) | Self::Provider(e) => Some(e.as_ref()),
+            Self::Propagation(e) => Some(e),
+            Self::Principia(e) => Some(e),
             _ => None,
         }
     }
@@ -206,6 +292,7 @@ impl core::error::Error for DynamicsError {
 
 /// Errors produced when constructing a local orbital frame from a degenerate state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LocalFrameError {
     /// The position and velocity vectors are parallel (or anti-parallel).
     PositionAndVelocityParallel,
@@ -295,7 +382,9 @@ mod tests {
 
     #[test]
     fn display_altitude_below_surface() {
-        let e = DynamicsError::AltitudeBelowSurface { altitude_km: -5.0 };
+        let e = DynamicsError::AltitudeBelowSurface {
+            altitude: Kilometers::new(-5.0),
+        };
         assert!(e.to_string().contains("-5.000"));
     }
 
@@ -328,8 +417,8 @@ mod tests {
     }
 
     #[test]
-    fn display_gravity_field_unavailable() {
-        let e = DynamicsError::GravityFieldUnavailable;
+    fn display_missing_provider() {
+        let e = DynamicsError::MissingProvider(ProviderKind::Gravity);
         assert!(e.to_string().contains("gravity field"));
     }
 
@@ -355,7 +444,7 @@ mod tests {
 
     #[test]
     fn error_source_without_source() {
-        let e = DynamicsError::GravityFieldUnavailable;
+        let e = DynamicsError::MissingProvider(ProviderKind::Gravity);
         assert!(core::error::Error::source(&e).is_none());
     }
 
@@ -373,13 +462,21 @@ mod tests {
             h_min: 1e-9,
         }
         .into();
-        assert!(matches!(e, DynamicsError::InvalidStepRequest { .. }));
+        assert!(matches!(
+            e,
+            DynamicsError::Propagation(PropagationError::StepBelowMinimum { h_min, .. })
+                if h_min == 1e-9
+        ));
+        assert!(core::error::Error::source(&e).is_some());
     }
 
     #[test]
     fn from_propagation_max_steps() {
         let e: DynamicsError = PropagationError::MaxStepsExceeded { max_steps: 10_000 }.into();
-        assert!(matches!(e, DynamicsError::InvalidStepRequest { .. }));
+        assert!(matches!(
+            e,
+            DynamicsError::Propagation(PropagationError::MaxStepsExceeded { max_steps: 10_000 })
+        ));
     }
 
     #[test]
@@ -459,7 +556,10 @@ mod tests {
     #[test]
     fn principia_partials_unavailable_maps() {
         let e: DynamicsError = PrincipiaError::PartialsUnavailable { model: "drag" }.into();
-        assert!(matches!(e, DynamicsError::Provider(_)));
+        assert!(matches!(
+            e,
+            DynamicsError::Principia(PrincipiaError::PartialsUnavailable { model: "drag" })
+        ));
     }
 
     #[test]
@@ -471,7 +571,10 @@ mod tests {
     #[test]
     fn principia_context_gravity_maps() {
         let e: DynamicsError = PrincipiaError::ContextDataUnavailable { what: "gravity" }.into();
-        assert!(matches!(e, DynamicsError::GravityFieldUnavailable));
+        assert!(matches!(
+            e,
+            DynamicsError::MissingProvider(ProviderKind::Gravity)
+        ));
     }
 
     #[test]
@@ -480,7 +583,10 @@ mod tests {
             what: "gravity field",
         }
         .into();
-        assert!(matches!(e, DynamicsError::GravityFieldUnavailable));
+        assert!(matches!(
+            e,
+            DynamicsError::MissingProvider(ProviderKind::Gravity)
+        ));
     }
 
     #[test]
@@ -495,19 +601,30 @@ mod tests {
             what: "unknown_field",
         }
         .into();
-        assert!(matches!(e, DynamicsError::Provider(_)));
+        assert!(matches!(
+            e,
+            DynamicsError::Principia(PrincipiaError::ContextDataUnavailable {
+                what: "unknown_field"
+            })
+        ));
     }
 
     #[test]
-    fn principia_catchall_maps_to_provider() {
+    fn principia_catchall_keeps_the_original_error() {
         let e: DynamicsError = PrincipiaError::InvalidPropagationConfig { reason: "bad" }.into();
-        assert!(matches!(e, DynamicsError::Provider(_)));
+        assert!(matches!(
+            e,
+            DynamicsError::Principia(PrincipiaError::InvalidPropagationConfig { reason: "bad" })
+        ));
+        assert!(core::error::Error::source(&e).is_some());
     }
 
     // into_principia()
     #[test]
     fn into_principia_altitude_below_surface() {
-        let e = DynamicsError::AltitudeBelowSurface { altitude_km: -1.0 };
+        let e = DynamicsError::AltitudeBelowSurface {
+            altitude: Kilometers::new(-1.0),
+        };
         assert!(matches!(
             e.into_principia(),
             PrincipiaError::DegenerateGeometry { .. }
@@ -515,14 +632,17 @@ mod tests {
     }
 
     #[test]
-    fn into_principia_gravity_field_unavailable() {
-        let e = DynamicsError::GravityFieldUnavailable;
-        assert!(matches!(
-            e.into_principia(),
-            PrincipiaError::ContextDataUnavailable {
-                what: "gravity field"
-            }
-        ));
+    fn missing_providers_survive_a_principia_round_trip() {
+        for kind in [
+            ProviderKind::Ephemeris,
+            ProviderKind::Atmosphere,
+            ProviderKind::Gravity,
+            ProviderKind::EarthOrientation,
+            ProviderKind::MagneticField,
+        ] {
+            let back = DynamicsError::from(DynamicsError::MissingProvider(kind).into_principia());
+            assert!(matches!(back, DynamicsError::MissingProvider(found) if found == kind));
+        }
     }
 
     #[test]

@@ -8,12 +8,15 @@
 //! atmosphere, illumination or spacecraft properties. Callers select each
 //! source, truncation and approximation. Apside owns the averaged force
 //! models; this module translates typed Siderust context into those model
-//! inputs and exposes propagation through [`trajectory`].
+//! inputs and exposes propagation through [`DsstTrajectory`]. Obtain providers
+//! from a shared [`DynamicsContext`](crate::astro::dynamics::DynamicsContext)
+//! with its `require_*` methods.
 //!
 //! # Frames, centers and time
 //!
-//! DSST samples use geocentric ICRS axes and TT. GCRS and ICRS directions
-//! are treated as identical, following the IAU alignment of those frames.
+//! DSST samples use geocentric ICRS axes and TT. GCRS samples are relabelled
+//! with [`gcrs_to_icrs_axes`](crate::trajectory::gcrs_to_icrs_axes), which
+//! documents what that alignment does and does not apply.
 //! Ephemeris samples keep the TT epoch supplied by the caller. Earth
 //! rotation uses UT1 derived from that TT epoch and an explicit EOP
 //! provider.
@@ -28,11 +31,10 @@
 //!
 //! # Atmosphere and illumination limits
 //!
-//! [`AltitudeModel::Spherical`] uses geocentric radius minus a caller
-//! supplied sphere. [`AltitudeModel::Wgs84Identity`] reuses the existing
-//! drag placeholder that treats ICRS coordinates as Earth-fixed. That
-//! choice is explicit because the identity rotation can err by about
-//! 20 km near the poles. Illumination freezes the selected eclipse factor
+//! Density and relative wind use the shared
+//! [`AltitudeModel`] and [`AtmosphereRotation`] policies of
+//! [`crate::astro::dynamics::density`], which state their own limits.
+//! Illumination freezes the selected eclipse factor
 //! at one caller-supplied spacecraft position; Apside then holds that
 //! factor for the revolution.
 //!
@@ -45,7 +47,6 @@
 
 #[cfg(not(feature = "std"))]
 use crate::qtty::Real;
-use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
@@ -59,11 +60,13 @@ use apside::{
 };
 use principia::{GravityFieldProvider, PrincipiaError};
 
-use crate::astro::dynamics::density::{geodetic_altitude, DensityProvider};
+use crate::astro::dynamics::density::{
+    AltitudeModel, AtmospherePolicyError, AtmosphereRotation, DensityProvider,
+};
+use crate::astro::dynamics::errors::DynamicsError;
 use crate::astro::dynamics::forces::srp::EclipseModel;
 use crate::astro::dynamics::forces::third_body::{moon_geocentric, sun_geocentric};
 use crate::astro::dynamics::state::SpacecraftProperties;
-use crate::astro::dynamics::DynamicsContext;
 use crate::astro::earth_rotation::jd_ut1_from_tt_eop;
 use crate::astro::eop::EopProvider;
 use crate::astro::era::earth_rotation_angle;
@@ -71,38 +74,94 @@ use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::{GCRS, ICRS};
 use crate::ephemeris::DynEphemeris;
 use crate::qtty::{
-    unit::Kilometer, DragCoefficient, GravitationalParameter, Kilograms, Kilometers, Pascals,
-    Ratios, SquareMeters,
+    unit::Kilometer, GravitationalParameter, KilogramsPerCubicMeter, Kilometers, Pascals,
 };
 use crate::time::{JulianDate, Time, JD, TT, UTC};
 
-pub mod trajectory;
-pub use trajectory::{icrs_from_gcrs, DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy};
+mod trajectory;
+pub use trajectory::{DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy};
 
-const WGS84_A_KM: f64 = 6_378.137;
-const WGS84_F: f64 = 1.0 / 298.257_223_563;
-
-/// Recoverable DSST context failures.
+/// Recoverable failures while translating Siderust context into DSST inputs.
+///
+/// A provider that was never configured is reported by
+/// [`DynamicsContext`](crate::astro::dynamics::DynamicsContext) as
+/// [`DynamicsError::MissingProvider`], which converts into
+/// [`Self::Dynamics`] with `?`.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ContextError {
-    /// A required provider or spacecraft property was not supplied.
-    #[error("missing DSST {0}")]
-    Missing(&'static str),
-    /// The requested truncation, frame or model identity is incompatible.
-    #[error("DSST context mismatch: {0}")]
-    Mismatch(&'static str),
-    /// The epoch, altitude or ephemeris sample is outside declared coverage.
-    #[error("DSST input outside coverage: {0}")]
-    Coverage(&'static str),
+    /// The gravity revision label is empty.
+    #[error("gravity field revision is empty")]
+    EmptyGravityRevision,
+    /// The zonal truncation is outside the field or the supported range 2..=64.
+    #[error("zonal degree {requested} is outside 2..={available}")]
+    ZonalDegree {
+        /// Requested degree.
+        requested: usize,
+        /// Highest usable degree.
+        available: usize,
+    },
+    /// The tesseral truncation is empty, inconsistent or outside the field.
+    #[error("tesseral truncation {degree}x{order} is outside the {max_degree}x{max_order} field")]
+    TesseralTruncation {
+        /// Requested degree.
+        degree: u32,
+        /// Requested order.
+        order: u32,
+        /// Highest degree of the field.
+        max_degree: usize,
+        /// Highest order of the field.
+        max_order: usize,
+    },
+    /// The gravity field returned a coefficient that is not finite.
+    #[error("gravity coefficient ({degree}, {order}) is not finite")]
+    NonFiniteCoefficient {
+        /// Degree of the coefficient.
+        degree: usize,
+        /// Order of the coefficient.
+        order: usize,
+    },
+    /// The spin rate is zero or not finite, or the resonance band is not
+    /// finite and positive.
+    #[error("tesseral spin rate {speed} or resonance band {band} is unusable")]
+    InvalidSpin {
+        /// Rejected spin rate.
+        speed: AngularRate,
+        /// Rejected resonance band.
+        band: AngularRate,
+    },
+    /// The TT epoch is not finite.
+    #[error("TT epoch is not finite")]
+    NonFiniteEpoch,
+    /// The ephemeris returned a position that is not finite or has no direction.
+    #[error("{body} position is not finite or degenerate")]
+    DegenerateEphemeris {
+        /// Sampled body.
+        body: &'static str,
+    },
+    /// The density provider returned a negative or non-finite value.
+    #[error("atmospheric density {0} is not finite and non-negative")]
+    InvalidDensity(KilogramsPerCubicMeter),
+    /// The eclipse model returned a factor outside `[0, 1]`.
+    #[error("eclipse factor {0} is outside [0, 1]")]
+    EclipseFactor(f64),
+    /// The solar pressure or its reference distance is unusable.
+    #[error("solar pressure {pressure} at {distance} is unusable")]
+    SolarPressure {
+        /// Rejected pressure.
+        pressure: Pascals,
+        /// Rejected reference distance.
+        distance: Kilometers,
+    },
+    /// The altitude or wind policy could not be evaluated.
+    #[error(transparent)]
+    AtmospherePolicy(#[from] AtmospherePolicyError),
     /// Gravity-field lookup failed.
     #[error(transparent)]
     Gravity(#[from] PrincipiaError),
-    /// Atmosphere lookup failed.
+    /// A provider is missing or failed, or the spacecraft is below the datum.
     #[error(transparent)]
-    Dynamics(#[from] crate::astro::dynamics::errors::DynamicsError),
-    /// Ephemeris lookup failed.
-    #[error(transparent)]
-    Ephemeris(#[from] crate::ephemeris::EphemerisError),
+    Dynamics(#[from] DynamicsError),
     /// Earth-orientation lookup failed.
     #[error(transparent)]
     Eop(#[from] crate::astro::eop::EopError),
@@ -124,30 +183,6 @@ pub struct GravityIdentity {
     pub max_degree: usize,
     /// Highest order present in the source field.
     pub max_order: usize,
-}
-
-/// Explicit altitude used to query an atmospheric density model.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum AltitudeModel {
-    /// Geocentric radius minus the supplied spherical radius.
-    Spherical {
-        /// Spherical Earth radius.
-        radius: Kilometers,
-    },
-    /// WGS-84 geodetic altitude after treating ICRS axes as Earth-fixed.
-    Wgs84Identity,
-}
-
-/// Explicit atmosphere rotation used to form the relative wind.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum AtmosphereRotation {
-    /// Co-rotating atmosphere with the supplied inertial +Z rate.
-    Corotating {
-        /// Earth rotation rate about inertial +Z.
-        omega: AngularRate,
-    },
-    /// Inertial atmosphere; relative velocity equals spacecraft velocity.
-    Inertial,
 }
 
 /// Explicit illumination used to freeze the DSST exposure fraction.
@@ -174,43 +209,13 @@ impl<E: EclipseModel> Illumination<E> {
     }
 }
 
-/// Borrow the gravity provider or report that none was configured.
-pub fn require_gravity(
-    context: &DynamicsContext,
-) -> Result<&Arc<dyn GravityFieldProvider + Send + Sync>, ContextError> {
-    context
-        .gravity
-        .as_ref()
-        .ok_or(ContextError::Missing("gravity field"))
-}
-
-/// Borrow the ephemeris provider or report that none was configured.
-pub fn require_ephemeris(
-    context: &DynamicsContext,
-) -> Result<&Arc<dyn DynEphemeris + Send + Sync>, ContextError> {
-    context
-        .ephemeris
-        .as_ref()
-        .ok_or(ContextError::Missing("ephemeris"))
-}
-
-/// Borrow the atmosphere provider or report that none was configured.
-pub fn require_atmosphere(
-    context: &DynamicsContext,
-) -> Result<&Arc<dyn DensityProvider + Send + Sync>, ContextError> {
-    context
-        .atmosphere
-        .as_ref()
-        .ok_or(ContextError::Missing("atmosphere"))
-}
-
 /// Identify a gravity field and reject an empty revision string.
 pub fn gravity_identity(
     field: &impl GravityFieldProvider,
     revision: &'static str,
 ) -> Result<GravityIdentity, ContextError> {
     if revision.trim().is_empty() {
-        return Err(ContextError::Mismatch("empty gravity revision"));
+        return Err(ContextError::EmptyGravityRevision);
     }
     Ok(GravityIdentity {
         revision,
@@ -229,14 +234,21 @@ pub fn zonal_coefficients(
     field: &impl GravityFieldProvider,
     degree: usize,
 ) -> Result<Vec<f64>, ContextError> {
-    if !(2..=64).contains(&degree) || degree > field.max_degree() {
-        return Err(ContextError::Mismatch("zonal degree outside field"));
+    let available = field.max_degree().min(64);
+    if !(2..=available).contains(&degree) {
+        return Err(ContextError::ZonalDegree {
+            requested: degree,
+            available,
+        });
     }
     let mut coefficients = Vec::with_capacity(degree - 1);
     for n in 2..=degree {
         let c_n0 = field.c_normalized(n, 0)?;
         if !c_n0.is_finite() {
-            return Err(ContextError::Mismatch("nonfinite zonal coefficient"));
+            return Err(ContextError::NonFiniteCoefficient {
+                degree: n,
+                order: 0,
+            });
         }
         coefficients.push(-c_n0 * ((2 * n + 1) as f64).sqrt());
     }
@@ -257,7 +269,12 @@ pub fn tesseral_terms(
         || max_degree as usize > field.max_degree()
         || max_order as usize > field.max_order()
     {
-        return Err(ContextError::Mismatch("tesseral truncation outside field"));
+        return Err(ContextError::TesseralTruncation {
+            degree: max_degree,
+            order: max_order,
+            max_degree: field.max_degree(),
+            max_order: field.max_order(),
+        });
     }
     let mut terms = Vec::new();
     for degree in 2..=max_degree {
@@ -265,7 +282,10 @@ pub fn tesseral_terms(
             let c = field.c_normalized(degree as usize, order as usize)?;
             let s = field.s_normalized(degree as usize, order as usize)?;
             if !c.is_finite() || !s.is_finite() {
-                return Err(ContextError::Mismatch("nonfinite tesseral coefficient"));
+                return Err(ContextError::NonFiniteCoefficient {
+                    degree: degree as usize,
+                    order: order as usize,
+                });
             }
             if c == 0.0 && s == 0.0 {
                 continue;
@@ -295,7 +315,7 @@ pub fn tesseral_spin<E: EopProvider>(
 ) -> Result<Spin<TT>, ContextError> {
     let jd = julian_date(epoch)?;
     if !speed.is_finite() || speed.value() == 0.0 || !band.is_finite() || band.value() <= 0.0 {
-        return Err(ContextError::Mismatch("invalid tesseral spin rate or band"));
+        return Err(ContextError::InvalidSpin { speed, band });
     }
     let values = eop.try_eop_at(jd.to::<UTC>())?;
     let era = earth_rotation_angle(jd_ut1_from_tt_eop(jd, &values));
@@ -312,9 +332,8 @@ pub fn sun_source(
     ephemeris: &dyn DynEphemeris,
     epoch: Time<TT>,
 ) -> Result<Source<TT, Geocentric, ICRS>, ContextError> {
-    let displacement = sun_geocentric(ephemeris, julian_date(epoch)?)
-        .map_err(|_| ContextError::Coverage("solar ephemeris"))?;
-    source_from_gcrs(epoch, displacement)
+    let displacement = sun_geocentric(ephemeris, julian_date(epoch)?)?;
+    source_from_gcrs("Sun", epoch, displacement)
 }
 
 /// Sample the geocentric Moon as an Apside third-body source.
@@ -322,9 +341,8 @@ pub fn moon_source(
     ephemeris: &dyn DynEphemeris,
     epoch: Time<TT>,
 ) -> Result<Source<TT, Geocentric, ICRS>, ContextError> {
-    let displacement = moon_geocentric(ephemeris, julian_date(epoch)?)
-        .map_err(|_| ContextError::Coverage("lunar ephemeris"))?;
-    source_from_gcrs(epoch, displacement)
+    let displacement = moon_geocentric(ephemeris, julian_date(epoch)?)?;
+    source_from_gcrs("Moon", epoch, displacement)
 }
 
 /// Sample atmospheric density and relative wind for Apside drag.
@@ -334,21 +352,16 @@ pub fn air_sample<P: DensityProvider + ?Sized>(
     altitude: AltitudeModel,
     rotation: AtmosphereRotation,
 ) -> Result<Air<ICRS>, ContextError> {
-    if !state.is_finite() {
-        return Err(ContextError::Mismatch("nonfinite drag state"));
-    }
-    let height = altitude_km(state, altitude)?;
+    let relative = rotation.relative_velocity(state)?;
+    let height = altitude.altitude(&state.position)?;
     if height.value() < 0.0 {
-        return Err(ContextError::Coverage("spacecraft below atmosphere datum"));
+        return Err(DynamicsError::AltitudeBelowSurface { altitude: height }.into());
     }
     let density = atmosphere.density(height)?;
     if !density.is_finite() || density.value() < 0.0 {
-        return Err(ContextError::Mismatch("invalid atmospheric density"));
+        return Err(ContextError::InvalidDensity(density));
     }
-    Ok(Air {
-        density,
-        relative: relative_velocity(state, rotation)?,
-    })
+    Ok(Air { density, relative })
 }
 
 /// Sample solar direction, distance and frozen exposure for Apside radiation.
@@ -357,14 +370,13 @@ pub fn solar_sample<E: EclipseModel>(
     epoch: Time<TT>,
     illumination: Illumination<E>,
 ) -> Result<Sun<TT, ICRS>, ContextError> {
-    let sun = sun_geocentric(ephemeris, julian_date(epoch)?)
-        .map_err(|_| ContextError::Coverage("solar ephemeris"))?;
+    let sun = sun_geocentric(ephemeris, julian_date(epoch)?)?;
     let distance = Kilometers::new(sun.magnitude().value());
     if !distance.is_finite() || distance.value() <= 0.0 {
-        return Err(ContextError::Coverage("degenerate solar distance"));
+        return Err(ContextError::DegenerateEphemeris { body: "Sun" });
     }
     let direction = Direction::<ICRS>::new(sun.x().value(), sun.y().value(), sun.z().value())
-        .map_err(|_| ContextError::Coverage("degenerate solar direction"))?;
+        .map_err(|_| ContextError::DegenerateEphemeris { body: "Sun" })?;
     let exposure = match illumination {
         Illumination::FullSun => 1.0,
         Illumination::Eclipse { position, .. } => {
@@ -377,7 +389,7 @@ pub fn solar_sample<E: EclipseModel>(
         }
     };
     if !(0.0..=1.0).contains(&exposure) {
-        return Err(ContextError::Mismatch("eclipse factor outside [0, 1]"));
+        return Err(ContextError::EclipseFactor(exposure));
     }
     Ok(Sun {
         epoch,
@@ -387,22 +399,6 @@ pub fn solar_sample<E: EclipseModel>(
     })
 }
 
-/// Translate spacecraft drag properties. Area and mass stay in SI units.
-pub fn drag_properties(
-    properties: &SpacecraftProperties,
-) -> Result<(DragCoefficient, SquareMeters, Kilograms), ContextError> {
-    if !properties.mass.is_finite()
-        || properties.mass.value() <= 0.0
-        || !properties.drag_area.is_finite()
-        || properties.drag_area.value() < 0.0
-        || !properties.cd.value().is_finite()
-        || properties.cd.value() < 0.0
-    {
-        return Err(ContextError::Mismatch("invalid drag properties"));
-    }
-    Ok((properties.cd, properties.drag_area, properties.mass))
-}
-
 /// Translate spacecraft optical properties. Pressure and reference distance
 /// remain caller-selected.
 pub fn radiation_optics(
@@ -410,37 +406,34 @@ pub fn radiation_optics(
     pressure: Pascals,
     reference: Kilometers,
 ) -> Result<Optics, ContextError> {
-    if !properties.mass.is_finite()
-        || properties.mass.value() <= 0.0
-        || !properties.srp_area.is_finite()
-        || properties.srp_area.value() < 0.0
-        || !properties.cr.value().is_finite()
-        || properties.cr.value() < 0.0
-        || !pressure.is_finite()
+    if !pressure.is_finite()
         || pressure.value() < 0.0
         || !reference.is_finite()
         || reference.value() <= 0.0
     {
-        return Err(ContextError::Mismatch("invalid radiation properties"));
+        return Err(ContextError::SolarPressure {
+            pressure,
+            distance: reference,
+        });
     }
     Ok(Optics {
         pressure,
         reference,
-        cr: properties.cr,
-        area: properties.srp_area,
-        mass: properties.mass,
+        cr: properties.srp_coefficient(),
+        area: properties.srp_area(),
+        mass: properties.mass(),
     })
 }
 
 fn julian_date(epoch: Time<TT>) -> Result<JulianDate, ContextError> {
-    let (hi, lo) = epoch.raw_seconds_pair();
-    if !hi.is_finite() || !lo.is_finite() {
-        return Err(ContextError::Coverage("nonfinite TT epoch"));
+    if !crate::trajectory::is_finite(epoch) {
+        return Err(ContextError::NonFiniteEpoch);
     }
     Ok(epoch.to::<JD>())
 }
 
 fn source_from_gcrs(
+    body: &'static str,
     epoch: Time<TT>,
     displacement: Displacement<GCRS, Kilometer>,
 ) -> Result<Source<TT, Geocentric, ICRS>, ContextError> {
@@ -448,7 +441,7 @@ fn source_from_gcrs(
         || !displacement.y().value().is_finite()
         || !displacement.z().value().is_finite()
     {
-        return Err(ContextError::Coverage("nonfinite third-body position"));
+        return Err(ContextError::DegenerateEphemeris { body });
     }
     Ok(Source {
         epoch,
@@ -458,52 +451,4 @@ fn source_from_gcrs(
             displacement.z().value(),
         ),
     })
-}
-
-fn altitude_km(
-    state: &principia::DynamicsState<TT, Geocentric, ICRS>,
-    altitude: AltitudeModel,
-) -> Result<Kilometers, ContextError> {
-    match altitude {
-        AltitudeModel::Spherical { radius } => {
-            if !radius.is_finite() || radius.value() <= 0.0 {
-                return Err(ContextError::Mismatch("invalid spherical Earth radius"));
-            }
-            Ok(Kilometers::new(
-                state.position.distance().value() - radius.value(),
-            ))
-        }
-        AltitudeModel::Wgs84Identity => {
-            let gcrs = Position::<Geocentric, GCRS, Kilometer>::new(
-                state.position.x().value(),
-                state.position.y().value(),
-                state.position.z().value(),
-            );
-            Ok(geodetic_altitude(
-                &gcrs,
-                Kilometers::new(WGS84_A_KM),
-                Ratios::new(WGS84_F),
-            ))
-        }
-    }
-}
-
-fn relative_velocity(
-    state: &principia::DynamicsState<TT, Geocentric, ICRS>,
-    rotation: AtmosphereRotation,
-) -> Result<principia::state::Velocity<ICRS>, ContextError> {
-    match rotation {
-        AtmosphereRotation::Inertial => Ok(state.velocity),
-        AtmosphereRotation::Corotating { omega } => {
-            if !omega.is_finite() {
-                return Err(ContextError::Mismatch("invalid atmosphere rotation rate"));
-            }
-            let oz = omega.value();
-            Ok(principia::state::Velocity::new(
-                state.velocity.x().value() + oz * state.position.y().value(),
-                state.velocity.y().value() - oz * state.position.x().value(),
-                state.velocity.z().value(),
-            ))
-        }
-    }
 }

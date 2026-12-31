@@ -25,6 +25,7 @@ const R_SUN_KM: f64 = 695_700.0;
 
 /// Shadow model to apply when computing the SRP eclipse fraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum ShadowModel {
     /// No shadowing — satellite is always in sunlight.
     None,

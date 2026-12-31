@@ -20,7 +20,7 @@ use siderust::event::altitude::{
     CrossingDirection, CulminationKind, OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt,
 };
 use siderust::formats::tle::parse_3le;
-use siderust::qtty::unit::Second;
+use siderust::qtty::unit::{Degree, Second};
 use siderust::qtty::*;
 use siderust::time::{Interval, ModifiedJulianDate, MJD, TT};
 
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
         "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
     )?;
-    let iss = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
+    let iss = OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle)?, NullEop);
 
     // Station: Barcelona, 12 m above the WGS-84 ellipsoid.
     let station =
@@ -60,10 +60,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
             .map(|c| c.altitude)
             .max_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+        let acquisition = iss.try_look_angles_at(&station, pass.start())?;
         println!(
-            "pass {}: AOS {:.6}  LOS {:.6}  duration {:>5.0}  max elevation {:>5.1}",
+            "pass {}: AOS {:.6} at azimuth {:>5.1}  LOS {:.6}  duration {:>5.0}  max elevation {:>5.1}",
             i + 1,
             pass.start(),
+            acquisition.azimuth.to::<Degree>(),
             pass.end(),
             pass.length().to::<Second>(),
             peak.unwrap_or(Degrees::new(f64::NAN)),
@@ -81,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Errors are explicit: a window with a non-finite bound is rejected rather
     // than silently producing an empty result.
-    let bad = Interval::new(ModifiedJulianDate::new(f64::INFINITY), window.end());
+    let bad = Interval::new(window.start(), ModifiedJulianDate::new(f64::INFINITY));
     assert!(iss.try_above_threshold(&station, bad, mask, opts).is_err());
     Ok(())
 }

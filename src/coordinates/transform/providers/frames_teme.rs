@@ -66,3 +66,7 @@ impl FrameRotationProvider<ICRS, TEME> for () {
         inverse_rotation::<ICRS, TEME, Eph, Eop, Nut>(jd, ctx)
     }
 }
+
+// GCRS axes are aligned with ICRS, so numerical propagation in GCRS can start
+// from an SGP4 state without naming the intermediate frame.
+impl_via_icrs_bidirectional!(TEME, GCRSFrame);

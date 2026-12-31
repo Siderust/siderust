@@ -98,6 +98,7 @@ pub enum ObservationClass {
 
 /// Solar-System target evaluated by the shared pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SolarSystemTarget {
     /// Sun centre.
     Sun,
@@ -125,22 +126,111 @@ impl RefractionConditions {
 }
 
 /// One observation request at a TT reception epoch.
-#[derive(Debug, Clone, Copy)]
+///
+/// The observer, physical class and provider context are mandatory because
+/// none of them has a defensible default. Refraction is off unless requested.
+///
+/// ```
+/// use siderust::coordinates::observation::{
+///     observe_solar_system, ObservationCenter, ObservationClass, ObservationRequest,
+///     SolarSystemTarget,
+/// };
+/// use siderust::coordinates::transform::AstroContext;
+///
+/// let ctx = AstroContext::new();
+/// let request = ObservationRequest::new(
+///     siderust::J2000,
+///     ObservationCenter::Geocentric,
+///     ObservationClass::Apparent,
+///     &ctx,
+/// );
+/// let sun = observe_solar_system(SolarSystemTarget::Sun, &request).unwrap();
+/// assert!(sun.range.unwrap().value() > 0.98);
+/// ```
+#[derive(Debug)]
 pub struct ObservationRequest<'a, Ctx> {
+    epoch: JulianDate,
+    center: ObservationCenter,
+    class: ObservationClass,
+    refraction: Option<RefractionConditions>,
+    context: &'a Ctx,
+}
+
+impl<Ctx> Clone for ObservationRequest<'_, Ctx> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<Ctx> Copy for ObservationRequest<'_, Ctx> {}
+
+impl<'a, Ctx> ObservationRequest<'a, Ctx> {
+    /// Observe at `epoch` from `center`. `context` supplies the ephemeris,
+    /// Earth orientation and nutation used throughout the evaluation.
+    #[must_use]
+    pub const fn new(
+        epoch: JulianDate,
+        center: ObservationCenter,
+        class: ObservationClass,
+        context: &'a Ctx,
+    ) -> Self {
+        Self {
+            epoch,
+            center,
+            class,
+            refraction: None,
+            context,
+        }
+    }
+
+    /// Apply Bennett refraction. Requires [`ObservationCenter::Topocentric`].
+    #[must_use]
+    pub const fn with_refraction(mut self, conditions: RefractionConditions) -> Self {
+        self.refraction = Some(conditions);
+        self
+    }
+
+    /// The same observation at another reception epoch.
+    #[must_use]
+    pub const fn at(mut self, epoch: JulianDate) -> Self {
+        self.epoch = epoch;
+        self
+    }
+
     /// TT reception epoch.
-    pub epoch: JulianDate,
+    #[must_use]
+    pub const fn epoch(&self) -> JulianDate {
+        self.epoch
+    }
+
     /// Observer origin.
-    pub center: ObservationCenter,
+    #[must_use]
+    pub const fn center(&self) -> ObservationCenter {
+        self.center
+    }
+
     /// Requested physical class.
-    pub class: ObservationClass,
-    /// Optional refraction. Requires [`ObservationCenter::Topocentric`].
-    pub refraction: Option<RefractionConditions>,
-    /// Ephemeris, EOP, and nutation context used throughout the evaluation.
-    pub context: &'a Ctx,
+    #[must_use]
+    pub const fn class(&self) -> ObservationClass {
+        self.class
+    }
+
+    /// Requested refraction, if any.
+    #[must_use]
+    pub const fn refraction(&self) -> Option<RefractionConditions> {
+        self.refraction
+    }
+
+    /// Provider context.
+    #[must_use]
+    pub const fn context(&self) -> &'a Ctx {
+        self.context
+    }
 }
 
 /// Observation result with inspectable correction metadata.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Observation {
     /// Requested class.
     pub class: ObservationClass,
@@ -162,14 +252,10 @@ pub struct Observation {
 
 /// Recoverable observation-pipeline failures.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ObservationError {
-    /// A requested stage cannot be evaluated for this target or observer.
-    UnsupportedCorrection {
-        /// Stage that could not be applied.
-        stage: &'static str,
-        /// Why the stage is unavailable.
-        reason: &'static str,
-    },
+    /// Refraction was requested without a topocentric site.
+    RefractionWithoutSite,
     /// Catalogue propagation failed.
     ProperMotion(ProperMotionError),
     /// The selected ephemeris could not supply a required state.
@@ -188,8 +274,8 @@ pub enum ObservationError {
 impl core::fmt::Display for ObservationError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::UnsupportedCorrection { stage, reason } => {
-                write!(f, "unsupported {stage} correction: {reason}")
+            Self::RefractionWithoutSite => {
+                f.write_str("atmospheric refraction requires a topocentric site")
             }
             Self::ProperMotion(err) => write!(f, "proper-motion propagation failed: {err}"),
             Self::Ephemeris(err) => write!(f, "ephemeris evaluation failed: {err}"),
@@ -211,7 +297,7 @@ impl core::error::Error for ObservationError {
             Self::ProperMotion(err) => Some(err),
             Self::Ephemeris(err) => Some(err),
             Self::PlanetEphemeris(err) => Some(err),
-            Self::UnsupportedCorrection { .. }
+            Self::RefractionWithoutSite
             | Self::DegenerateLineOfSight
             | Self::RefractionOutOfDomain { .. } => None,
         }
@@ -466,10 +552,7 @@ where
 
     if let Some(conditions) = request.refraction {
         let Some(horizon) = horizontal else {
-            return Err(ObservationError::UnsupportedCorrection {
-                stage: "refraction",
-                reason: "atmospheric refraction requires a topocentric site",
-            });
+            return Err(ObservationError::RefractionWithoutSite);
         };
         horizontal = Some(apply_refraction(horizon, conditions)?);
         corrections.record(CorrectionPolicy::REFRACTION);

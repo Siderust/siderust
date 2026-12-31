@@ -6,7 +6,7 @@
 //! ## Scientific scope
 //!
 //! Wraps `principia`'s numerical integrators in an astronomy-typed facade:
-//! accepts and returns [`OrbitState`] (TT, geocentric, GCRS) so callers never
+//! accepts and returns [`OrbitState`] (TT, geocentric GCRS by default) so callers never
 //! need to touch raw `principia` types for standard orbit propagation.
 //!
 //! ## Technical scope
@@ -19,6 +19,10 @@
 //!
 //! `PropagatorConfig` carries tolerances, output cadence, and step bounds
 //! independent of the integrator choice.
+//!
+//! [`Propagator::trajectory`] turns a propagation into a
+//! [`StateTrajectory`](crate::trajectory::StateTrajectory) that visibility,
+//! pointing, attitude and environment consumers accept directly.
 //!
 //! ## References
 //!
@@ -186,51 +190,55 @@ where
     }
 }
 
-impl<I, FM> Propagator<I, Geocentric, GCRS, FM>
+impl<I, C, F, FM> Propagator<I, C, F, FM>
 where
-    I: AdaptiveStepper<DynamicsContext, TT, Geocentric, GCRS>,
-    FM: AccelerationModel<DynamicsContext, TT, Geocentric, GCRS>,
+    I: AdaptiveStepper<DynamicsContext, TT, C, F>,
+    C: ReferenceCenter,
+    F: ReferenceFrame,
+    FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
-    /// Propagate `state` forward by `dt` seconds.
+    /// Propagate `state` by `dt` and return the final state.
     pub fn propagate(
         &self,
-        state: OrbitState<Geocentric, GCRS>,
+        state: OrbitState<C, F>,
         dt: Second,
-    ) -> Result<OrbitState<Geocentric, GCRS>, DynamicsError> {
+    ) -> Result<OrbitState<C, F>, DynamicsError> {
         let t_start = state.epoch;
         let t_end = state.epoch + dt;
         let h0 = Second::new(30.0);
-        let cfg = PropagationConfig::<DynamicsContext, TT, Geocentric, GCRS>::new(t_start, t_end)
+        let cfg = PropagationConfig::<DynamicsContext, TT, C, F>::new(t_start, t_end)
             .with_initial_step(h0)
             .with_max_steps(self.config.max_steps)
             .with_tolerances(self.config.tolerances);
-        let result = propagate(&self.integrator, &self.model, state, &cfg, &self.ctx)
-            .map_err(|e: principia::PropagationError| DynamicsError::from(e))?;
-        Ok(result
-            .samples
-            .into_iter()
-            .last()
-            .expect("propagation always produces at least one sample"))
+        let result = propagate(
+            &self.integrator,
+            &self.model,
+            state.clone(),
+            &cfg,
+            &self.ctx,
+        )?;
+        // The final state is always the last sample; the initial state is the
+        // answer when there is nothing to integrate.
+        Ok(result.samples.into_iter().last().unwrap_or(state))
     }
 
     /// Propagate `state` forward by `dt` seconds, recording crossings of `event`.
     pub fn propagate_with_events<E>(
         &self,
-        state: OrbitState<Geocentric, GCRS>,
+        state: OrbitState<C, F>,
         dt: Second,
         event: E,
-    ) -> Result<PropagationResult<TT, Geocentric, GCRS>, DynamicsError>
+    ) -> Result<PropagationResult<TT, C, F>, DynamicsError>
     where
-        E: EventDetector<DynamicsContext, TT, Geocentric, GCRS> + 'static,
+        E: EventDetector<DynamicsContext, TT, C, F> + 'static,
     {
         let t_start = state.epoch;
         let t_end = state.epoch + dt;
-        let mut cfg =
-            PropagationConfig::<DynamicsContext, TT, Geocentric, GCRS>::new(t_start, t_end)
-                .with_initial_step(Second::new(30.0))
-                .with_max_steps(self.config.max_steps)
-                .with_tolerances(self.config.tolerances)
-                .with_event(Box::new(event));
+        let mut cfg = PropagationConfig::<DynamicsContext, TT, C, F>::new(t_start, t_end)
+            .with_initial_step(Second::new(30.0))
+            .with_max_steps(self.config.max_steps)
+            .with_tolerances(self.config.tolerances)
+            .with_event(Box::new(event));
         if let Some(dt_ev) = self.config.event_dt {
             cfg = cfg.with_output_every(dt_ev);
         }
@@ -241,9 +249,9 @@ where
     /// together with its State Transition Matrix.
     pub fn propagate_with_stm(
         &self,
-        state: OrbitState<Geocentric, GCRS>,
+        state: OrbitState<C, F>,
         dt: Second,
-    ) -> Result<(OrbitState<Geocentric, GCRS>, StateTransitionMatrix<GCRS>), DynamicsError> {
+    ) -> Result<(OrbitState<C, F>, StateTransitionMatrix<F>), DynamicsError> {
         principia::propagate_stm(&self.model, state, dt, &self.ctx).map_err(Into::into)
     }
 }

@@ -51,6 +51,7 @@ use crate::coordinates::{
 
 /// Failure of one geometric horizon observation.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum ProjectionError {
     /// Non-finite site coordinates or latitude outside ±90 degrees.
     #[error("invalid geodetic observer")]
@@ -139,6 +140,13 @@ impl Epoch {
         // chain otherwise queries the infallible provider at each step.
         struct Sample(EopValues);
         impl EopProvider for Sample {
+            fn try_eop_at(
+                &self,
+                _: tempoch::JulianDate<tempoch::UTC>,
+            ) -> Result<EopValues, EopError> {
+                Ok(self.0)
+            }
+
             fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
                 self.0
             }
@@ -215,10 +223,7 @@ mod tests {
             self.0.set(self.0.get() + 1);
             let jd_utc = utc.try_raw_with(&crate::time::TimeContext::new())?.value();
             if jd_utc < 2451544.0 {
-                return Err(EopError::NoData {
-                    jd_utc,
-                    mjd_utc: jd_utc - 2400000.5,
-                });
+                return Err(EopError::NoData { epoch: utc });
             }
             Ok(EopValues {
                 dut1: crate::qtty::Seconds::new(0.3),
@@ -306,6 +311,13 @@ mod tests {
         #[derive(Default)]
         struct Invalid;
         impl EopProvider for Invalid {
+            fn try_eop_at(
+                &self,
+                utc: tempoch::JulianDate<tempoch::UTC>,
+            ) -> Result<EopValues, EopError> {
+                Ok(self.eop_at(utc))
+            }
+
             fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
                 EopValues {
                     dut1: crate::qtty::Seconds::new(f64::NAN),

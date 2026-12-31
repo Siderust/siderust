@@ -34,13 +34,7 @@ fn request<'a>(
     class: ObservationClass,
     context: &'a AstroContext,
 ) -> ObservationRequest<'a, AstroContext> {
-    ObservationRequest {
-        epoch,
-        center,
-        class,
-        refraction: None,
-        context,
-    }
+    ObservationRequest::new(epoch, center, class, context)
 }
 
 #[test]
@@ -228,17 +222,13 @@ fn refraction_requires_a_site_and_raises_horizon_altitude() {
     .expect("apparent Vega");
     let horizon = star.horizontal.expect("topocentric horizon");
 
-    let unrefracted = ObservationRequest {
+    let refracted = ObservationRequest::new(
         epoch,
-        center: ObservationCenter::Topocentric(site),
-        class: ObservationClass::Apparent,
-        refraction: None,
-        context: &ctx,
-    };
-    let refracted = ObservationRequest {
-        refraction: Some(RefractionConditions::STANDARD),
-        ..unrefracted
-    };
+        ObservationCenter::Topocentric(site),
+        ObservationClass::Apparent,
+        &ctx,
+    )
+    .with_refraction(RefractionConditions::STANDARD);
     let with_refraction = observe_star(&VEGA, &refracted).expect("refracted Vega");
     let refracted_horizon = with_refraction.horizontal.expect("refracted horizon");
 
@@ -253,21 +243,15 @@ fn refraction_requires_a_site_and_raises_horizon_altitude() {
             .contains(CorrectionPolicy::REFRACTION));
     }
 
-    let geocentric = ObservationRequest {
+    let geocentric = ObservationRequest::new(
         epoch,
-        center: ObservationCenter::Geocentric,
-        class: ObservationClass::Apparent,
-        refraction: Some(RefractionConditions::STANDARD),
-        context: &ctx,
-    };
+        ObservationCenter::Geocentric,
+        ObservationClass::Apparent,
+        &ctx,
+    )
+    .with_refraction(RefractionConditions::STANDARD);
     let err = observe_star(&VEGA, &geocentric).expect_err("geocentric refraction");
-    assert!(matches!(
-        err,
-        ObservationError::UnsupportedCorrection {
-            stage: "refraction",
-            ..
-        }
-    ));
+    assert!(matches!(err, ObservationError::RefractionWithoutSite));
 }
 
 #[test]

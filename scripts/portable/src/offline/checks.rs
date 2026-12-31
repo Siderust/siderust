@@ -13,11 +13,7 @@ struct Sample(Epoch<UTC>, Seconds);
 impl EopProvider for Sample {
     fn try_eop_at(&self, utc: Epoch<UTC>) -> Result<EopValues, EopError> {
         if utc != self.0 {
-            let jd_utc = utc.try_raw_with(&TimeContext::new())?.value();
-            return Err(EopError::NoData {
-                jd_utc,
-                mjd_utc: jd_utc - 2_400_000.5,
-            });
+            return Err(EopError::NoData { epoch: utc });
         }
         Ok(EopValues {
             dut1: self.1,

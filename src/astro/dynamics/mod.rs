@@ -60,14 +60,14 @@ pub mod frames {
 // ── Astronomy-specific sub-modules ──────────────────────────────────────────
 
 pub use context::{
-    Conventions, DynamicsContext, DynamicsContextBuilder, EarthOrientationProvider,
-    PrecessionModel, SolarActivityProvider, TimeScaleHint,
+    DynamicsContext, DynamicsContextBuilder, SharedAtmosphere, SharedEop, SharedEphemeris,
+    SharedGravity,
 };
 pub use density::{
-    geodetic_altitude, AtmosphereProvider, ConstantDensity, DensityProvider, ExponentialAtmosphere,
-    Nrlmsise00LiteApprox,
+    geodetic_altitude, AltitudeModel, AtmospherePolicyError, AtmosphereRotation, ConstantDensity,
+    DensityProvider, ExponentialAtmosphere, Nrlmsise00LiteApprox,
 };
-pub use errors::{DynamicsError, LocalFrameError};
+pub use errors::{DynamicsError, LocalFrameError, ProviderKind};
 pub use forces::{
     CannonballSrp, CentralBodyRelativity1Pn, Conical, Cylindrical, DragForce, EclipseModel,
     EmpiricalAcceleration, ExponentialDrag, Geopotential, NoEclipse, ShadowModel, SunPerturbation,
@@ -80,12 +80,12 @@ pub use gravity::{
 };
 pub use propagation::{
     Dop853Propagator, Dopri5Propagator, EventDetector, EventOccurrence, FixedRk4Adapter,
-    PropagationError, PropagationResult, Propagator, PropagatorConfig, RadialThresholdEvent,
-    Rk4Propagator,
+    NumericalTrajectory, NumericalTrajectoryError, PropagationError, PropagationResult, Propagator,
+    PropagatorConfig, RadialThresholdEvent, Rk4Propagator,
 };
 pub use state::{
     Acceleration, AccelerationUnit, Force, OrbitState, Position, SpacecraftProperties,
-    SpacecraftState, Velocity, VelocityUnit,
+    SpacecraftPropertiesError, SpacecraftState, Velocity, VelocityUnit,
 };
 pub use units::GravitationalParameter;
 
