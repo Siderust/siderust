@@ -25,14 +25,14 @@ Calculate the Earth–Mars separation at the J2000 epoch using the bundled VSOP8
 
 ```rust
 use siderust::bodies::solar_system::{Earth, Mars};
-use siderust::ephemeris::VSOP87;
 use siderust::time::J2000;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let earth = Earth::vsop87a(J2000);
     let mars = Mars::vsop87a(J2000);
 
-    println!("Earth–Mars separation at J2000: {}", earth.distance_to(&mars));
+    println!("Earth–Mars separation at J2000: {}", earth.try_distance_to(&mars)?);
+    Ok(())
 }
 ```
 
@@ -185,12 +185,16 @@ JPL DE440/DE441 (and other NAIF BSP kernels) are provided at **runtime** via [`R
 siderust = { version = "0.19", features = ["runtime-data"] }
 ```
 
-```rust
+```rust,no_run
 use siderust::ephemeris::{DynEphemeris, RuntimeEphemeris};
-use siderust::time::JulianDate;
+use siderust::time::J2000;
 
-let eph = RuntimeEphemeris::from_bsp("/path/to/de440.bsp")?;
-let earth = eph.earth_heliocentric(JulianDate::J2000);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let eph = RuntimeEphemeris::from_bsp("/path/to/de440.bsp")?;
+    let earth = eph.earth_heliocentric(J2000);
+    println!("{earth}");
+    Ok(())
+}
 ```
 
 With `runtime-data`, [`siderust_archive::jpl::DatasetManager`](https://docs.rs/siderust-archive/latest/siderust_archive/jpl/struct.DatasetManager.html) can download kernels on first use (see example `12_runtime_ephemeris`).
@@ -252,10 +256,10 @@ Siderust encodes both the **origin** and the **orientation** of every coordinate
 
 ```rust
 use siderust::coordinates::{cartesian, centers::*, frames::*};
-use qtty::Au;
+use siderust::qtty::unit::AstronomicalUnit;
 
 // Position of Mars in the Heliocentric Ecliptic frame
-let mars_helio = cartesian::Position::<Heliocentric, EclipticMeanJ2000, Au>::new(1.5, 0.0, 0.0);
+let mars_helio = cartesian::Position::<Heliocentric, EclipticMeanJ2000, AstronomicalUnit>::new(1.5, 0.0, 0.0);
 ```
 
 Impossible states (e.g. adding heliocentric and geocentric positions) simply do not compile.
@@ -292,15 +296,16 @@ input order, with an explicit result per sightline. The geometric projection
 requires Earth orientation coverage from the selected provider.
 
 **Parameterized centers** (`Topocentric`, `Bodycentric`, `SurfaceObserver`) carry runtime data
-(e.g., `ObserverSite`). The *center type* is still checked at compile time, but
+(e.g., a `Geodetic<ECEF>` site). The *center type* is still checked at compile time, but
 *parameter equality* (e.g., "are these two positions at the same site?") is
 checked at **runtime**:
 
-| API | Behaviour on mismatch |
+| API | Behaviour with parameterized centers |
 |-----|-----------------------|
-| `pos_a - pos_b` / `distance_to` | `assert!` (panics in all builds) |
-| `checked_sub` / `try_distance_to` | Returns `Err(CenterParamsMismatchError)` |
-| `ObserverSite::try_new` | Validates lat/lon ranges, returns `Result` |
+| `pos_a - pos_b` | Does not compile. The operator needs a center without parameters |
+| `checked_sub` | Returns `CenterParamsMismatchError` for different sites |
+| `try_distance_to` | Returns `PositionError` for different sites |
+| `Geodetic::<ECEF>::new` | Normalizes longitude and latitude, returns `Result` |
 
 ---
 
@@ -310,7 +315,7 @@ Siderust uses the [`qtty`](https://crates.io/crates/qtty) crate for dimensionall
 typed quantities. The compiler prevents mixing incompatible units:
 
 ```rust
-use qtty::*;
+use siderust::qtty::{length::AstronomicalUnits, Days};
 
 let distance = AstronomicalUnits::new(1.523); // Mars semi-major axis
 let period   = Days::new(686.97);

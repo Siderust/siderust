@@ -192,3 +192,24 @@ pub(crate) mod macros;
 #[doc(hidden)]
 #[path = "../benches/support/internals.rs"]
 pub mod bench_internals;
+
+// Compile the Rust blocks of the manual with the documentation tests, so the
+// published snippets follow the API. The migration guide is not listed because
+// its blocks are fragments.
+#[cfg(all(doctest, feature = "full-ephemeris", feature = "full-nutation"))]
+mod manual {
+    #[doc = include_str!("../README.md")]
+    mod readme {}
+    #[doc = include_str!("../doc/getting-started/quickstart.md")]
+    mod quickstart {}
+    #[doc = include_str!("../doc/guides/coordinate-transformations.md")]
+    mod coordinate_transformations {}
+    #[doc = include_str!("../doc/guides/satellite-visibility.md")]
+    mod satellite_visibility {}
+    #[doc = include_str!("astro/dynamics/README.md")]
+    mod dynamics {}
+    #[doc = include_str!("astro/sgp4/README.md")]
+    mod sgp4 {}
+    #[doc = include_str!("event/solar/README.md")]
+    mod solar {}
+}
