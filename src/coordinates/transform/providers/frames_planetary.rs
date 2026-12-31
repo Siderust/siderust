@@ -19,6 +19,8 @@ use super::*;
 macro_rules! impl_body_fixed_rotation {
     ($frame:ty, $body_ty:ty) => {
         impl FrameRotationProvider<$frame, ICRS> for () {
+            const REQUIRES_EOP: bool = false;
+
             #[inline]
             fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
@@ -29,6 +31,8 @@ macro_rules! impl_body_fixed_rotation {
         }
 
         impl FrameRotationProvider<ICRS, $frame> for () {
+            const REQUIRES_EOP: bool = false;
+
             #[inline]
             fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
@@ -96,6 +100,8 @@ fn iau_moon_mean_earth_to_icrs(jd: JulianDate) -> Rotation3 {
 }
 
 impl FrameRotationProvider<MoonIauMeanEarth, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -106,6 +112,8 @@ impl FrameRotationProvider<MoonIauMeanEarth, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, MoonIauMeanEarth> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,

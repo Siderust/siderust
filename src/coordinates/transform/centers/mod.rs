@@ -153,8 +153,10 @@ pub trait TransformCenter<C2: ReferenceCenter, F: ReferenceFrame, U: LengthUnit>
 /// Translate a position between centers with `Params = ()`, using the selected
 /// context and returning missing-capability or evaluation errors without fallback.
 ///
-/// Frame and units are preserved. This uses the same provider path as
-/// [`TransformCenter::to_center_with`], whose infallible form panics on error.
+/// Preserves the frame and units. A shift expressed in terrestrial axes
+/// uses one validated EOP sample at the requested TT epoch.
+/// [`TransformCenter::to_center_with`] instead follows the provider's
+/// infallible Earth-orientation policy and panics on ephemeris failure.
 ///
 /// ```rust
 /// use siderust::coordinates::{
@@ -189,11 +191,24 @@ where
         jd,
         ctx.astro_context(),
     )?;
-    Ok(Position::new(
+    Ok(apply_center_shift(position, shift))
+}
+
+pub(crate) fn apply_center_shift<C1, C2, F, U>(
+    position: &Position<C1, F, U>,
+    shift: [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3],
+) -> Position<C2, F, U>
+where
+    C1: ReferenceCenter,
+    C2: ReferenceCenter<Params = ()>,
+    F: ReferenceFrame,
+    U: LengthUnit,
+{
+    Position::new(
         position.x() + shift[0].to::<U>(),
         position.y() + shift[1].to::<U>(),
         position.z() + shift[2].to::<U>(),
-    ))
+    )
 }
 
 // =============================================================================
@@ -221,8 +236,10 @@ where
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Position<C2, F, U> {
-        try_to_center_with(self, jd, &ctx.with_model::<Nut>())
-            .expect("center translation unavailable")
+        apply_center_shift(
+            self,
+            <() as CenterShiftProvider<C1, C2, F>>::shift::<Eph, Eop, Nut>(jd, ctx),
+        )
     }
 }
 

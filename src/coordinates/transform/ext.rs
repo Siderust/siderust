@@ -23,7 +23,10 @@
 //! [`crate::coordinates::transform::context::TransformContext`]:
 //!
 //! - `to_frame_with::<F2>(jd_tt, &ctx)`, Frame rotation with custom context.
-//! - `to_with::<C2, F2>(jd_tt, &ctx)`, Combined transform with custom context.
+//! - `try_to_with::<C2, F2, _>(&jd_tt, &ctx)`, Combined transform with
+//!   checked provider evaluation.
+//! - `to_with::<C2, F2, _>(&jd_tt, &ctx)`, Combined transform with a static
+//!   ephemeris and the provider's infallible EOP policy.
 //!
 //! A plain [`AstroContext`] uses the default IAU 2006A model. To bind another
 //! model at compile time, derive a [`ModelContext`](crate::coordinates::transform::context::ModelContext)
@@ -75,13 +78,14 @@ use crate::coordinates::cartesian::{Direction, Position, Vector};
 use crate::coordinates::centers::{Geodetic, ReferenceCenter};
 use crate::coordinates::frames::{EquatorialTrueOfDate, Horizontal, ReferenceFrame, ECEF};
 use crate::coordinates::spherical;
-use crate::coordinates::transform::centers::TransformCenter;
+use crate::coordinates::transform::centers::{apply_center_shift, TransformCenter};
 use crate::coordinates::transform::context::{
     AstroContext, DefaultEop, DefaultEphemeris, TransformContext,
 };
 use crate::coordinates::transform::horizontal::FromHorizontal;
 use crate::coordinates::transform::providers::{
-    frame_rotation_with, CenterShiftProvider, FrameRotationProvider,
+    checked_context, frame_rotation_with, try_frame_rotation_with, CenterShiftError,
+    CenterShiftProvider, FrameRotationError, FrameRotationProvider,
 };
 use crate::qtty::{LengthUnit, Unit};
 #[cfg(not(feature = "std"))]
@@ -458,12 +462,46 @@ pub trait PositionAstroExt<C: ReferenceCenter, F: ReferenceFrame, U: LengthUnit>
         (): CenterShiftProvider<C, C2, F>,
         (): FrameRotationProvider<F, F2>;
 
-    /// Transforms this position to a new center and frame with custom context.
+    /// Transforms this position with a statically selected ephemeris and
+    /// the provider's infallible Earth-orientation policy.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the selected ephemeris cannot supply the center shift. Use
+    /// [`Self::try_to_with`] to handle runtime data availability and require
+    /// validated Earth orientation.
     fn to_with<C2: ReferenceCenter<Params = ()>, F2: ReferenceFrame, Ctx>(
         &self,
         jd: &JulianDate,
         ctx: &Ctx,
     ) -> Position<C2, F2, U>
+    where
+        Ctx: TransformContext,
+        Ctx::Eph: crate::ephemeris::Ephemeris,
+        C: ReferenceCenter<Params = ()>,
+        (): CenterShiftProvider<C, C2, F>,
+        (): FrameRotationProvider<F, F2>;
+
+    /// Rotates position axes with validated Earth orientation where required.
+    fn try_to_frame_with<F2: ReferenceFrame, Ctx>(
+        &self,
+        jd: &JulianDate,
+        ctx: &Ctx,
+    ) -> Result<Position<C, F2, U>, FrameRotationError>
+    where
+        Ctx: TransformContext,
+        (): FrameRotationProvider<F, F2>;
+
+    /// Shifts the center in the original axes, then rotates the result.
+    ///
+    /// The two stages share one validated Earth-orientation sample when
+    /// either stage requires it. Ephemeris and orientation failures are
+    /// returned to the caller.
+    fn try_to_with<C2: ReferenceCenter<Params = ()>, F2: ReferenceFrame, Ctx>(
+        &self,
+        jd: &JulianDate,
+        ctx: &Ctx,
+    ) -> Result<Position<C2, F2, U>, CenterShiftError>
     where
         Ctx: TransformContext,
         Ctx::Eph: crate::ephemeris::DynEphemeris,
@@ -520,7 +558,7 @@ where
     ) -> Position<C2, F2, U>
     where
         Ctx: TransformContext,
-        Ctx::Eph: crate::ephemeris::DynEphemeris,
+        Ctx::Eph: crate::ephemeris::Ephemeris,
         C: ReferenceCenter<Params = ()>,
         (): CenterShiftProvider<C, C2, F>,
         (): FrameRotationProvider<F, F2>,
@@ -528,6 +566,45 @@ where
         // Order: center first (in source frame), then rotate
         <Self as TransformCenter<C2, F, U>>::to_center_with(self, (), *jd, ctx)
             .to_frame_with::<F2, Ctx>(jd, ctx)
+    }
+
+    fn try_to_frame_with<F2: ReferenceFrame, Ctx>(
+        &self,
+        jd: &JulianDate,
+        ctx: &Ctx,
+    ) -> Result<Position<C, F2, U>, FrameRotationError>
+    where
+        Ctx: TransformContext,
+        (): FrameRotationProvider<F, F2>,
+    {
+        let rot = try_frame_rotation_with::<F, F2, _>(*jd, ctx)?;
+        Ok(Position::from_array(
+            self.center_params().clone(),
+            rot * [self.x(), self.y(), self.z()],
+        ))
+    }
+
+    fn try_to_with<C2: ReferenceCenter<Params = ()>, F2: ReferenceFrame, Ctx>(
+        &self,
+        jd: &JulianDate,
+        ctx: &Ctx,
+    ) -> Result<Position<C2, F2, U>, CenterShiftError>
+    where
+        Ctx: TransformContext,
+        Ctx::Eph: crate::ephemeris::DynEphemeris,
+        C: ReferenceCenter<Params = ()>,
+        (): CenterShiftProvider<C, C2, F>,
+        (): FrameRotationProvider<F, F2>,
+    {
+        let requires_eop = <() as CenterShiftProvider<C, C2, F>>::REQUIRES_EOP
+            || <() as FrameRotationProvider<F, F2>>::REQUIRES_EOP;
+        let checked = checked_context(*jd, ctx.astro_context(), requires_eop)?;
+        let shift =
+            <() as CenterShiftProvider<C, C2, F>>::try_shift_with_eop_policy::<_, _, Ctx::Nut>(
+                *jd, &checked,
+            )?;
+        Ok(apply_center_shift::<_, C2, _, _>(self, shift)
+            .to_frame_with(jd, &checked.with_model::<Ctx::Nut>()))
     }
 }
 
@@ -601,9 +678,12 @@ where
         self.inner.to_frame_with(jd, self.ctx)
     }
 
-    /// Translates this position to a new reference center using the wrapped context.
+    /// Translates using a static ephemeris and the infallible EOP policy.
+    ///
+    /// Use [`Self::try_to_center`] for checked center translation.
     pub fn to_center<C2: ReferenceCenter<Params = ()>>(&self, jd: &JulianDate) -> Position<C2, F, U>
     where
+        Ctx::Eph: crate::ephemeris::Ephemeris,
         (): CenterShiftProvider<C, C2, F>,
     {
         <Position<C, F, U> as TransformCenter<C2, F, U>>::to_center_with(
@@ -614,16 +694,40 @@ where
         )
     }
 
+    /// Translates using checked ephemeris and Earth-orientation evaluation.
+    pub fn try_to_center<C2: ReferenceCenter<Params = ()>>(
+        &self,
+        jd: &JulianDate,
+    ) -> Result<Position<C2, F, U>, CenterShiftError>
+    where
+        (): CenterShiftProvider<C, C2, F>,
+    {
+        super::try_to_center_with(self.inner, *jd, self.ctx)
+    }
+
     /// Combined center + frame transform using the wrapped context.
     pub fn to<C2: ReferenceCenter<Params = ()>, F2: ReferenceFrame>(
         &self,
         jd: &JulianDate,
     ) -> Position<C2, F2, U>
     where
+        Ctx::Eph: crate::ephemeris::Ephemeris,
         (): CenterShiftProvider<C, C2, F>,
         (): FrameRotationProvider<F, F2>,
     {
         self.inner.to_with(jd, self.ctx)
+    }
+
+    /// Combined center and frame transform with checked provider evaluation.
+    pub fn try_to<C2: ReferenceCenter<Params = ()>, F2: ReferenceFrame>(
+        &self,
+        jd: &JulianDate,
+    ) -> Result<Position<C2, F2, U>, CenterShiftError>
+    where
+        (): CenterShiftProvider<C, C2, F>,
+        (): FrameRotationProvider<F, F2>,
+    {
+        self.inner.try_to_with(jd, self.ctx)
     }
 }
 

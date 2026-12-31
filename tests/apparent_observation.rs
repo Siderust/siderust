@@ -337,9 +337,9 @@ fn runtime_kernel_composes_with_observations_centers_and_dynamics() {
     use siderust::coordinates::{
         cartesian::Position,
         centers::{Barycentric, Marscentric},
-        frames::EclipticMeanJ2000,
+        frames::{EclipticMeanJ2000, ICRS},
         observation::ObserverState,
-        transform::try_to_center_with,
+        transform::{try_to_center_with, CenterShiftError, PositionAstroExt},
     };
     use siderust::ephemeris::{EphemerisError, PlanetEphemerisError, RuntimeEphemeris};
     use siderust::formats::spice::spk::{IndexedSegmentData, SegmentData};
@@ -401,11 +401,21 @@ fn runtime_kernel_composes_with_observations_centers_and_dynamics() {
     let bary: Position<Barycentric, EclipticMeanJ2000, Kilometer> =
         try_to_center_with(&mars_origin, epoch, &astro).unwrap();
     assert!((bary.distance().value() - 50_100.0).abs() < 1e-8);
+    let combined = mars_origin
+        .try_to_with::<Barycentric, ICRS, _>(&epoch, &astro)
+        .unwrap();
+    assert!((combined.distance().value() - 50_100.0).abs() < 1e-8);
     let observer = ObserverState::try_geocentric_with(epoch, astro.ephemeris()).unwrap();
     assert_eq!(observer.velocity().magnitude().value(), 0.0);
     let site = siderust::coordinates::surface::SurfaceSite::<siderust::bodies::solar_system::Earth>
         ::from_geodetic(ROQUE_DE_LOS_MUCHACHOS.geodetic()).unwrap();
     let outside = JulianDate::new(2_452_000.0);
+    assert!(matches!(
+        mars_origin.try_to_with::<Barycentric, ICRS, _>(&outside, &astro),
+        Err(CenterShiftError::Planet(PlanetEphemerisError::Ephemeris(
+            EphemerisError::OutOfRange { .. }
+        )))
+    ));
     assert!(matches!(
         siderust::coordinates::transform::surface_horizontal::position_to_horizontal(
             &mars_origin,
@@ -515,4 +525,93 @@ fn missing_earth_orientation_is_a_recoverable_observation_error() {
         }))
     ));
     assert!(observe_solar_system(SolarSystemTarget::Sun, &request.with_approximate_eop()).is_ok());
+}
+
+#[test]
+fn strict_transforms_share_one_eop_sample_and_propagate_its_error() {
+    use siderust::astro::eop::{EopError, EopProvider, EopValues, NullEop};
+    use siderust::coordinates::transform::context::DefaultEphemeris;
+    use siderust::coordinates::{
+        cartesian::Position,
+        centers::{Barycentric, Geocentric, Heliocentric},
+        frames::{ECEF, ICRS, ITRF},
+        transform::{
+            try_frame_rotation_with, try_to_center_with, CenterShiftError, FrameRotationError,
+            PositionAstroExt,
+        },
+    };
+    use siderust::qtty::Kilometer;
+    use std::cell::Cell;
+    use tempoch::UTC;
+
+    struct Measured {
+        calls: Cell<usize>,
+        available: bool,
+    }
+
+    impl EopProvider for Measured {
+        fn try_eop_at(&self, epoch: tempoch::JulianDate<UTC>) -> Result<EopValues, EopError> {
+            self.calls.set(self.calls.get() + 1);
+            if self.available {
+                Ok(EopValues::default())
+            } else {
+                Err(EopError::NoData { epoch })
+            }
+        }
+
+        fn eop_at(&self, _: tempoch::JulianDate<UTC>) -> EopValues {
+            panic!("strict transforms must not use the approximation API")
+        }
+    }
+
+    let epoch = siderust::J2000;
+    let position = Position::<Geocentric, ECEF, Kilometer>::new(7000.0, 0.0, 0.0);
+    let measured = AstroContext::<DefaultEphemeris, _>::from_eop(Measured {
+        calls: Cell::new(0),
+        available: true,
+    });
+    let approximate = AstroContext::<DefaultEphemeris, _>::from_eop(NullEop);
+    let expected = position.to_with::<Heliocentric, ICRS, _>(&epoch, &approximate);
+    let actual = position
+        .try_to_with::<Heliocentric, ICRS, _>(&epoch, &measured)
+        .unwrap();
+    assert_eq!(measured.eop().calls.get(), 1);
+    assert!((expected - actual).magnitude().value() < 1e-8);
+
+    measured.eop().calls.set(0);
+    let _: Position<Heliocentric, ECEF, Kilometer> =
+        try_to_center_with(&position, epoch, &measured).unwrap();
+    assert_eq!(measured.eop().calls.get(), 1);
+
+    let missing = AstroContext::<DefaultEphemeris, _>::from_eop(Measured {
+        calls: Cell::new(0),
+        available: false,
+    });
+    let _ = position
+        .try_to_frame_with::<ITRF, _>(&epoch, &missing)
+        .unwrap();
+    let inertial = Position::<Geocentric, ICRS, Kilometer>::new(7000.0, 0.0, 0.0);
+    let _: Position<Barycentric, ICRS, Kilometer> =
+        try_to_center_with(&inertial, epoch, &missing).unwrap();
+    assert_eq!(missing.eop().calls.get(), 0);
+
+    assert!(matches!(
+        try_frame_rotation_with::<ECEF, ICRS, _>(epoch, &missing),
+        Err(FrameRotationError::EarthOrientation(
+            EopError::NoData { .. }
+        ))
+    ));
+    assert!(matches!(
+        try_to_center_with::<_, Barycentric, _, _, _>(&position, epoch, &missing),
+        Err(CenterShiftError::Rotation(
+            FrameRotationError::EarthOrientation(EopError::NoData { .. })
+        ))
+    ));
+    assert!(matches!(
+        position.try_to_with::<Heliocentric, ICRS, _>(&epoch, &missing),
+        Err(CenterShiftError::Rotation(
+            FrameRotationError::EarthOrientation(EopError::NoData { .. })
+        ))
+    ));
+    assert_eq!(missing.eop().calls.get(), 3);
 }

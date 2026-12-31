@@ -29,8 +29,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -47,8 +49,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -69,8 +73,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -87,8 +93,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -105,8 +113,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -119,8 +129,10 @@ where
     F: affn::ReferenceFrame,
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<EclipticMeanJ2000, F>>::REQUIRES_EOP;
+
     #[inline]
-    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift_with_eop_policy<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {

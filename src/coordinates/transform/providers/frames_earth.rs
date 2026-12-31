@@ -23,6 +23,8 @@
 use super::*;
 
 impl FrameRotationProvider<GCRSFrame, CIRS> for () {
+    const REQUIRES_EOP: bool = true;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -33,6 +35,8 @@ impl FrameRotationProvider<GCRSFrame, CIRS> for () {
 }
 
 impl FrameRotationProvider<CIRS, GCRSFrame> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<GCRSFrame, CIRS>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -43,6 +47,8 @@ impl FrameRotationProvider<CIRS, GCRSFrame> for () {
 }
 
 impl FrameRotationProvider<CIRS, TIRS> for () {
+    const REQUIRES_EOP: bool = true;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -53,6 +59,8 @@ impl FrameRotationProvider<CIRS, TIRS> for () {
 }
 
 impl FrameRotationProvider<TIRS, CIRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<CIRS, TIRS>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -63,6 +71,8 @@ impl FrameRotationProvider<TIRS, CIRS> for () {
 }
 
 impl FrameRotationProvider<TIRS, ITRF> for () {
+    const REQUIRES_EOP: bool = true;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -73,6 +83,8 @@ impl FrameRotationProvider<TIRS, ITRF> for () {
 }
 
 impl FrameRotationProvider<ITRF, TIRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<TIRS, ITRF>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -83,6 +95,8 @@ impl FrameRotationProvider<ITRF, TIRS> for () {
 }
 
 impl FrameRotationProvider<ITRF, ECEF> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -93,6 +107,8 @@ impl FrameRotationProvider<ITRF, ECEF> for () {
 }
 
 impl FrameRotationProvider<ECEF, ITRF> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ITRF, ECEF>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -103,6 +119,8 @@ impl FrameRotationProvider<ECEF, ITRF> for () {
 }
 
 impl FrameRotationProvider<ICRS, CIRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<GCRSFrame, CIRS>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -113,6 +131,8 @@ impl FrameRotationProvider<ICRS, CIRS> for () {
 }
 
 impl FrameRotationProvider<CIRS, ICRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, CIRS>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -123,6 +143,9 @@ impl FrameRotationProvider<CIRS, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, TIRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, CIRS>>::REQUIRES_EOP
+        || <() as FrameRotationProvider<CIRS, TIRS>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -133,6 +156,8 @@ impl FrameRotationProvider<ICRS, TIRS> for () {
 }
 
 impl FrameRotationProvider<TIRS, ICRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, TIRS>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -143,6 +168,9 @@ impl FrameRotationProvider<TIRS, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, ITRF> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, TIRS>>::REQUIRES_EOP
+        || <() as FrameRotationProvider<TIRS, ITRF>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -153,6 +181,8 @@ impl FrameRotationProvider<ICRS, ITRF> for () {
 }
 
 impl FrameRotationProvider<ITRF, ICRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, ITRF>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -163,6 +193,8 @@ impl FrameRotationProvider<ITRF, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, ECEF> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, ITRF>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -173,6 +205,8 @@ impl FrameRotationProvider<ICRS, ECEF> for () {
 }
 
 impl FrameRotationProvider<ECEF, ICRS> for () {
+    const REQUIRES_EOP: bool = <() as FrameRotationProvider<ICRS, ECEF>>::REQUIRES_EOP;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,

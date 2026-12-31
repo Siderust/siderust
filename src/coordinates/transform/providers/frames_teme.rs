@@ -27,6 +27,8 @@ use super::*;
 use crate::qtty::{Scalar, Transcendental};
 
 impl FrameRotationProvider<TEME, EquatorialTrueOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -38,6 +40,8 @@ impl FrameRotationProvider<TEME, EquatorialTrueOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialTrueOfDate, TEME> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -48,6 +52,8 @@ impl FrameRotationProvider<EquatorialTrueOfDate, TEME> for () {
 }
 
 impl FrameRotationProvider<TEME, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -58,6 +64,8 @@ impl FrameRotationProvider<TEME, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, TEME> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
