@@ -20,7 +20,7 @@ Run the Markdown checker with
 
 ## Public API checks
 
-With `cargo-semver-checks` 0.52.0 installed, run the same policy as CI:
+With `cargo-semver-checks` 0.52.0 installed, run the compatibility check locally:
 
 ```sh
 SIDERUST_JPL_STUB=all cargo run --locked -p siderust-release --bin check-public-api -- origin/main

@@ -98,7 +98,7 @@ the public interface.
 
 ## Compatibility checks and approvals
 
-CI runs [the checker](../../scripts/release/src/bin/check-public-api.rs)
+Run [the local checker](../../scripts/release/src/bin/check-public-api.rs)
 against the PR base commit and the [pinned published version](../../.github/public-api.toml).
 It checks the default and all-feature profiles, plus compact and full
 analytical profiles with `std` disabled. The checker uses a pinned
@@ -126,8 +126,14 @@ is superseded.
 
 `cargo-semver-checks` detects a subset of source-level incompatibilities.
 The [portable consumer](../../scripts/portable) and Rustdoc compile-time
-tests exercise downstream type contracts. CI regenerates the C header and
-compares declarations. Serialization, public dependency compatibility,
+tests exercise downstream type contracts. To compare the C declarations
+with the published 0.19.0 header, run
+
+```sh
+git diff -I '^ *//' v0.19.0 -- siderust-ffi/include/siderust_ffi.h
+```
+
+Serialization, public dependency compatibility,
 and scientific semantics also need review and relevant public-workflow
 regressions. See the [tooling guide](../../scripts/README.md#public-api-checks)
 for the local command and exception file format.
