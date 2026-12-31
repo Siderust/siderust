@@ -66,11 +66,13 @@ jobs:
       - name: Install cargo-semver-checks
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-semver-checks
-      - name: Require breaking changes to be declared
+          tool: cargo-semver-checks@0.52.0
+      - name: Test compatibility policy enforcement
+        run: cargo test --locked -p siderust-release --bin check-public-api
+      - name: Check published and pull-request API compatibility
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: cargo run --locked -p siderust-release --bin check-public-api -- "$(git merge-base "$BASE_SHA" HEAD)"
+        run: cargo run --locked -p siderust-release --bin check-public-api -- "$BASE_SHA"
 
   check-no-default-features:
     name: Check (no_std + alloc)

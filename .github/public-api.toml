@@ -1,0 +1,16 @@
+mode = "stabilization"
+published = "0.19.0"
+
+[[exceptions]]
+baseline = "pr-base"
+findings = ".github/public-api-pr-base.tsv"
+review = "https://github.com/Siderust/siderust/pull/204"
+rationale = "Consolidate canonical paths, scientific providers, typed errors, and trajectory contracts before they enter the stable release. This comparison includes mission APIs that were added to main after 0.19.0."
+migration = "doc/guides/migrating-from-0.19.md"
+
+[[exceptions]]
+baseline = "published:0.19.0"
+findings = ".github/public-api-published-0.19.0.tsv"
+review = "https://github.com/Siderust/siderust/pull/204"
+rationale = "Establish canonical module paths and checked configuration, provider and POD contracts. Preserve published wire forms and the C declarations while migrating the Rust source surface."
+migration = "doc/guides/migrating-from-0.19.md"

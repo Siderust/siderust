@@ -1,22 +1,18 @@
 # Migrate from Siderust 0.19
 
-This guide covers the changes in the public Rust API since the published
-`siderust 0.19.0`. Most programs need only new import paths. The last section
-is for code that follows the `main` branch and used items that were never
-published.
+This guide covers the public Rust API changes since published 0.19.0.
+Most programs can start with the import table. Trajectory and mission
+notes also cover users who adopted unpublished interfaces from `main`.
 
-Coordinate, quantity and time changes that come from the dependency updates
-are in [the affn 0.13 guide](affn-013-migration.md). Apply that one first.
+Coordinate, quantity and time changes from dependency updates are covered
+in the [affn 0.13 guide](affn-013-migration.md). Apply that guide first.
 
-## What does not change
+## Shared contracts
 
-- Algorithms and default models. The numerical corrections since 0.19.0 come
-  from the affn update and are listed under
-  [regression checks](affn-013-migration.md#regression-checks-for-downstream-users).
-- Cargo features and defaults.
-- The C declarations. Functions, structures and status codes of
-  `siderust-ffi` keep their names, layout and values.
-- The Serde attributes of Siderust types.
+The C declarations retain their names, layouts and status values.
+Valid coordinate and covariance data retain their existing Serde
+representations. The [portability matrix](../reference/portability.md)
+lists the supported Cargo profiles and checks.
 
 ## Checklist
 
@@ -112,6 +108,26 @@ match propagator.propagate(state, duration) {
 }
 ```
 
+## POD observation ranges
+
+Pass ephemerides expressed on the same supported non-rotating axes to
+`pod::observation::one_way_light_time_range`. Existing EME2000 OEM
+ephemerides can be passed directly. For rotating-frame input, transform both
+ephemerides to non-rotating axes at their respective sample epochs before
+the range calculation. The shared origin is held fixed during light
+propagation in this single-correction approximation.
+
+Match lookup failures on `PodObservationsError::Ephemeris` and inspect the
+NAIF body, TDB epoch and provider error. This error replaces the former
+`LightTimeNotConverged` mapping for missing data or failed provider queries.
+See the [LISA example](../../examples/18_lisa_pod.rs).
+
+Build a weighting system with `NormalEquations::new` and `add_row`.
+Inspect individual matrix and right-hand-side coefficients with
+`normal_entry` and `rhs_entry`, and read the row count and χ² with
+`n_obs()` and `chi2()`. These accessors preserve the accumulator shape
+and keep the matrix library behind the solver API.
+
 ## Dynamics context
 
 The fields of `DynamicsContext` are private. Configure providers with the
@@ -157,11 +173,19 @@ area-to-mass ratio.
 | `properties.cd`, `properties.cr` | `drag_coefficient()`, `srp_coefficient()` |
 | `properties.area_to_mass_drag`, `area_to_mass_srp` | `drag_area_to_mass()`, `srp_area_to_mass()` |
 
-## Custom Earth-orientation providers
+## Scientific providers
 
-`EopProvider::try_eop_at` has no default body. The old default wrapped the
-infallible method, so a provider with a limited table reported success
-outside it. State the coverage explicitly:
+Bind a runtime ephemeris with `AstroContext::from_providers(ephemeris, eop)`.
+Use the same `Arc<dyn DynEphemeris + Send + Sync>` in
+`DynamicsContext::builder().with_ephemeris(ephemeris.clone())` to share a
+dataset across observations, origin shifts, pointing and physical loads.
+For a custom static backend, `AstroContext::default()` now also requires
+`Eph: Default`. Use `from_providers(MyEphemeris, eop)` to bind a value
+without that requirement.
+
+`EopProvider::try_eop_at` is the required method. The former default
+wrapped the infallible method and could return success outside coverage.
+Implement the lookup and report missing or incomplete data:
 
 ```rust
 use siderust::astro::eop::{EopError, EopProvider, EopValues};
@@ -171,46 +195,62 @@ impl EopProvider for MyTable {
     fn try_eop_at(&self, utc: JulianDate<UTC>) -> Result<EopValues, EopError> {
         self.lookup(utc).ok_or(EopError::NoData { epoch: utc })
     }
-
-    fn eop_at(&self, utc: JulianDate<UTC>) -> EopValues {
-        self.lookup(utc).expect("epoch inside the table")
-    }
 }
 ```
 
-References, `Box` and `Arc` of a provider are providers, so one
-`Arc<dyn EopProvider + Send + Sync>` can serve several contexts.
+Override `eop_at` when infallible callers need a different approximation
+from the default zero corrections. For topocentric `ObservationRequest`
+calls, a complete EOP sample is required by default. Choose
+`with_approximate_eop()` to invoke the provider's approximation policy.
+`IersEop` reports missing Earth-orientation parameters separately from
+epochs outside coverage.
+
+An owned `tempoch::TimeContext::with_builtin_eop()` can serve as a fixed
+EOP snapshot. Share it through a reference or `Arc` when a computation
+must retain the same EOP data across runtime refreshes. See
+[ephemeris and provider configuration](ephemeris-backends.md) and
+[example 43](../../examples/43_provider_configuration.rs).
 
 ## Propagators
 
-`Propagator` accepts any center and frame that its integrator and force
-model support. Geocentric GCRS code does not change. `trajectory` returns a
+`Propagator` accepts a compatible center and non-rotating axes.
+Geocentric GCRS code continues to use the default. For equations in
+rotating coordinates with explicit inertial forces, invoke Principia
+directly. `trajectory` returns a
 [trajectory](../../src/trajectory/mod.rs) that visibility, pointing and
 environment functions accept. See
 [trajectory composition](../../examples/44_trajectory_composition.rs).
 
-## Code that follows `main`
+### POD parameter covariance
 
-The items below were on `main` after 0.19.0 and were not in a release.
+Construct a parameter covariance with `ParameterCovariance::new(ordering, data)?`.
+Read back the immutable ordering and row-major entries with `parameters()`
+and `data()`. The constructor and deserializer require one row and column per
+parameter and finite entries. The existing `params` and `data` serialized
+fields retain their representations. Check symmetry and diagonal
+non-negativity with the existing validation methods.
 
-### Trajectories
+## Trajectories
 
 All trajectory consumers use the traits in `siderust::trajectory`.
 
 | Previous | Now |
 | --- | --- |
-| `event::altitude::GeocentricTrajectory`, with `position(JulianDate)` and `motion_bounds` | `trajectory::GeocentricTrajectory::position_at(Time<TT>)`, and `BoundedTrajectory` if the provider has bounds |
-| `mission::pointing::GeocentricTrajectory<F>` | `trajectory::StateTrajectory` |
+| Unpublished `event::altitude::GeocentricTrajectory`, with `position(JulianDate)` and `motion_bounds` | `trajectory::GeocentricTrajectory::position_at(Time<TT>)`, and `BoundedTrajectory` if the provider can guarantee bounds |
+| Unpublished `mission::pointing::GeocentricTrajectory<F>` | `trajectory::StateTrajectory` |
 | `mission::maneuver::EventSide`, `mission::attitude::Validity` | `trajectory::EventSide`, `trajectory::Validity` |
-| `event::altitude::OrbitMotionBounds` | `trajectory::OrbitMotionBounds` |
+| Unpublished `event::altitude::OrbitMotionBounds` with a period | `trajectory::OrbitMotionBounds::new(min_radius, max_radius, max_speed)`. Use `MotionBoundsEstimate` for empirical envelopes. |
 | `maneuver::PiecewiseTrajectory<F>`, a struct | `maneuver::ManeuverTrajectory<F>`, which implements the `trajectory::PiecewiseTrajectory` trait |
 | `state_at(epoch, side)` returning a massive state | `state_on(epoch, side)` for motion, `massive_state_on` for motion and mass |
 | `continuous_segments`, `continuous_windows` | `segments()`, `Segment::validity`, `Segment::clip` |
-| `OrbitalAltitudeTarget::<_, E>::with_eop(trajectory)`, with a default provider | `OrbitalAltitudeTarget::with_eop(trajectory, eop)` |
+| Unpublished `OrbitalAltitudeTarget::new(tle_propagator)` or `with_eop` with a TLE | Obtain `tle_propagator.motion_bounds_estimate()?` and pass it to `OrbitalAltitudeTarget::with_estimated_bounds(tle_propagator, estimate, eop)`. Pass `IersEop` for strict Earth orientation. |
+| SGP4 velocity in a propagator result | Continue to use `TlePropagator::propagate_at` for the conventional SGP4 output. The new `StateTrajectory` adapter differentiates the modeled position. |
+| Radius and speed values from a trajectory adapter | Use `with_assumed_bounds(trajectory, bounds, eop)` for a caller-justified envelope or `heuristic(trajectory, eop, step)?` for uniform search without bounds. |
 | `prescribed.sample(epoch, side)` | `AttitudeTrajectory::attitude_at(epoch, side)` |
 | `coupled.sample(..)`, a tuple | `sample_at(..)`, or `state_at` and `attitude_at` |
-| `icrs_from_gcrs` in two modules | `trajectory::gcrs_to_icrs_axes` |
-| `TrajectoryKind` and `require_instantaneous_cartesian` | Not needed. Only an `InstantaneousTrajectory` is accepted. |
+| Prescribed-orbit integration with a bare Principia law | Wrap the continuous law in `PrescribedTrajectory::new(&law, validity)`. An `AttitudeTrajectory` with declared boundaries restarts at each boundary. |
+| `icrs_from_gcrs` in two modules | `trajectory::gcrs_to_icrs_axes`. For supported celestial frames, `InFrame` transports the velocity of the trajectory and preserves the geocenter. |
+| `TrajectoryKind` and `require_instantaneous_cartesian` | Pointwise loads take a `GeocentricTrajectory` or `StateTrajectory` on ICRS axes, according to which quantities they use. Propagator configuration determines which feedback models can be integrated. |
 
 ### Requests and policies
 

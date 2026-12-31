@@ -5,9 +5,9 @@
 [![CI](https://github.com/Siderust/siderust/actions/workflows/github-ci.yml/badge.svg)](https://github.com/Siderust/siderust/actions/workflows/github-ci.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
-> **Type-safe astronomy and satellite mechanics in Rust.**
+> **Strongly typed astronomy, astrodynamics, and mission analysis in Rust.**
 
-Siderust brings coordinate transformations, planetary and lunar ephemerides, time scales, and observation/orbit analysis into one Rust crate. Reference centers, frames, and physical units are represented in types, making many invalid combinations compile-time errors.
+Siderust provides composable APIs for coordinate transformations, planetary and lunar ephemerides, time scales, observation, and mission analysis. Reference centers, frames, and physical units are represented in types, so many invalid combinations are compile-time errors. Automated tests, documented physical conventions, and reproducible computational workflows support the [public API stability commitment](doc/reference/stability.md).
 
 **[API documentation](https://docs.rs/siderust) · [Runnable examples](examples/README.md) · [Crates.io](https://crates.io/crates/siderust) · [Report an issue](https://github.com/Siderust/siderust/issues)**
 
@@ -104,7 +104,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | **Celestial Mechanics** | VSOP87 & ELP2000 theories, Pluto (Meeus/Williams), light‑time & aberration, nutation & precession, apparent Sun & Moon, culmination searches, full Vallado/AFSPC SGP4/SDP4 from TLE. |
 | **Planetary / lunar orientation** | Generic `body_orientation` over IAU body, ephemeris, geocentric/topocentric center, and equatorial sky frame; Mars/Saturn conveniences; lunar bright-limb position angle. |
 | **Ephemeris Backends**  | Pluggable `Ephemeris` / `DynEphemeris` traits: `Vsop87Ephemeris` (default), `CompactEphemeris` (opt-in) and [`RuntimeEphemeris`](https://docs.rs/siderust/latest/siderust/ephemeris/struct.RuntimeEphemeris.html) for JPL DE4xx BSP files at runtime. |
-| **Trajectories**        | SGP4, Kepler, numerical, maneuver and DSST trajectories share the contracts in `trajectory`, so one visibility or coverage call works with any of them. |
+| **Trajectories**        | SGP4, Kepler, numerical, maneuver and DSST trajectories share the capabilities in `trajectory`. Visibility, coverage and physical analyses require the capabilities relevant to each calculation. |
 | **Altitude API**        | Unified `AltitudeProvider` trait for Sun, Moon, stars, and arbitrary ICRS directions; find crossings, culminations, `altitude_ranges`, `above_threshold`, and `below_threshold` periods.|
 | **Catalogs & Bodies**   | Built‑in Sun→Neptune, asteroids (Ceres, Bennu, Apophis), comets (Halley, Encke, Hale-Bopp), a starter star catalog, typed Gaia DR3 raw/domain ingestion, + helpers for custom datasets. |
 | **Starlight & Photometry** | HEALPix stellar surface-brightness maps, S10 diagnostics, passband-aware Gaia XP sampled-spectrum photon-flux integration, and typed passband-integrated stellar source records. |
@@ -117,19 +117,18 @@ Coordinate algebra and reusable conic geometry are provided by [`affn`](https://
 Siderust is built on two cross-cutting principles documented in
 [the authoring guide](doc/contributing/documentation.md):
 
-1. **Typed quantities everywhere.** Every scalar that has physical meaning —
-   pressures, scale heights, optical depths, airmasses, albedos, illumination
-   fractions, CIP coordinates — is a `qtty` newtype. Passing a raw `f64` where
-   a `Hectopascals` or `Kilometers` is expected is a compile-time error.
+1. **Typed physical operations.** Quantities and coordinate types preserve
+   units, time scales, reference frames and centers across operations.
+   Dimensionless coefficients and numerical tolerances can use scalar types.
 
-2. **Phantom-typed model selection.** Algorithm variants (e.g. nutation models)
-   are selected at the call site via zero-sized phantom type parameters such as
-   `to_frame_as::<EquatorialFrame, Iau2006A>(jd)`. There are no runtime enums
-   to match on. Dispatch is fully monomorphised.
+2. **Explicit model selection.** Use type parameters for statically selected
+   models, for example `to_frame_as::<EquatorialFrame, Iau2006A>(jd)`.
+   Borrowed or shared scientific providers support runtime model and dataset
+   selection where applications need it.
 
 ### Astrometry Compliance Note
 
-- Stellar aberration uses the full special-relativistic (Lorentz) formula per IERS Conventions (2020, §7.2); annual uses VSOP87E barycentric Earth velocity and topocentric adds a diurnal `ω×r` term.
+- Stellar aberration uses the full special-relativistic (Lorentz) formula per IERS Conventions (2020, §7.2). Annual aberration uses barycentric Earth velocity from the configured ephemeris. Topocentric aberration adds the diurnal `ω×r` term.
 - The Earth-orientation chain now exposes public frame transforms for `GCRS ↔ CIRS ↔ TIRS ↔ ITRF/ECEF`, plus the usual inertial and operational frames (`ICRS`, `ICRF`, `EME2000`, `TEME`, `Galactic`, planetary body-fixed).
 - Local orbital frames (`RTN`, `LVLH`, `VNC`) and covariance transport in those frames are first-class via [`astro::dynamics::frames::LocalOrbitalFrame`] and [`astro::dynamics::covariance::StateCovariance`], built from a typed [`OrbitState`].
 
