@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let config = PropagatorConfig::default();
     let propagator = Dop853Propagator::new(
-        Dop853::new(config.tolerances),
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
         forces(),
         config.clone(),
         context.clone(),
@@ -173,8 +173,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let incomplete = DynamicsContext::builder()
         .with_gravity(Arc::new(LowDegreeEarth))
         .build();
-    let unconfigured =
-        Dop853Propagator::new(Dop853::new(config.tolerances), forces(), config, incomplete);
+    let unconfigured = Dop853Propagator::new(
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
+        forces(),
+        config,
+        incomplete,
+    );
     match unconfigured.propagate(state, Second::new(60.0)) {
         Err(error @ DynamicsError::MissingProvider(ProviderKind::Atmosphere)) => {
             println!("Without an atmosphere: {error}");

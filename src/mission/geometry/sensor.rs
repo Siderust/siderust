@@ -53,6 +53,7 @@
 
 use super::Fov;
 use crate::coordinates::centers::Geocentric;
+use crate::mission::attitude::AttitudeHandle;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Transcendental};
 use affn::cartesian::{Direction, Position, XYZ};
@@ -145,10 +146,10 @@ impl CircularFov {
         self,
         mounting_axis: Direction<B>,
         epoch: Time<S>,
-        provider: &impl Provider<B, F, S>,
+        provider: &(impl Provider<B, F, S> + ?Sized),
     ) -> Result<PointedCone<F>, SensorPointingError> {
         check_direction(&mounting_axis)?;
-        let attitude = evaluate(provider, epoch)?;
+        let attitude = evaluate(&AttitudeHandle::new(provider), epoch)?;
         Ok(self.point(attitude.basis().apply_direction(mounting_axis))?)
     }
 

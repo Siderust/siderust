@@ -112,7 +112,7 @@ fn impulse_plan(burn: Time<TT>) -> ManeuverTrajectory<ICRS> {
         SamplingPolicy::new(
             Second::new(30.0),
             Second::new(1.0),
-            PropagatorConfig::default().tolerances,
+            principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9),
             100_000,
             EventSide::Right,
         )
@@ -259,7 +259,7 @@ fn every_state_provider_agrees_on_two_body_motion() {
     let kepler = KeplerTrajectory::new(circular::<ICRS>(), GM_EARTH).unwrap();
     let config = PropagatorConfig::default();
     let propagator = Dop853Propagator::new(
-        Dop853::new(config.tolerances),
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
         TwoBody::new(GM_EARTH),
         config,
         DynamicsContext::empty(),
@@ -382,7 +382,7 @@ fn a_single_state_is_not_extrapolated() {
 fn numerical_failures_are_classified() {
     let config = PropagatorConfig::default();
     let two_body = Dop853Propagator::new(
-        Dop853::new(config.tolerances),
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
         TwoBody::new(GM_EARTH),
         config.clone(),
         DynamicsContext::empty(),
@@ -412,7 +412,7 @@ fn numerical_failures_are_classified() {
             AreaToMass::new(0.004),
         )));
     let drag = Dop853Propagator::new(
-        Dop853::new(config.tolerances),
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
         forces,
         config,
         DynamicsContext::empty(),

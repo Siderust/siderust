@@ -44,7 +44,7 @@ use siderust::astro::dynamics::{
     state::{Position, Velocity},
     DynamicsContext, OrbitState, EARTH_J2, GM_EARTH, R_EARTH,
 };
-use siderust::principia::{CompositeModel, Dop853};
+use siderust::principia::{CompositeModel, Dop853, IntegratorTolerances};
 use siderust::qtty::Second;
 use siderust::trajectory::StateTrajectory;
 use siderust::J2000;
@@ -59,7 +59,7 @@ let model = CompositeModel::empty()
     .push(Box::new(J2::new(GM_EARTH, R_EARTH, EARTH_J2)));
 let config = PropagatorConfig::default();
 let propagator = Propagator::new(
-    Dop853::new(config.tolerances),
+    Dop853::new(IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
     model,
     config,
     DynamicsContext::empty(),
@@ -70,6 +70,10 @@ let later = orbit.state_at(state.epoch + Second::new(60.0))?;
 assert!(later.epoch > state.epoch);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+Set adaptive tolerances on the selected integrator. Use
+`PropagatorConfig` to set the initial step, step bounds, budget, or regular
+output cadence for event-recording runs.
 
 ## Technical scope
 

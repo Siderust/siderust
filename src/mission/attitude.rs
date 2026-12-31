@@ -220,6 +220,60 @@ pub trait AttitudeTrajectory<B: ReferenceFrame, F: InertialFrame, S: ContinuousS
     ) -> Result<AttitudeSample<B, F, S>, AttitudeError>;
 }
 
+/// Adapts a borrowed or owned pointer to a Principia attitude provider.
+///
+/// Wrap a reference, box or shared pointer with [`Self::new`]. If the
+/// pointee also implements [`AttitudeTrajectory`], this handle forwards
+/// its coverage, boundaries and one-sided evaluations.
+#[derive(Debug, Clone, Copy)]
+pub struct AttitudeHandle<P>(P);
+
+impl<P> AttitudeHandle<P> {
+    /// Wrap a pointer to a provider without allocating or taking an extra reference.
+    #[must_use]
+    pub const fn new(pointer: P) -> Self {
+        Self(pointer)
+    }
+}
+
+impl<B, F, S, P> Provider<B, F, S> for AttitudeHandle<P>
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    S: ContinuousScale,
+    P: core::ops::Deref,
+    P::Target: Provider<B, F, S>,
+{
+    fn sample(&self, epoch: Time<S>) -> Result<State<B, F, S>, PrincipiaError> {
+        self.0.sample(epoch)
+    }
+}
+
+impl<B, F, S, P> AttitudeTrajectory<B, F, S> for AttitudeHandle<P>
+where
+    B: ReferenceFrame,
+    F: InertialFrame,
+    S: ContinuousScale,
+    P: core::ops::Deref,
+    P::Target: AttitudeTrajectory<B, F, S>,
+{
+    fn validity(&self) -> Validity<S> {
+        self.0.validity()
+    }
+
+    fn attitude_boundaries(&self) -> Vec<Time<S>> {
+        self.0.attitude_boundaries()
+    }
+
+    fn attitude_at(
+        &self,
+        epoch: Time<S>,
+        side: EventSide,
+    ) -> Result<AttitudeSample<B, F, S>, AttitudeError> {
+        self.0.attitude_at(epoch, side)
+    }
+}
+
 /// Angular kinematics and orientation of one sample.
 #[non_exhaustive]
 pub struct AttitudeDiagnostics<B: ReferenceFrame> {
@@ -334,8 +388,8 @@ pub enum AttitudeError {
     /// The operation needs a body rate and the sample carries none.
     #[error("the attitude sample has no body rate")]
     OrientationOnly,
-    /// The initial orbit and attitude refer to different epochs.
-    #[error("initial attitude is {offset} away from the initial orbit state")]
+    /// An attitude sample and its requested orbit epoch differ.
+    #[error("attitude sample is {offset} away from the orbit epoch")]
     EpochMismatch {
         /// Attitude epoch minus orbit epoch.
         offset: Seconds,
@@ -451,7 +505,7 @@ where
     B: ReferenceFrame,
     F: InertialFrame,
     S: ContinuousScale,
-    P: Provider<B, F, S>,
+    P: Provider<B, F, S> + ?Sized,
 {
     provider: &'a P,
     validity: Validity<S>,
@@ -463,7 +517,7 @@ where
     B: ReferenceFrame,
     F: InertialFrame,
     S: ContinuousScale,
-    P: Provider<B, F, S>,
+    P: Provider<B, F, S> + ?Sized,
 {
     /// Borrow a continuous Principia law and declare its coverage.
     #[must_use]
@@ -481,7 +535,7 @@ where
     B: ReferenceFrame,
     F: InertialFrame,
     S: ContinuousScale,
-    P: Provider<B, F, S>,
+    P: Provider<B, F, S> + ?Sized,
 {
     fn validity(&self) -> Validity<S> {
         self.validity
@@ -493,7 +547,7 @@ where
         side: EventSide,
     ) -> Result<AttitudeSample<B, F, S>, AttitudeError> {
         require_coverage(self.validity, epoch)?;
-        let state = evaluate(self.provider, epoch)?;
+        let state = evaluate(&AttitudeHandle::new(self.provider), epoch)?;
         AttitudeSample::new(AttitudeKind::Prescribed, side, &state)
     }
 }
@@ -503,11 +557,11 @@ where
     B: ReferenceFrame,
     F: InertialFrame,
     S: ContinuousScale,
-    P: Provider<B, F, S>,
+    P: Provider<B, F, S> + ?Sized,
 {
     fn sample(&self, epoch: Time<S>) -> Result<State<B, F, S>, PrincipiaError> {
         require_coverage(self.validity, epoch).map_err(principia_from_attitude)?;
-        evaluate(self.provider, epoch)
+        evaluate(&AttitudeHandle::new(self.provider), epoch)
     }
 }
 
@@ -728,6 +782,11 @@ impl<B: ReferenceFrame> CoupledSample<B> {
         motion: &OrbitState<Geocentric, ICRS>,
         attitude: &State<B, ICRS, TT>,
     ) -> Result<Self, AttitudeError> {
+        if attitude.epoch() != motion.epoch {
+            return Err(AttitudeError::EpochMismatch {
+                offset: attitude.epoch() - motion.epoch,
+            });
+        }
         Ok(Self {
             motion: *motion,
             attitude: AttitudeSample::new(kind, side, attitude)?,
@@ -935,10 +994,6 @@ where
     ) -> Result<Loads<B, ICRS>, PrincipiaError>,
 {
     require_rotational(initial_attitude)?;
-    let offset = initial_attitude.epoch() - initial_motion.epoch;
-    if offset != Seconds::zero() {
-        return Err(AttitudeError::EpochMismatch { offset });
-    }
     let record = |motion: &_, attitude: &_| {
         CoupledSample::new(AttitudeKind::Dynamic, EventSide::Right, motion, attitude)
     };
@@ -1181,6 +1236,9 @@ where
             })?;
             let state = sample.state();
             if state.epoch() != at {
+                self.failure.replace(Some(AttitudeError::EpochMismatch {
+                    offset: state.epoch() - at,
+                }));
                 return Err(PrincipiaError::InvalidParameter {
                     reason: "stale attitude",
                 });
@@ -1234,7 +1292,7 @@ pub fn sensor_coverage<B, F, S>(
     fov: CircularFov,
     mounting_axis: Direction<B>,
     epoch: Time<S>,
-    provider: &impl Provider<B, F, S>,
+    provider: &(impl Provider<B, F, S> + ?Sized),
 ) -> Result<PointedCone<F>, AttitudeError>
 where
     B: ReferenceFrame,
@@ -1269,7 +1327,7 @@ pub fn communication_coverage<B, F, S, C>(
     fov: CircularFov,
     mounting_axis: Direction<B>,
     epoch: Time<S>,
-    provider: &impl Provider<B, F, S>,
+    provider: &(impl Provider<B, F, S> + ?Sized),
     spacecraft: Position<C, F, Kilometer>,
     target: Position<C, F, Kilometer>,
 ) -> Result<LinkSample<F>, AttitudeError>

@@ -107,7 +107,7 @@ where
     ///
     /// let config = PropagatorConfig::default();
     /// let propagator: Dop853Propagator = Dop853Propagator::new(
-    ///     principia::Dop853::new(config.tolerances),
+    ///     principia::Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
     ///     TwoBody::new(GM_EARTH),
     ///     config,
     ///     DynamicsContext::empty(),
@@ -243,7 +243,7 @@ mod tests {
     fn propagator() -> Dop853Propagator {
         let config = PropagatorConfig::default();
         Dop853Propagator::new(
-            principia::Dop853::new(config.tolerances),
+            principia::Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
             TwoBody::new(GM_EARTH),
             config,
             DynamicsContext::empty(),

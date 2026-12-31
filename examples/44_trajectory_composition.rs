@@ -80,7 +80,7 @@ fn main() -> Result<(), Error> {
 
     let config = PropagatorConfig::default();
     let propagator = Dop853Propagator::new(
-        Dop853::new(config.tolerances),
+        Dop853::new(principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9)),
         TwoBody::new(GM_EARTH),
         config.clone(),
         DynamicsContext::empty(),
@@ -108,7 +108,7 @@ fn main() -> Result<(), Error> {
         SamplingPolicy::new(
             Second::new(60.0),
             Second::new(1.0),
-            config.tolerances,
+            principia::IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9),
             100_000,
             EventSide::Right,
         )?,

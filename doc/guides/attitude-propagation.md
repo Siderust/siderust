@@ -68,3 +68,10 @@ Independent Orekit or Basilisk comparisons are outside this increment.
 See also [target pointing](target-pointing.md),
 [attitude environment loads](attitude-environment.md) and the
 [shared spacecraft context](../../examples/README.md#shared-spacecraft-attitude).
+
+To reuse one attitude trajectory in several consumers, pass a reference to
+a pointwise sensor or load function. For prescribed orbit propagation, wrap
+a borrowed or shared trajectory with `AttitudeHandle::new(pointer)`. A
+dynamic trajectory retains its one-sided samples and boundaries through
+the handle. A stale attitude at an integration stage or an output epoch
+fails with `AttitudeError::EpochMismatch`.

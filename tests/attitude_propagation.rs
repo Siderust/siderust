@@ -23,8 +23,9 @@ use siderust::{
         attitude::{
             communication_coverage, content_of, diagnose, force_direction, propagate_coupled,
             propagate_prescribed_orbit, propagate_rigid_body, require_rotational,
-            rotational_invariants, sensor_coverage, two_body_loads, AttitudeContent, AttitudeKind,
-            AttitudeTrajectory, IntegrationPolicy, PrescribedTrajectory, SwitchingTrajectory,
+            rotational_invariants, sensor_coverage, two_body_loads, AttitudeContent, AttitudeError,
+            AttitudeHandle, AttitudeKind, AttitudeSample, AttitudeTrajectory, IntegrationPolicy,
+            PrescribedTrajectory, SwitchingTrajectory,
         },
         geometry::CircularFov,
         maneuver::{
@@ -261,11 +262,12 @@ fn prescribed_orbit_splits_steps_at_attitude_switches() {
         Validity::new(motion.epoch, finish).unwrap(),
         EventSide::Right,
     );
+    let law: std::sync::Arc<dyn AttitudeTrajectory<Bus, ICRS, TT>> = std::sync::Arc::new(law);
     let propagated = propagate_prescribed_orbit(
         &motion,
         finish,
         Mass::new(Kilograms::new(100.0), None).unwrap(),
-        law,
+        AttitudeHandle::new(law),
         IntegrationPolicy::new(Seconds::new(1.0), 3).unwrap(),
         |_, _| {
             Ok(siderust::principia::coupled::Loads {
@@ -302,7 +304,8 @@ fn sensor_link_and_force_follow_the_shared_provider() {
     let mounting = Direction::<Bus>::new(1.0, 0.0, 0.0).unwrap();
 
     let identity_cone = sensor_coverage(fov, mounting, at, &identity_law).unwrap();
-    let turned_cone = sensor_coverage(fov, mounting, at, &turned_law).unwrap();
+    let shared: Box<dyn Provider<Bus, ICRS, TT>> = Box::new(turned_law);
+    let turned_cone = sensor_coverage(fov, mounting, at, shared.as_ref()).unwrap();
     let inertial_x = Direction::<ICRS>::new(1.0, 0.0, 0.0).unwrap();
     let inertial_y = Direction::<ICRS>::new(0.0, 1.0, 0.0).unwrap();
     assert!(identity_cone.contains(inertial_x).unwrap());
@@ -315,13 +318,13 @@ fn sensor_link_and_force_follow_the_shared_provider() {
     let identity_link =
         communication_coverage(fov, mounting, at, &identity_law, spacecraft, target).unwrap();
     let turned_link =
-        communication_coverage(fov, mounting, at, &turned_law, spacecraft, target).unwrap();
+        communication_coverage(fov, mounting, at, shared.as_ref(), spacecraft, target).unwrap();
     assert!(identity_link.covered);
     assert!(!turned_link.covered);
 
     let body_force = Force::<Bus>::new(2.0, 0.0, 0.0);
     let identity_state = identity_law.sample(at).unwrap();
-    let turned_state = turned_law.sample(at).unwrap();
+    let turned_state = shared.sample(at).unwrap();
     let identity_dir = force_direction(&identity_state, body_force).unwrap();
     let turned_dir = force_direction(&turned_state, body_force).unwrap();
     assert!((identity_dir.as_array()[0] - 1.0).abs() < 1e-12);
@@ -420,4 +423,65 @@ fn coupled_and_prescribed_orbits_share_two_body_loads() {
     .sqrt();
     assert!(residual < 1e-9);
     assert!(coupled.sample_at(epoch(0.4), EventSide::Left).is_ok());
+}
+
+#[test]
+fn rejects_stale_outgoing_attitude_at_the_final_epoch() {
+    struct StaleAtEnd(Validity<TT>);
+
+    impl Provider<Bus, ICRS, TT> for StaleAtEnd {
+        fn sample(
+            &self,
+            at: Time<TT>,
+        ) -> Result<State<Bus, ICRS, TT>, siderust::principia::PrincipiaError> {
+            Ok(rest_state(at, identity()))
+        }
+    }
+
+    impl AttitudeTrajectory<Bus, ICRS, TT> for StaleAtEnd {
+        fn validity(&self) -> Validity<TT> {
+            self.0
+        }
+
+        fn attitude_boundaries(&self) -> Vec<Time<TT>> {
+            vec![self.0.end()]
+        }
+
+        fn attitude_at(
+            &self,
+            at: Time<TT>,
+            side: EventSide,
+        ) -> Result<AttitudeSample<Bus, ICRS, TT>, AttitudeError> {
+            let actual_epoch = if at == self.0.end() && side == EventSide::Right {
+                at - Seconds::new(0.25)
+            } else {
+                at
+            };
+            AttitudeSample::new(AttitudeKind::Prescribed, side, &self.sample(actual_epoch)?)
+        }
+    }
+
+    let motion = leo(epoch(0.0));
+    let end = epoch(2.0);
+    let law = StaleAtEnd(Validity::new(motion.epoch, end).unwrap());
+    let result = propagate_prescribed_orbit(
+        &motion,
+        end,
+        Mass::new(Kilograms::new(100.0), None).unwrap(),
+        AttitudeHandle::new(&law),
+        policy(),
+        |state, _| {
+            two_body_loads(
+                &TwoBody::new(GM_EARTH),
+                state,
+                Wrench {
+                    force: Force::new(0.0, 0.0, 0.0),
+                    torque: Torque::new(0.0, 0.0, 0.0),
+                },
+            )
+        },
+    );
+    assert!(
+        matches!(result, Err(AttitudeError::EpochMismatch { offset }) if offset == Seconds::new(-0.25))
+    );
 }

@@ -51,6 +51,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::mission::attitude::AttitudeHandle;
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
 
@@ -625,7 +626,7 @@ impl<E: EclipseModel> Environment<TT, Geocentric, ICRS> for RadiationEnvironment
 
 /// Evaluate an attitude-dependent drag wrench on borrowed facets.
 ///
-/// ```compile_fail,E0277
+/// ```compile_fail,E0271
 /// use siderust::affn::frames::ICRS;
 /// use siderust::astro::sgp4::TlePropagator;
 /// use siderust::mission::environment::{drag_wrench, EnvironmentInputs};
@@ -645,7 +646,7 @@ impl<E: EclipseModel> Environment<TT, Geocentric, ICRS> for RadiationEnvironment
 /// is unavailable, or the environment sample fails.
 pub fn drag_wrench<B: ReferenceFrame>(
     trajectory: &(impl StateTrajectory<Frame = ICRS> + ?Sized),
-    attitude: &impl Provider<B, ICRS, TT>,
+    attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
     cd: DragCoefficient,
@@ -653,7 +654,13 @@ pub fn drag_wrench<B: ReferenceFrame>(
 ) -> Result<Wrench<B>, EnvironmentError> {
     let state = evaluate_state(trajectory, epoch)?;
     let incident = drag_incident(&state, inputs, cd)?;
-    loads::evaluate(epoch, &Orientation(attitude), |_| Ok(incident), facets).map_err(Into::into)
+    loads::evaluate(
+        epoch,
+        &Orientation(&AttitudeHandle::new(attitude)),
+        |_| Ok(incident),
+        facets,
+    )
+    .map_err(Into::into)
 }
 
 /// Evaluate an attitude-dependent radiation wrench on borrowed facets.
@@ -664,7 +671,7 @@ pub fn drag_wrench<B: ReferenceFrame>(
 /// is unavailable, or the illumination sample fails.
 pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
     trajectory: &(impl GeocentricTrajectory<Frame = ICRS> + ?Sized),
-    attitude: &impl Provider<B, ICRS, TT>,
+    attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
     cr: SrpCoefficient,
@@ -674,7 +681,7 @@ pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
     let incident = radiation_incident_at::<E>(position, epoch, inputs, cr)?;
     loads::evaluate(
         epoch,
-        &Orientation(attitude),
+        &Orientation(&AttitudeHandle::new(attitude)),
         |_| Ok(Some(incident)),
         facets,
     )
@@ -689,15 +696,20 @@ pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
 /// evaluated, or Principia rejects the inertia or range.
 pub fn gravity_gradient_torque<B: ReferenceFrame>(
     trajectory: &(impl StateTrajectory<Frame = ICRS> + ?Sized),
-    attitude: &impl Provider<B, ICRS, TT>,
+    attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
     inertia: &Inertia<B>,
 ) -> Result<Torque<B>, EnvironmentError> {
     let state = evaluate_state(trajectory, epoch)?;
     let gravity = require(inputs.gravity, ProviderKind::Gravity)?;
-    disturbance::gravity_gradient(inertia, &state, &Orientation(attitude), gravity.mu())
-        .map_err(Into::into)
+    disturbance::gravity_gradient(
+        inertia,
+        &state,
+        &Orientation(&AttitudeHandle::new(attitude)),
+        gravity.mu(),
+    )
+    .map_err(Into::into)
 }
 
 /// Evaluate the gravitational acceleration of the selected field.
@@ -763,7 +775,7 @@ pub fn gravity_acceleration(
 /// cannot be evaluated, or the field sample fails.
 pub fn magnetic_torque<B: ReferenceFrame>(
     trajectory: &(impl GeocentricTrajectory<Frame = ICRS> + ?Sized),
-    attitude: &impl Provider<B, ICRS, TT>,
+    attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
     dipole: Dipole<B>,
@@ -771,7 +783,13 @@ pub fn magnetic_torque<B: ReferenceFrame>(
     let position = evaluate_position(trajectory, epoch)?;
     let magnetic = require(inputs.magnetic, ProviderKind::MagneticField)?;
     let field = magnetic.field(epoch, position)?;
-    disturbance::magnetic(epoch, &Orientation(attitude), |_| Ok(field), dipole).map_err(Into::into)
+    disturbance::magnetic(
+        epoch,
+        &Orientation(&AttitudeHandle::new(attitude)),
+        |_| Ok(field),
+        dipole,
+    )
+    .map_err(Into::into)
 }
 
 /// Evaluate body-fixed propulsion from explicit mounts and attitude.
@@ -781,12 +799,13 @@ pub fn magnetic_torque<B: ReferenceFrame>(
 /// Returns an error when the epoch is not finite or Principia
 /// rejects the attitude or engine command.
 pub fn propulsion<B: ReferenceFrame>(
-    attitude: &impl Provider<B, ICRS, TT>,
+    attitude: &(impl Provider<B, ICRS, TT> + ?Sized),
     epoch: Time<TT>,
     engines: &[Mount<B, TT>],
 ) -> Result<Resultant<B, ICRS>, EnvironmentError> {
     finite_epoch(epoch)?;
-    thrusters::evaluate(epoch, &Orientation(attitude), engines).map_err(Into::into)
+    thrusters::evaluate(epoch, &Orientation(&AttitudeHandle::new(attitude)), engines)
+        .map_err(Into::into)
 }
 
 /// Evaluate the centred tilted dipole on ICRS axes.

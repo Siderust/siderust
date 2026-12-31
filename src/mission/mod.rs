@@ -59,7 +59,7 @@ pub mod spacecraft;
 ///
 /// Models, policies and force-specific inputs are named by their own path.
 pub mod prelude {
-    pub use super::attitude::{AttitudeSample, AttitudeTrajectory};
+    pub use super::attitude::{AttitudeHandle, AttitudeSample, AttitudeTrajectory};
     pub use super::geometry::{CircularFov, PointedCone, WindowSearch};
     pub use super::pointing::{PointingRequest, TargetPointing};
     pub use super::spacecraft::SpacecraftContext;
