@@ -168,6 +168,7 @@ impl GaiaXpSampledSpectrum {
 
 /// Photometry model metadata for starlight source generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StellarPhotometryModel {
     /// Gaia DR3 XP spectrum integrated as photon flux over 330-650 nm.
     GaiaDr3XpPhotonRadiance330650NmV1,

@@ -7,6 +7,7 @@ use core::fmt;
 
 /// Error returned by surface-site construction or body-surface transforms.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum SurfaceError {
     /// Semi-major axis, radius, or height is non-finite or non-positive where required.
     InvalidDimension {
@@ -78,8 +79,7 @@ impl fmt::Display for SurfaceError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SurfaceError {}
+impl core::error::Error for SurfaceError {}
 
 #[cfg(test)]
 mod tests {

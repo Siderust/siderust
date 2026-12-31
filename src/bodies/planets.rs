@@ -120,6 +120,7 @@ impl Planet {
 
 /// Error returned when mandatory fields are missing in [`PlanetBuilder`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum PlanetBuilderError {
     /// Required mass was not supplied.
     MissingMass,

@@ -29,6 +29,7 @@ pub struct ParameterCovariance {
 
 /// Errors when validating or transforming a parameter covariance.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CovarianceError {
     /// Row/column count does not match the expected square dimension.
     #[error("dimension mismatch: expected {expected}x{expected}, got {actual} entries")]

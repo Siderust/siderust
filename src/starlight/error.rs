@@ -10,6 +10,7 @@ pub type Result<T> = core::result::Result<T, StellarMapError>;
 
 /// Error type for stellar surface-brightness map construction and validation.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum StellarMapError {
     /// Wrapped HEALPix grid, indexing, or map-storage error.
     #[error(transparent)]

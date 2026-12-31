@@ -28,6 +28,8 @@ fn ephemeris_status(err: siderust::ephemeris::EphemerisError) -> SiderustStatus 
     match err {
         siderust::ephemeris::EphemerisError::OutOfRange { .. } => SiderustStatus::OutOfRange,
         siderust::ephemeris::EphemerisError::InvalidSegment { .. } => SiderustStatus::DataError,
+        // Later Rust categories keep a defined C status.
+        _ => SiderustStatus::DataError,
     }
 }
 

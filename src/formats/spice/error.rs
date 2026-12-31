@@ -34,6 +34,7 @@ use thiserror::Error;
 /// assert!(format!("{unsupported}").contains("unsupported kernel query"));
 /// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum SpiceError {
     /// I/O error reading a kernel file from disk.
     #[error("SPICE kernel I/O error: {0}")]

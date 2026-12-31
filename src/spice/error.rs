@@ -10,6 +10,7 @@ use crate::formats::spice::SpiceError;
 
 /// Errors produced by the high-level [`crate::spice::SpiceContext`].
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum SpiceContextError {
     /// Invalid surface-site geometry.
     #[error("SPICE lunar site: {0}")]

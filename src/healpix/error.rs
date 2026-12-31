@@ -10,6 +10,7 @@ pub type Result<T> = core::result::Result<T, HealpixError>;
 
 /// Error type for HEALPix grid, index, and map operations.
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum HealpixError {
     /// `nside` must be greater than zero.
     #[error("HEALPix nside must be greater than zero")]

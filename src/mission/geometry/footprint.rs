@@ -26,6 +26,7 @@ use qtty::{angular::Radians, length::LengthUnit, Quantity};
 
 /// Why a circular cap could not be projected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum FootprintError {
     /// The reference sphere requires a finite, strictly positive radius.
     #[error("invalid reference sphere radius")]

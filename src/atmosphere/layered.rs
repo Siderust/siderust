@@ -16,6 +16,7 @@ use optica::medium::{InverseLength, OpticalCoefficients, TryMedium};
 
 /// Errors in an atmospheric optical column or request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum LayeredAtmosphereError {
     /// Invalid finite, positive spectral interval or unsupported wavelength.
     #[error("wavelength must be finite, positive and inside the declared interval")]

@@ -23,6 +23,7 @@ use super::record::CatalogRecord;
 
 /// Errors produced by [`parse_csv_chunk`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CatalogIngestError {
     /// A required column was missing or empty for a given record.
     #[error("required column `{column}` missing on record at line {line}")]

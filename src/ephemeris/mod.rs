@@ -98,6 +98,7 @@ pub type AuPerDay = crate::qtty::Per<AstronomicalUnit, Day>;
 
 /// Ephemeris evaluation error.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum EphemerisError {
     /// The requested epoch is not finite or lies outside the ephemeris
     /// segment coverage.
@@ -211,6 +212,7 @@ pub enum PlanetPoint {
 
 /// Errors from major-planet ephemeris APIs.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum PlanetEphemerisError {
     /// A body outside the major-planet selector is unavailable (e.g. Pluto).
     UnsupportedBody {

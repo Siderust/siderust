@@ -68,6 +68,7 @@ pub struct Sightline {
 
 /// A satellite for which no usable ray could be formed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum StateError {
     /// The caller supplied no position.
     #[error("missing transmitter position")]
@@ -96,6 +97,7 @@ pub struct Dop {
 
 /// Why the visible set does not support a reliable DOP calculation.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum DopError {
     /// Four unknowns require at least four measurements.
     #[error("only {used} usable satellites")]
@@ -134,6 +136,7 @@ pub struct SkyGeometry<Id> {
 
 /// Invalid shared inputs to [`analyze`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum GeometryError {
     /// A finite TT date is required.
     #[error("invalid observation epoch")]

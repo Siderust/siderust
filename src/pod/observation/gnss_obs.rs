@@ -117,6 +117,7 @@ impl KlobucharParams {
 /// let _none = IonoModel::None;
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum IonoModel {
     /// Iono-free linear combination already applied to the observable; `I = 0`.
     IonoFree,
@@ -137,6 +138,7 @@ pub enum IonoModel {
 /// let _none = TropModel::None;
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub enum TropModel {
     /// Saastamoinen standard-atmosphere model.  The elevation angle (rad) is
     /// the angle from the local horizontal to the satellite.

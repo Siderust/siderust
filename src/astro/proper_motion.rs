@@ -102,6 +102,7 @@ impl fmt::Display for ProperMotion {
 
 /// Error type for proper-motion propagation failures.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum ProperMotionError {
     /// A propagated coordinate is outside the representable domain.
     InvalidCoordinates,

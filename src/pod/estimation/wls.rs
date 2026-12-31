@@ -44,6 +44,7 @@ use thiserror::Error;
 
 /// Errors emerging from WLS assembly or solve.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum WlsSolverError {
     /// Cholesky failed (matrix indefinite / rank deficient).
     #[error("normal equations not positive definite: {0}")]

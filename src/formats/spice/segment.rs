@@ -55,6 +55,7 @@ use alloc::vec::Vec;
 
 /// A typed SPK segment.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum SpkSegment {
     /// SPK Type 2 — Chebyshev polynomial for position; velocity is
     /// derived analytically.
