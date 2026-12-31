@@ -242,3 +242,37 @@ fn test_modified_julian_date_roundtrip() {
 
     assert!((mjd.raw().value() - recovered.raw().value()).abs() < 1e-12);
 }
+
+#[test]
+fn published_0_19_coordinate_payloads_roundtrip() {
+    // Produced by the default features of the published siderust 0.19.0 crate.
+    // The Rust types supply the units, frames and time scales to the reader.
+    let published = serde_json::json!({
+        "frame": null,
+        "geocentric": { "xyz": [1.0, 0.5, -0.25] },
+        "jd": 2451545.0,
+        "mjd": 51544.5,
+        "reference_center": "Heliocentric",
+        "site": { "height": 2396.0, "lat_deg": 28.75, "lon_deg": -17.5 },
+        "spherical": { "distance": 1.5, "lat": 7.0, "lon": 120.0 },
+        "topocentric": {
+            "alt": 30.0, "az": 45.0, "distance": 1000.0,
+            "center_params": { "height": 2396.0, "lat_deg": 28.75, "lon_deg": -17.5 }
+        }
+    });
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Payload {
+        frame: frames::ICRS,
+        geocentric: cartesian::Position<centers::Geocentric, frames::ICRS, AstronomicalUnit>,
+        jd: siderust::time::JulianDate,
+        mjd: siderust::time::ModifiedJulianDate,
+        reference_center: centers::OrbitReferenceCenter,
+        site: centers::Geodetic<ECEF>,
+        spherical:
+            spherical::Position<centers::Heliocentric, frames::EclipticMeanJ2000, AstronomicalUnit>,
+        topocentric: spherical::Position<centers::Topocentric, frames::Horizontal, Meter>,
+    }
+
+    let recovered: Payload = serde_json::from_value(published.clone()).unwrap();
+    assert_eq!(serde_json::to_value(recovered).unwrap(), published);
+}

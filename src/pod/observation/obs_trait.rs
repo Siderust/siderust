@@ -57,7 +57,8 @@ pub enum ObsType {
     SlrNormalPoint,
     /// Inter-satellite range (metres), e.g. LISA arm lengths.
     InterSatRange,
-    /// Doppler/range-rate (m/s).
+    /// Identifier for Doppler/range-rate inputs (m/s). The current
+    /// metre-weighted [`Observation`] models cover distance and phase.
     Doppler,
 }
 
@@ -97,7 +98,7 @@ pub struct PhaseResidual {
 /// ```
 #[derive(Debug, Clone)]
 pub enum ObsResidual {
-    /// Scalar residual (pseudorange, SLR, Doppler) in metres.
+    /// Distance residual (pseudorange, SLR, inter-satellite range) in metres.
     Scalar(f64),
     /// Carrier-phase residual.
     Phase(PhaseResidual),
@@ -178,7 +179,7 @@ pub trait Observation: Send + Sync {
     /// Epoch at which the observation was collected (TT Julian date).
     fn epoch(&self) -> JulianDate;
 
-    /// Assumed measurement standard deviation (same units as the residual).
+    /// Measurement standard deviation in metres for distance or metric phase residuals.
     fn sigma(&self) -> qtty::Meter;
 }
 

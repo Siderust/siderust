@@ -3,7 +3,12 @@
 
 //! Error type for the observation-model crate.
 
-use alloc::string::String;
+use alloc::{boxed::Box, string::String};
+use core::error::Error;
+use tempoch::{Time, TDB};
+
+use crate::ephemeris::tabulated::TabulatedEphemerisError;
+
 /// Unified error type for all observation-model failures.
 ///
 /// # Examples
@@ -43,6 +48,26 @@ pub enum PodObservationsError {
         /// Elevation in degrees.
         el_deg: f64,
     },
+
+    /// An ephemeris lookup failed at the reception or estimated emission epoch.
+    #[error("ephemeris query failed for NAIF body {body_naif_id} at {epoch:?}")]
+    Ephemeris {
+        /// Requested body identifier.
+        body_naif_id: i32,
+        /// Requested TDB epoch.
+        epoch: Time<TDB>,
+        /// Provider error, including its coverage error when available.
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+
+    /// Computed Cartesian separation was non-finite.
+    #[error("one-way range requires finite Cartesian separations")]
+    NonFiniteSeparation,
+
+    /// The estimated emission epoch is not representable.
+    #[error("invalid estimated emission epoch")]
+    EmissionEpoch(#[source] TabulatedEphemerisError),
 
     /// Light-time iteration failed to converge within the allowed iterations.
     #[error("light-time iteration did not converge")]

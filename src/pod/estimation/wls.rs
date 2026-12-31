@@ -73,14 +73,11 @@ impl WlsSolverError {
 #[derive(Debug, Clone)]
 pub struct NormalEquations {
     n: usize,
-    /// Upper triangle is filled; the matrix is symmetrised on solve.
-    pub n_matrix: Mat<f64>,
-    /// Right-hand side, shape (n_params, 1).
-    pub b: Mat<f64>,
-    /// Weighted χ²: Σ (rᵢ / σᵢ)².
-    pub chi2: f64,
-    /// Number of measurement rows accumulated.
-    pub n_obs: usize,
+    // Upper triangle is filled; the matrix is symmetrised on solve.
+    n_matrix: Mat<f64>,
+    b: Mat<f64>,
+    chi2: f64,
+    n_obs: usize,
 }
 
 impl NormalEquations {
@@ -100,6 +97,26 @@ impl NormalEquations {
         self.n
     }
 
+    /// One coefficient of the symmetric normal matrix, or `None` if an index is out of range.
+    pub fn normal_entry(&self, row: usize, column: usize) -> Option<f64> {
+        (row < self.n && column < self.n).then(|| self.n_matrix[(row.min(column), row.max(column))])
+    }
+
+    /// One coefficient of the right-hand side, or `None` if the index is out of range.
+    pub fn rhs_entry(&self, row: usize) -> Option<f64> {
+        (row < self.n).then(|| self.b[(row, 0)])
+    }
+
+    /// Weighted χ²: Σ (rᵢ / σᵢ)².
+    pub fn chi2(&self) -> f64 {
+        self.chi2
+    }
+
+    /// Number of measurement rows accumulated.
+    pub fn n_obs(&self) -> usize {
+        self.n_obs
+    }
+
     /// Add one weighted measurement row.
     ///
     /// `partials` is a sparse vector of `(index, value)` pairs, `residual`
@@ -113,6 +130,7 @@ impl NormalEquations {
     /// `residual` is not finite.  Returns [`WlsSolverError::InvalidIndex`]
     /// if any partial index exceeds `n_params - 1`.  Returns
     /// [`WlsSolverError::Other`] if any partial value is not finite.
+    /// Input validation completes before the accumulator changes.
     pub fn add_row(
         &mut self,
         partials: &[(usize, f64)],
@@ -129,7 +147,6 @@ impl NormalEquations {
                 "residual must be finite (got {residual})"
             )));
         }
-        let w = 1.0 / (sigma * sigma);
         for &(i, hi) in partials {
             if i >= self.n {
                 return Err(WlsSolverError::InvalidIndex {
@@ -142,6 +159,10 @@ impl NormalEquations {
                     "partial at index {i} must be finite (got {hi})"
                 )));
             }
+        }
+
+        let w = 1.0 / (sigma * sigma);
+        for &(i, hi) in partials {
             // Accumulate into the upper triangle; symmetrise at solve time.
             self.b[(i, 0)] += w * hi * residual;
             for &(j, hj) in partials {
@@ -224,15 +245,22 @@ impl WlsResult {
         self.chi2 / dof
     }
 
-    /// Return the posterior covariance as a typed [`StateCovariance<GCRS>`]
-    /// when `n_params == 6` (position + velocity solution).
+    /// Return the posterior covariance for a Cartesian GCRS state.
     ///
-    /// Returns `None` for any other parameter count.
+    /// The caller must have assembled the normal equations for position X, Y, Z
+    /// in km followed by velocity X, Y, Z in km/s. The numerical estimation
+    /// result stores no parameter ordering or frame.
+    ///
+    /// Returns `None` unless the covariance is a finite 6 × 6 matrix.
     pub fn to_state_covariance(&self) -> Option<StateCovariance<GCRS>> {
-        if self.n_params != 6 {
+        let c = &self.covariance;
+        if self.n_params != 6
+            || c.len() != 6
+            || c.iter()
+                .any(|row| row.len() != 6 || row.iter().any(|v| !v.is_finite()))
+        {
             return None;
         }
-        let c = &self.covariance;
         let rr = SymmetricFrameMatrix3::<GCRS>::from_upper([
             [c[0][0], c[0][1], c[0][2]],
             [c[1][0], c[1][1], c[1][2]],
