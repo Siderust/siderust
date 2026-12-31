@@ -96,33 +96,17 @@ migration review even when the affected Siderust signatures look identical.
 Numerical implementation dependencies such as `faer` and `wide` stay behind
 the public interface.
 
-## Compatibility checks and approvals
+## Compatibility review
 
-Run [the local checker](../../scripts/release/src/bin/check-public-api.rs)
-against the PR base commit and the [pinned published version](../../.github/public-api.toml).
-It checks the default and all-feature profiles, plus compact and full
-analytical profiles with `std` disabled. The checker uses a pinned
-`cargo-semver-checks` release with a forced compatible release type, so a
-version bump or a Conventional Commit footer cannot silence findings.
+During stabilization, document intentional incompatibilities and their
+migration paths in the PR and the [migration guide](../guides/migrating-from-0.19.md).
+After publication, use the released version as the maintenance baseline.
+Review each proposed breaking change individually and record its rationale,
+approval and migration path before integration.
 
-- **Stabilization.** A candidate PR can propose exceptions for review with
-  the code that needs them. Each record specifies the baseline, a review
-  link, the scientific or engineering rationale, and a migration guide.
-  Its findings identify specific lint, item and feature-profile combinations.
-- **Maintenance.** An exception must be approved and recorded on the PR
-  base through a separate policy PR before the implementation PR can use it.
-  The implementation PR can change the candidate policy, but its API check
-  uses the base's approved exceptions. Checks begin with no approved
-  exceptions when transitioning from stabilization. A subsequent PR cannot
-  revert the policy to stabilization.
-
-After the stabilization release is available on crates.io, submit the
-activation PR updating `.github/public-api.toml` to the new published
-version and `mode = "maintenance"`. Remove the stabilization exception
-entries and their finding lists in the activation PR. The checker requires
-a newer baseline for this transition and retrieves the exact published
-crate from the registry. Retire maintenance exceptions when their baseline
-is superseded.
+The [local comparison commands](../../scripts/README.md#public-api-checks)
+can check the published version and the PR base. Review the default,
+all-feature, compact and full analytical profiles separately.
 
 `cargo-semver-checks` detects a subset of source-level incompatibilities.
 The [portable consumer](../../scripts/portable) and Rustdoc compile-time
@@ -135,5 +119,4 @@ git diff -I '^ *//' v0.19.0 -- siderust-ffi/include/siderust_ffi.h
 
 Serialization, public dependency compatibility,
 and scientific semantics also need review and relevant public-workflow
-regressions. See the [tooling guide](../../scripts/README.md#public-api-checks)
-for the local command and exception file format.
+regressions.

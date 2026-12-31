@@ -12,7 +12,6 @@ specify another directory.
 | [Compact target features](check-compact-features.sh) | Check the [portable dependency graph](../doc/reference/portability.md) for a target triple | Bash, Cargo, awk |
 | [Portable consumers](portable) | [Run and link bare-metal firmware smoke tests](../doc/reference/portability.md#standalone-firmware-smoke-tests) | Rust with Cortex-M and RISC-V targets, QEMU for execution |
 | [ESP32 harness](compact-esp32) | Build the compact workload for hardware measurements | Espressif Xtensa toolchain |
-| [Public API check](release/src/bin/check-public-api.rs) | Check the Rust API against a published release and PR base using scoped approvals | Cargo, Git, [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks) |
 | [Markdown link checker](release/src/bin/check-doc-links.rs) | Check relative links and heading fragments in the manuals and reports | Cargo |
 
 Run the Markdown checker with
@@ -20,28 +19,18 @@ Run the Markdown checker with
 
 ## Public API checks
 
-With `cargo-semver-checks` 0.52.0 installed, run the compatibility check locally:
+To inspect Rust source compatibility locally, run
+[`cargo-semver-checks`](https://github.com/obi1kenobi/cargo-semver-checks)
+against the published version or a Git revision. For example, to compare
+all features with 0.19.0 during stabilization:
 
 ```sh
-SIDERUST_JPL_STUB=all cargo run --locked -p siderust-release --bin check-public-api -- origin/main
+cargo semver-checks --package siderust --all-features --release-type minor --baseline-version 0.19.0
 ```
 
-The checker reads `.github/public-api.toml` and resolves the argument to the
-base commit. It also checks the exact published crates.io version set in that
-policy. The checker compares each compatibility finding with its approved
-lint, item, source file, profile and occurrence count. It prints findings
-needing review as tab-separated rows shared across profiles. For example:
-
-```text
-all=1,default=1	function_missing	function siderust::example, previously in file src/lib.rs
-```
-
-An exception lists a findings file, a review PR URL, a rationale, and a
-migration guide relative to the repository root. Set its baseline to
-`pr-base` or to `published:<version>`. In maintenance mode, land the reviewed
-exception on the base in a policy PR before using it. See the
-[API stability policy](../doc/reference/stability.md) for activation and
-baseline updates.
+For the PR base, replace `--baseline-version 0.19.0` with
+`--baseline-rev origin/main`. Review the findings against the
+[migration guide](../doc/guides/migrating-from-0.19.md).
 
 ## Releases
 
