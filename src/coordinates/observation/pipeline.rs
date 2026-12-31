@@ -50,10 +50,11 @@
 
 use crate::astro::aberration::apply_aberration_to_direction_with_velocity;
 use crate::astro::apparent::{AppliedCorrections, CorrectionPolicy};
+use crate::astro::eop::{EopError, EopValues, FixedEop};
 use crate::astro::light_deflection::{jupiter_deflection, saturn_deflection, solar_deflection};
 use crate::astro::proper_motion::ProperMotionError;
 use crate::bodies::stars::Star;
-use crate::coordinates::cartesian::{direction, Displacement, Position, Velocity};
+use crate::coordinates::cartesian::{direction, Displacement, Position};
 use crate::coordinates::centers::{Barycentric, Geocentric, Geodetic};
 use crate::coordinates::frames::{
     EclipticMeanJ2000, EquatorialMeanJ2000, EquatorialTrueOfDate, Horizontal, ECEF,
@@ -62,8 +63,11 @@ use crate::coordinates::observation::ObserverState;
 use crate::coordinates::spherical;
 use crate::coordinates::transform::centers::to_topocentric_with;
 use crate::coordinates::transform::horizontal::project_direction_with;
+use crate::coordinates::transform::AstroContext;
 use crate::coordinates::transform::{SphericalDirectionAstroExt, TransformContext, TransformFrame};
-use crate::ephemeris::{Ephemeris, EphemerisError, MajorPlanet, PlanetEphemerisError};
+use crate::ephemeris::{
+    BorrowedEphemeris, DynEphemeris, EphemerisError, MajorPlanet, PlanetEphemerisError,
+};
 use crate::qtty::{
     velocity::AU_PER_DAY_C, Arcminutes, AstronomicalUnit, AstronomicalUnits, Days, Degree, Degrees,
     Hectopascals, Kelvins, Radian,
@@ -71,7 +75,6 @@ use crate::qtty::{
 use crate::time::JulianDate;
 
 const LIGHT_TIME_ITERS: u8 = 3;
-type AuPerDay = crate::qtty::Per<AstronomicalUnit, crate::qtty::Day>;
 
 /// Observer origin used to form the line of sight.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -153,6 +156,7 @@ pub struct ObservationRequest<'a, Ctx> {
     center: ObservationCenter,
     class: ObservationClass,
     refraction: Option<RefractionConditions>,
+    approximate_eop: bool,
     context: &'a Ctx,
 }
 
@@ -179,6 +183,7 @@ impl<'a, Ctx> ObservationRequest<'a, Ctx> {
             center,
             class,
             refraction: None,
+            approximate_eop: false,
             context,
         }
     }
@@ -188,6 +193,25 @@ impl<'a, Ctx> ObservationRequest<'a, Ctx> {
     pub const fn with_refraction(mut self, conditions: RefractionConditions) -> Self {
         self.refraction = Some(conditions);
         self
+    }
+
+    /// Use the provider's infallible approximation policy for topocentric
+    /// Earth orientation. The default requires one complete sample.
+    #[must_use]
+    pub const fn with_approximate_eop(mut self) -> Self {
+        self.approximate_eop = true;
+        self
+    }
+
+    fn with_context<'b, C>(&self, context: &'b C) -> ObservationRequest<'b, C> {
+        ObservationRequest {
+            epoch: self.epoch,
+            center: self.center,
+            class: self.class,
+            refraction: self.refraction,
+            approximate_eop: self.approximate_eop,
+            context,
+        }
     }
 
     /// The same observation at another reception epoch.
@@ -228,6 +252,28 @@ impl<'a, Ctx> ObservationRequest<'a, Ctx> {
     }
 }
 
+impl<Ctx: TransformContext> ObservationRequest<'_, Ctx> {
+    fn prepare_context(
+        &self,
+    ) -> Result<AstroContext<BorrowedEphemeris<'_, Ctx::Eph>, FixedEop>, ObservationError> {
+        if !self.epoch.raw().value().is_finite() {
+            return Err(ObservationError::InvalidEpoch);
+        }
+        let astro = self.context.astro_context();
+        let eop = match self.center {
+            ObservationCenter::Geocentric => EopValues::default(),
+            ObservationCenter::Topocentric(_) if self.approximate_eop => {
+                astro.eop_at_tt(self.epoch)
+            }
+            ObservationCenter::Topocentric(_) => astro.try_eop_at_tt(self.epoch)?,
+        };
+        Ok(AstroContext::from_providers(
+            BorrowedEphemeris(astro.ephemeris()),
+            FixedEop(eop),
+        ))
+    }
+}
+
 /// Observation result with inspectable correction metadata.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -254,6 +300,8 @@ pub struct Observation {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ObservationError {
+    /// The reception TT epoch is non-finite.
+    InvalidEpoch,
     /// Refraction was requested without a topocentric site.
     RefractionWithoutSite,
     /// Catalogue propagation failed.
@@ -262,6 +310,10 @@ pub enum ObservationError {
     Ephemeris(EphemerisError),
     /// A planetary state is unavailable from the selected backend.
     PlanetEphemeris(PlanetEphemerisError),
+    /// The observation requires Earth orientation at its reception epoch.
+    EarthOrientation(EopError),
+    /// The geodetic observer cannot be projected onto WGS84.
+    InvalidSite,
     /// The observer-target vector is degenerate.
     DegenerateLineOfSight,
     /// Bennett refraction is outside its documented altitude domain.
@@ -274,12 +326,15 @@ pub enum ObservationError {
 impl core::fmt::Display for ObservationError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::InvalidEpoch => f.write_str("non-finite reception epoch"),
             Self::RefractionWithoutSite => {
                 f.write_str("atmospheric refraction requires a topocentric site")
             }
             Self::ProperMotion(err) => write!(f, "proper-motion propagation failed: {err}"),
             Self::Ephemeris(err) => write!(f, "ephemeris evaluation failed: {err}"),
             Self::PlanetEphemeris(err) => write!(f, "planetary ephemeris evaluation failed: {err}"),
+            Self::EarthOrientation(err) => write!(f, "Earth orientation unavailable: {err}"),
+            Self::InvalidSite => f.write_str("invalid geodetic observer"),
             Self::DegenerateLineOfSight => {
                 f.write_str("observer and target coincide; the line of sight is undefined")
             }
@@ -297,7 +352,10 @@ impl core::error::Error for ObservationError {
             Self::ProperMotion(err) => Some(err),
             Self::Ephemeris(err) => Some(err),
             Self::PlanetEphemeris(err) => Some(err),
-            Self::RefractionWithoutSite
+            Self::EarthOrientation(err) => Some(err),
+            Self::InvalidSite
+            | Self::InvalidEpoch
+            | Self::RefractionWithoutSite
             | Self::DegenerateLineOfSight
             | Self::RefractionOutOfDomain { .. } => None,
         }
@@ -322,6 +380,12 @@ impl From<PlanetEphemerisError> for ObservationError {
     }
 }
 
+impl From<EopError> for ObservationError {
+    fn from(value: EopError) -> Self {
+        Self::EarthOrientation(value)
+    }
+}
+
 type BaryEq = Position<Barycentric, EquatorialMeanJ2000, AstronomicalUnit>;
 type GeoEq = Position<Geocentric, EquatorialMeanJ2000, AstronomicalUnit>;
 
@@ -342,10 +406,12 @@ pub fn observe_star<Ctx>(
 ) -> Result<Observation, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
+    let prepared = request.prepare_context()?;
+    let model = prepared.with_model::<Ctx::Nut>();
+    let request = &request.with_context(&model);
     let mut corrections = AppliedCorrections::from_request(stellar_policy(request));
-    let observer = observer_barycentric(request)?;
     let (direction, range) = match request.class {
         ObservationClass::Geometric => {
             let catalog = star.coordinate.get_position();
@@ -357,6 +423,7 @@ where
             (direction, None)
         }
         ObservationClass::Astrometric | ObservationClass::Apparent => {
+            let observer = observer_barycentric(request)?;
             let propagated = star.position_at(request.epoch)?;
             if star.coordinate.proper_motion.is_some() {
                 corrections.record(CorrectionPolicy::PROPER_MOTION);
@@ -393,8 +460,11 @@ pub fn observe_direction<Ctx>(
 ) -> Result<Observation, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
+    let prepared = request.prepare_context()?;
+    let model = prepared.with_model::<Ctx::Nut>();
+    let request = &request.with_context(&model);
     let corrections = AppliedCorrections::from_request(direction_policy(request));
     finish_direction(
         direction,
@@ -423,20 +493,32 @@ pub fn observe_solar_system<Ctx>(
 ) -> Result<Observation, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
+    let prepared = request.prepare_context()?;
+    let model = prepared.with_model::<Ctx::Nut>();
+    let request = &request.with_context(&model);
     let mut corrections = AppliedCorrections::from_request(solar_system_policy(request));
     let observer = observer_barycentric(request)?;
     if matches!(request.center, ObservationCenter::Topocentric(_)) {
         corrections.record(CorrectionPolicy::PARALLAX);
     }
 
-    let reception_target = solar_system_barycentric::<Ctx::Eph>(target, request.epoch)?;
+    let reception_target = solar_system_barycentric(
+        request.context.astro_context().ephemeris(),
+        target,
+        request.epoch,
+    )?;
     let (target_state, emission_epoch) = match request.class {
         ObservationClass::Geometric => (reception_target, None),
         ObservationClass::Astrometric | ObservationClass::Apparent => {
-            let (retarded, emission, iters) =
-                light_time_target::<Ctx::Eph>(target, request.epoch, &observer, reception_target)?;
+            let (retarded, emission, iters) = light_time_target(
+                request.context.astro_context().ephemeris(),
+                target,
+                request.epoch,
+                &observer,
+                reception_target,
+            )?;
             corrections.record(CorrectionPolicy::LIGHT_TIME);
             corrections.light_time_iters = iters;
             (retarded, Some(emission))
@@ -527,7 +609,7 @@ fn finish_direction<Ctx>(
 ) -> Result<Observation, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     if request.class == ObservationClass::Apparent {
         direction = apply_deflection(direction, request, target)?;
@@ -575,9 +657,13 @@ fn observer_barycentric<Ctx>(
 ) -> Result<BaryEq, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
-    let earth_ecl = Ctx::Eph::try_earth_barycentric(request.epoch)?;
+    let earth_ecl = request
+        .context
+        .astro_context()
+        .ephemeris()
+        .try_earth_barycentric(request.epoch)?;
     let earth_eq: BaryEq = earth_ecl.to_frame();
     match request.center {
         ObservationCenter::Geocentric => Ok(earth_eq),
@@ -598,7 +684,7 @@ fn site_geocentric_equatorial<Ctx>(
 ) -> Result<GeoEq, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     let origin = GeoEq::new(
         AstronomicalUnits::new(0.0),
@@ -618,27 +704,29 @@ fn spherical_star_to_barycentric(
     Ok(BaryEq::new(cartesian.x(), cartesian.y(), cartesian.z()))
 }
 
-fn solar_system_barycentric<E: Ephemeris>(
+fn solar_system_barycentric(
+    ephemeris: &impl DynEphemeris,
     target: SolarSystemTarget,
     jd: JulianDate,
 ) -> Result<BaryEq, ObservationError> {
     let ecl = match target {
-        SolarSystemTarget::Sun => E::try_sun_barycentric(jd)?,
+        SolarSystemTarget::Sun => ephemeris.try_sun_barycentric(jd)?,
         SolarSystemTarget::Moon => {
-            let earth = E::try_earth_barycentric(jd)?;
-            let moon = E::try_moon_geocentric(jd)?;
+            let earth = ephemeris.try_earth_barycentric(jd)?;
+            let moon = ephemeris.try_moon_geocentric(jd)?;
             Position::<Barycentric, EclipticMeanJ2000, AstronomicalUnit>::new(
                 earth.x() + moon.x().to::<AstronomicalUnit>(),
                 earth.y() + moon.y().to::<AstronomicalUnit>(),
                 earth.z() + moon.z().to::<AstronomicalUnit>(),
             )
         }
-        SolarSystemTarget::Planet(planet) => E::try_planet_barycentric(planet, jd)?,
+        SolarSystemTarget::Planet(planet) => ephemeris.try_planet_barycentric(planet, jd)?,
     };
     Ok(ecl.to_frame())
 }
 
-fn light_time_target<E: Ephemeris>(
+fn light_time_target(
+    ephemeris: &impl DynEphemeris,
     target: SolarSystemTarget,
     reception: JulianDate,
     observer: &BaryEq,
@@ -649,7 +737,7 @@ fn light_time_target<E: Ephemeris>(
         let range = line_of_sight(observer, &state)?.range;
         let tau_days = range.value() / AU_PER_DAY_C.value();
         emission = JulianDate::new((reception.raw() - Days::new(tau_days)).value());
-        state = solar_system_barycentric::<E>(target, emission)?;
+        state = solar_system_barycentric(ephemeris, target, emission)?;
     }
     Ok((state, emission, LIGHT_TIME_ITERS))
 }
@@ -683,14 +771,18 @@ fn apply_deflection<Ctx>(
 ) -> Result<spherical::Direction<EquatorialMeanJ2000>, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     if matches!(target, TargetKind::SolarSystem(SolarSystemTarget::Sun)) {
         return Ok(direction);
     }
 
     let observer = observer_barycentric(request)?;
-    let sun = solar_system_barycentric::<Ctx::Eph>(SolarSystemTarget::Sun, request.epoch)?;
+    let sun = solar_system_barycentric(
+        request.context.astro_context().ephemeris(),
+        SolarSystemTarget::Sun,
+        request.epoch,
+    )?;
     let mut cartesian = direction
         .to_cartesian()
         .map_err(|_| ObservationError::DegenerateLineOfSight)?;
@@ -700,18 +792,36 @@ where
         target,
         TargetKind::SolarSystem(SolarSystemTarget::Planet(MajorPlanet::Jupiter))
     ) {
-        if let Ok(jupiter) = Ctx::Eph::try_planet_barycentric(MajorPlanet::Jupiter, request.epoch) {
-            let jupiter_eq: BaryEq = jupiter.to_frame();
-            cartesian = jupiter_deflection(cartesian, sun_to_observer(&jupiter_eq, &observer));
+        match request
+            .context
+            .astro_context()
+            .ephemeris()
+            .try_planet_barycentric(MajorPlanet::Jupiter, request.epoch)
+        {
+            Ok(jupiter) => {
+                let jupiter_eq: BaryEq = jupiter.to_frame();
+                cartesian = jupiter_deflection(cartesian, sun_to_observer(&jupiter_eq, &observer));
+            }
+            Err(PlanetEphemerisError::UnsupportedPoint { .. }) => {}
+            Err(error) => return Err(error.into()),
         }
     }
     if !matches!(
         target,
         TargetKind::SolarSystem(SolarSystemTarget::Planet(MajorPlanet::Saturn))
     ) {
-        if let Ok(saturn) = Ctx::Eph::try_planet_barycentric(MajorPlanet::Saturn, request.epoch) {
-            let saturn_eq: BaryEq = saturn.to_frame();
-            cartesian = saturn_deflection(cartesian, sun_to_observer(&saturn_eq, &observer));
+        match request
+            .context
+            .astro_context()
+            .ephemeris()
+            .try_planet_barycentric(MajorPlanet::Saturn, request.epoch)
+        {
+            Ok(saturn) => {
+                let saturn_eq: BaryEq = saturn.to_frame();
+                cartesian = saturn_deflection(cartesian, sun_to_observer(&saturn_eq, &observer));
+            }
+            Err(PlanetEphemerisError::UnsupportedPoint { .. }) => {}
+            Err(error) => return Err(error.into()),
         }
     }
     Ok(cartesian.to_spherical())
@@ -734,18 +844,20 @@ fn apply_aberration<Ctx>(
 ) -> Result<spherical::Direction<EquatorialMeanJ2000>, ObservationError>
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
-    let velocity_ecl = Ctx::Eph::try_earth_barycentric_velocity(request.epoch)?;
-    let mut velocity: Velocity<EquatorialMeanJ2000, AuPerDay> = velocity_ecl.to_frame();
+    let annual = ObserverState::try_geocentric_with(
+        request.epoch,
+        request.context.astro_context().ephemeris(),
+    )?;
+    let mut velocity = *annual.velocity();
     if let ObservationCenter::Topocentric(site) = request.center {
-        let topocentric = ObserverState::topocentric_with(&site, request.epoch, request.context);
-        let geocentric = ObserverState::geocentric(request.epoch);
-        velocity = Velocity::new(
-            velocity.x() + (topocentric.velocity().x() - geocentric.velocity().x()),
-            velocity.y() + (topocentric.velocity().y() - geocentric.velocity().y()),
-            velocity.z() + (topocentric.velocity().z() - geocentric.velocity().z()),
-        );
+        velocity = velocity
+            + ObserverState::diurnal_velocity::<_, _, Ctx::Nut>(
+                &site,
+                request.epoch,
+                request.context.astro_context(),
+            )?;
     }
     let cartesian = direction
         .to_cartesian()

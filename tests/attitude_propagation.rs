@@ -12,6 +12,7 @@ use siderust::{
         DeriveReferenceFrame, Rotation3,
     },
     apside::{
+        alignment::{Law, Pair as TrackingAxes},
         impulsive::Trigger,
         sequence::Policy,
         switching::{Mode, Program, Switch},
@@ -26,21 +27,28 @@ use siderust::{
             AttitudeTrajectory, IntegrationPolicy, PrescribedTrajectory, SwitchingTrajectory,
         },
         geometry::CircularFov,
+        maneuver::{
+            propagate_schedule, ImpulseCommand, ManeuverSchedule, PropagatorKind, SamplingPolicy,
+        },
     },
     principia::{
         attitude::{Provider, Rate, State},
         coupled::Vehicle,
         force::Force,
-        mass::Mass,
+        mass::{Mass, MassiveState},
         models::TwoBody,
         pointing::{align, Alignment, Fixed, Pair},
         rigid::{Inertia, Moment},
+        state::Velocity,
         surface::{Torque, Wrench},
-        DynamicsState,
+        DynamicsState, IntegratorTolerances,
     },
     qtty::{Kilograms, Radians, Seconds},
     tempoch::{Time, TT},
-    trajectory::{EventSide, Validity},
+    trajectory::{
+        EventSide, FiniteTrajectory, KeplerTrajectory, PiecewiseTrajectory, StateTrajectory,
+        Validity,
+    },
 };
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
@@ -176,6 +184,116 @@ fn switching_requires_an_event_side_at_the_jump() {
 }
 
 #[test]
+fn track_mode_uses_matching_sides_of_an_orbital_impulse() {
+    let at = epoch(5.0);
+    let schedule = ManeuverSchedule::new(
+        vec![ImpulseCommand::new(
+            1,
+            at,
+            Velocity::<ICRS>::new(0.0, 0.0, 1.0),
+        )],
+        Vec::new(),
+        Policy::Reject,
+    )
+    .unwrap();
+    let policy = SamplingPolicy::new(
+        Seconds::new(5.0),
+        Seconds::new(1.0),
+        IntegratorTolerances::uniform(1e-12, 1e-9, 1e-12),
+        100,
+        EventSide::Right,
+    )
+    .unwrap();
+    let orbit = propagate_schedule(
+        MassiveState {
+            motion: leo(epoch(0.0)),
+            mass: Mass::new(Kilograms::new(100.0), None).unwrap(),
+        },
+        epoch(10.0),
+        &schedule,
+        PropagatorKind::Kepler,
+        policy,
+        GM_EARTH,
+    )
+    .unwrap();
+    let body_x = Direction::<Bus>::new(1.0, 0.0, 0.0).unwrap();
+    let body_y = Direction::<Bus>::new(0.0, 1.0, 0.0).unwrap();
+    let initial = Mode::Track(Law::Velocity, TrackingAxes(body_x, body_y));
+    let incoming = orbit.state_on(at, EventSide::Left).unwrap();
+    let outgoing = orbit.state_on(at, EventSide::Right).unwrap();
+    let switches = [Switch {
+        incoming,
+        trigger: Trigger::Date(at),
+        priority: 0,
+        target: Mode::Track(Law::Velocity, TrackingAxes(body_x, body_y)),
+        turn: None,
+    }];
+    let program = Program::new(&initial, (), &switches, Policy::Reject).unwrap();
+    let switched = SwitchingTrajectory::new(&program, &orbit, orbit.validity(), EventSide::Right);
+    let fov = CircularFov::new(Radians::new(0.05)).unwrap();
+    for (side, expected) in [(EventSide::Left, incoming), (EventSide::Right, outgoing)] {
+        let sample = switched.attitude_at(at, side).unwrap();
+        let coverage = sensor_coverage(fov, body_x, at, &sample).unwrap();
+        let direction =
+            Direction::<ICRS>::from_array(expected.velocity.as_array().map(|v| v.value())).unwrap();
+        assert!(coverage.contains(direction).unwrap());
+    }
+}
+
+#[test]
+fn prescribed_orbit_splits_steps_at_attitude_switches() {
+    let motion = leo(epoch(0.0));
+    let switch = epoch(0.6);
+    let finish = epoch(2.0);
+    let reference = KeplerTrajectory::new(motion, GM_EARTH).unwrap();
+    let initial = Mode::Hold(identity());
+    let switches = [Switch {
+        incoming: reference.state_at(switch).unwrap(),
+        trigger: Trigger::Date(switch),
+        priority: 0,
+        target: Mode::Hold(quarter_turn()),
+        turn: None,
+    }];
+    let program = Program::new(&initial, (), &switches, Policy::Reject).unwrap();
+    let law = SwitchingTrajectory::new(
+        &program,
+        reference,
+        Validity::new(motion.epoch, finish).unwrap(),
+        EventSide::Right,
+    );
+    let propagated = propagate_prescribed_orbit(
+        &motion,
+        finish,
+        Mass::new(Kilograms::new(100.0), None).unwrap(),
+        law,
+        IntegrationPolicy::new(Seconds::new(1.0), 3).unwrap(),
+        |_, _| {
+            Ok(siderust::principia::coupled::Loads {
+                acceleration: siderust::principia::state::Acceleration::new(0.0, 0.0, 0.0),
+                body: Wrench {
+                    force: Force::new(100.0, 0.0, 0.0),
+                    torque: Torque::new(0.0, 0.0, 0.0),
+                },
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(propagated.boundaries(), [switch]);
+    assert_eq!(propagated.segments().len(), 2);
+    assert_eq!(propagated.attitude_boundaries(), [switch]);
+    let axis = Direction::<Bus>::new(1.0, 0.0, 0.0).unwrap();
+    let left = propagated.attitude_at(switch, EventSide::Left).unwrap();
+    let right = propagated.attitude_at(switch, EventSide::Right).unwrap();
+    assert!(left.state().basis().apply_direction(axis).as_array()[0] > 0.999);
+    assert!(right.state().basis().apply_direction(axis).as_array()[1] > 0.999);
+
+    // 100 N on 100 kg gives 0.001 km/s² in successive x and y holds.
+    let final_state = propagated.state_at(finish).unwrap();
+    assert!((final_state.velocity.x().value() - 0.0006).abs() < 1.0e-12);
+    assert!((final_state.velocity.y().value() - 7.5014).abs() < 1.0e-12);
+}
+
+#[test]
 fn sensor_link_and_force_follow_the_shared_provider() {
     let at = epoch(0.0);
     let identity_law = Fixed::<Bus, ICRS>(identity());
@@ -277,11 +395,12 @@ fn coupled_and_prescribed_orbits_share_two_body_loads() {
         |state, _| two_body_loads(&gravity, state, Wrench::<Bus>::zero()),
     )
     .unwrap();
+    let law = Fixed::<Bus, ICRS>(identity());
     let prescribed = propagate_prescribed_orbit(
         &motion,
         epoch(1.0),
         mass,
-        Fixed::<Bus, ICRS>(identity()),
+        PrescribedTrajectory::new(&law, Validity::new(motion.epoch, epoch(1.0)).unwrap()),
         policy(),
         |state, _| two_body_loads(&gravity, state, Wrench::<Bus>::zero()),
     )

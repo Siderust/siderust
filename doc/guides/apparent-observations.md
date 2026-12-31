@@ -13,6 +13,14 @@ for ephemeris, Earth orientation, and nutation.
 cargo run --example 35_apparent_observation
 ```
 
+Topocentric observations require one complete EOP sample at the reception
+epoch. For an offline approximation, choose `NullEop` when constructing
+the context or call `with_approximate_eop()` to use the provider's
+infallible policy. Geocentric observations need no EOP lookup. A runtime
+ephemeris bound to the context supplies Earth, Sun, Moon, and supported
+planet-center states. Missing capabilities and out-of-coverage epochs are
+reported by the selected backend.
+
 ## What each class means
 
 | Class | Stars | Direction-only targets | Solar-System targets |

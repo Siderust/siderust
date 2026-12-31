@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ObservationClass::Astrometric,
         ObservationClass::Apparent,
     ] {
-        let request = ObservationRequest::new(epoch, site, class, &ctx);
+        let request = ObservationRequest::new(epoch, site, class, &ctx).with_approximate_eop();
         print_observation(&format!("Vega {class:?}"), &observe_star(&VEGA, &request)?);
         print_observation(
             &format!("Mars {class:?}"),

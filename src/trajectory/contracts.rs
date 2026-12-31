@@ -41,6 +41,32 @@ pub trait GeocentricTrajectory {
         &self,
         epoch: Time<TT>,
     ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error>;
+
+    /// Ordered, unique, finite epochs at which the position has distinct
+    /// incoming and outgoing limits. Position is continuous on each
+    /// connected part of the evaluation domain between these epochs.
+    ///
+    /// The default describes continuous positions. Velocity changes alone
+    /// (for example impulsive maneuvers) do not require a position cut.
+    fn position_discontinuities(&self) -> Vec<Time<TT>> {
+        Vec::new()
+    }
+
+    /// One-sided position at `epoch`.
+    ///
+    /// Providers that declare position discontinuities must override this
+    /// method to return the corresponding limit.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::position_at`].
+    fn position_on(
+        &self,
+        epoch: Time<TT>,
+        _side: EventSide,
+    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
+        self.position_at(epoch)
+    }
 }
 
 /// Geocentric position and velocity as a function of a TT epoch.
@@ -52,7 +78,7 @@ pub trait StateTrajectory: GeocentricTrajectory {
     /// Cartesian state at `epoch`. The returned state carries that epoch.
     ///
     /// At a discontinuity the provider returns the side it documents. Use
-    /// [`PiecewiseTrajectory::state_on`] to select a side.
+    /// [`Self::state_on`] to select a side.
     ///
     /// # Errors
     ///
@@ -61,11 +87,37 @@ pub trait StateTrajectory: GeocentricTrajectory {
         &self,
         epoch: Time<TT>,
     ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error>;
+
+    /// One-sided Cartesian state at `epoch`. Its position agrees with
+    /// [`GeocentricTrajectory::position_on`] on the same side.
+    ///
+    /// Providers with state discontinuities must override this method to
+    /// return the corresponding limit. Continuous states use the default.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::state_at`].
+    fn state_on(
+        &self,
+        epoch: Time<TT>,
+        _side: EventSide,
+    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
+        self.state_at(epoch)
+    }
+
+    /// Ordered, unique, finite epochs at which the state or its governing
+    /// model can change abruptly. Typical examples are an impulse or the
+    /// start and end of a finite burn. The default reports only the
+    /// declared position discontinuities.
+    fn boundaries(&self) -> Vec<Time<TT>> {
+        self.position_discontinuities()
+    }
 }
 
 /// Trajectory with a conservative kinematic envelope.
 ///
-/// Event searches use the envelope to certify that no crossing was skipped.
+/// Event searches may use the envelope to exclude intervals when the relevant
+/// observable has a known relationship to the trajectory motion.
 pub trait BoundedTrajectory: GeocentricTrajectory {
     /// Envelope that holds over every epoch the provider can evaluate.
     fn motion_bounds(&self) -> OrbitMotionBounds;
@@ -82,26 +134,11 @@ pub trait FiniteTrajectory: GeocentricTrajectory {
 
 /// Trajectory made of continuous arcs joined at known epochs.
 ///
-/// Continuous trajectories do not implement this trait. A consumer that
-/// interpolates or searches must work on one [`Segment`] at a time.
+/// Consumers that interpolate or require continuous velocity can operate
+/// on one [`Segment`] at a time. Position-only consumers need to split
+/// only at the discontinuities reported by
+/// [`GeocentricTrajectory::position_discontinuities`].
 pub trait PiecewiseTrajectory: StateTrajectory + FiniteTrajectory {
-    /// Epochs strictly inside [`validity`](FiniteTrajectory::validity) at which the
-    /// state or its derivatives may change abruptly, in increasing order.
-    fn boundaries(&self) -> Vec<Time<TT>>;
-
-    /// One-sided state at `epoch`.
-    ///
-    /// `side` matters only on a discontinuity.
-    ///
-    /// # Errors
-    ///
-    /// Same as [`StateTrajectory::state_at`].
-    fn state_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error>;
-
     /// Continuous arcs in time order. Adjacent arcs share their boundary
     /// epoch, evaluated from the inside of each arc.
     fn segments(&self) -> Vec<Segment<'_, Self>>
@@ -111,25 +148,6 @@ pub trait PiecewiseTrajectory: StateTrajectory + FiniteTrajectory {
         Segment::split(self)
     }
 }
-
-/// Marker for providers whose state is an instantaneous Cartesian solution.
-///
-/// Attitude-dependent loads need the actual geometry at an instant. Two
-/// families of trajectory do not provide it and therefore do not implement
-/// this marker:
-///
-/// - DSST integrates mean elements and adds a truncated short-period map, so
-///   attitude-dependent loads were already averaged over a revolution.
-/// - SGP4 evaluates a TEME theory fitted to two-line elements.
-///
-/// ```compile_fail,E0277
-/// use siderust::astro::sgp4::TlePropagator;
-/// use siderust::trajectory::InstantaneousTrajectory;
-///
-/// fn loads_need_instantaneous_geometry<T: InstantaneousTrajectory>() {}
-/// loads_need_instantaneous_geometry::<TlePropagator>();
-/// ```
-pub trait InstantaneousTrajectory: StateTrajectory {}
 
 macro_rules! forward_contracts {
     ($($pointer:ty),+ $(,)?) => {$(
@@ -143,6 +161,18 @@ macro_rules! forward_contracts {
             ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
                 (**self).position_at(epoch)
             }
+
+            fn position_discontinuities(&self) -> Vec<Time<TT>> {
+                (**self).position_discontinuities()
+            }
+
+            fn position_on(
+                &self,
+                epoch: Time<TT>,
+                side: EventSide,
+            ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
+                (**self).position_on(epoch, side)
+            }
         }
 
         impl<T: StateTrajectory + ?Sized> StateTrajectory for $pointer {
@@ -151,6 +181,18 @@ macro_rules! forward_contracts {
                 epoch: Time<TT>,
             ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
                 (**self).state_at(epoch)
+            }
+
+            fn state_on(
+                &self,
+                epoch: Time<TT>,
+                side: EventSide,
+            ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
+                (**self).state_on(epoch, side)
+            }
+
+            fn boundaries(&self) -> Vec<Time<TT>> {
+                (**self).boundaries()
             }
         }
 
@@ -166,21 +208,7 @@ macro_rules! forward_contracts {
             }
         }
 
-        impl<T: PiecewiseTrajectory + ?Sized> PiecewiseTrajectory for $pointer {
-            fn boundaries(&self) -> Vec<Time<TT>> {
-                (**self).boundaries()
-            }
-
-            fn state_on(
-                &self,
-                epoch: Time<TT>,
-                side: EventSide,
-            ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-                (**self).state_on(epoch, side)
-            }
-        }
-
-        impl<T: InstantaneousTrajectory + ?Sized> InstantaneousTrajectory for $pointer {}
+        impl<T: PiecewiseTrajectory + ?Sized> PiecewiseTrajectory for $pointer {}
     )+};
 }
 
@@ -244,5 +272,3 @@ impl<F: ReferenceFrame> StateTrajectory for DynamicsState<TT, Geocentric, F> {
         }
     }
 }
-
-impl<F: ReferenceFrame> InstantaneousTrajectory for DynamicsState<TT, Geocentric, F> {}

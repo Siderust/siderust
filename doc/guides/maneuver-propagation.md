@@ -22,12 +22,13 @@ GCRS is not an inertial marker in Principia 0.8. Use ICRS or ICRF.
 
 An impulse changes velocity at one epoch and leaves position continuous.
 Interpolation never crosses that epoch. `state_on(epoch, side)` returns the
-state before or after it. `segments()` returns the
-[continuous arcs](../../src/trajectory/segment.rs). Run an event search on
-each arc, with `Segment::clip` to restrict the query window. An arc returns
-an error outside its own interval. Finite-burn ignition and cutoff split the
-trajectory even when the Cartesian state is continuous, because the
-acceleration changes.
+state before or after it. Surface overflight and radial-nadir coverage can
+search directly across an impulse because their inputs depend only on the
+continuous position. For searches or interpolation that require a smooth
+state, use [the continuous arcs](../../src/trajectory/segment.rs) from
+`segments()` and restrict each query with `Segment::clip`. An arc returns
+an error outside its own interval. Finite-burn ignition and cutoff also
+split the trajectory because acceleration changes there.
 
 ## Reports and partial failure
 

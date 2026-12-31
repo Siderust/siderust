@@ -12,9 +12,11 @@
 //!
 //! # Search contract
 //!
-//! Supply a continuous trajectory (one
-//! [`Segment`](crate::trajectory::Segment) at a time when it is piecewise) and consistent Earth orientation over the
-//! entire TT interval, **including** the upper endpoint used for bracketing.
+//! Position discontinuities reported by the provider split the search. Each
+//! arc uses the outgoing position at its start and incoming position at its
+//! end. Velocity jumps with continuous positions need no split. Use
+//! consistent Earth orientation throughout the TT interval, including its
+//! upper endpoint used for bracketing.
 //! Both endpoints are sampled, possibly out of order during refinement.
 //! Results are ordered disjoint half-open tempoch intervals clipped to the
 //! query, on the same MJD (TT) axis as the altitude and azimuth events, so
@@ -33,18 +35,20 @@
 //! The search does not certify completeness.
 
 use super::{CircularFov, FootprintError};
-use crate::astro::eop::EopError;
+use crate::astro::eop::{EopError, FixedEop};
 use crate::coordinates::{
     centers::Geocentric,
     frames::ECEF,
-    transform::{providers::FrameRotationProvider, PositionAstroExt, TransformContext},
+    transform::{
+        providers::FrameRotationProvider, AstroContext, PositionAstroExt, TransformContext,
+    },
 };
 use crate::qtty::{
     unit::{Kilometer, Second},
     Kilometers, Radians, Seconds,
 };
-use crate::time::{Interval, ModifiedJulianDate, JD};
-use crate::trajectory::GeocentricTrajectory;
+use crate::time::{Interval, ModifiedJulianDate, Time, JD, MJD, TT};
+use crate::trajectory::{is_finite, EventSide, GeocentricTrajectory};
 pub use affn::spherical::region::{GeodesicRegionError, InteriorSelection};
 use affn::{
     spherical::{
@@ -106,6 +110,9 @@ pub enum SurfaceError<E> {
     /// The trajectory provider rejected the epoch.
     #[error("trajectory evaluation failed: {0}")]
     Trajectory(#[source] E),
+    /// The trajectory reported a non-finite, repeated, or unsorted cut.
+    #[error("trajectory position discontinuities must be finite and strictly ordered")]
+    InvalidDiscontinuities,
     /// The selected Earth orientation data cannot cover this epoch.
     #[error(transparent)]
     Orientation(#[from] EopError),
@@ -127,7 +134,7 @@ pub type WindowResult<E> =
 /// # Errors
 /// Invalid query or options, budget exhaustion, numerical stagnation or
 /// any [SurfaceError] abort the search without returning partial windows.
-pub fn overflight_windows<T: GeocentricTrajectory, Ctx: TransformContext>(
+pub fn overflight_windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
     trajectory: &T,
     region: &SurfaceRegion,
     ctx: &Ctx,
@@ -146,7 +153,7 @@ where
 /// See the [search contract](crate::mission::geometry::surface) for limits and endpoint semantics.
 /// # Errors
 /// Same failures as [overflight_windows], including projection range errors.
-pub fn coverage_windows<T: GeocentricTrajectory, Ctx: TransformContext>(
+pub fn coverage_windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
     trajectory: &T,
     region: &SurfaceRegion,
     radial_nadir: CircularFov,
@@ -160,7 +167,7 @@ where
     windows(trajectory, region, Some(radial_nadir), ctx, query, search)
 }
 
-fn windows<T: GeocentricTrajectory, Ctx: TransformContext>(
+fn windows<T: GeocentricTrajectory + ?Sized, Ctx: TransformContext>(
     trajectory: &T,
     region: &SurfaceRegion,
     sensor: Option<CircularFov>,
@@ -176,26 +183,61 @@ where
     if !query.start().raw().value().is_finite() || !query.end().raw().value().is_finite() {
         return Err(SearchError::InvalidDomain);
     }
-    let duration = (query.end() - query.start()).to::<Second>();
-    let epoch = |s: Seconds| {
-        if s == duration {
-            query.end()
-        } else {
-            query.start() + s
+    let start = Time::<TT>::from(query.start());
+    let end = Time::<TT>::from(query.end());
+    let breaks = trajectory.position_discontinuities();
+    if breaks.iter().any(|epoch| !is_finite(*epoch))
+        || breaks.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(SearchError::Evaluation {
+            at: Seconds::new(0.0),
+            source: SurfaceError::InvalidDiscontinuities,
+        });
+    }
+
+    let offset = |epoch: Time<TT>| (epoch - start).to::<Second>();
+    let cuts = breaks
+        .into_iter()
+        .filter(|epoch| start < *epoch && *epoch < end)
+        .chain(core::iter::once(end));
+
+    let mut left = start;
+    let mut result: Vec<Interval<ModifiedJulianDate>> = Vec::new();
+    let mut options = SearchOptions::new(search.step, search.tolerance);
+    for right in cuts {
+        let lo = offset(left);
+        let hi = offset(right);
+        if left < right && lo >= hi {
+            return Err(SearchError::ScanStalled(lo));
         }
-    };
-    let found = find_windows(
-        Seconds::new(0.0)..=duration,
-        ActiveSign::NonNegative,
-        SearchOptions::new(search.step, search.tolerance),
-        |s| {
+        let epoch = |s: Seconds| {
+            if s == lo {
+                left
+            } else if s == hi {
+                right
+            } else {
+                start + s
+            }
+        };
+        if options.max_evaluations == 0 {
+            return Err(SearchError::EvaluationLimit(lo));
+        }
+        let found = find_windows(lo..=hi, ActiveSign::NonNegative, options, |s| {
+            options.max_evaluations -= 1;
             let tt = epoch(s);
             let jd = tt.to::<JD>();
-            ctx.astro_context().try_eop_at_tt(jd)?;
+            let sample = ctx.astro_context().try_eop_at_tt(jd)?;
+            let orientation_context = AstroContext::from_providers((), FixedEop(sample));
+            let transform = orientation_context.with_model::<Ctx::Nut>();
+            let side = if s == lo {
+                EventSide::Right
+            } else {
+                EventSide::Left
+            };
             let p = trajectory
-                .position_at(tt.into())
+                .position_on(tt, side)
                 .map_err(SurfaceError::Trajectory)?
-                .to_frame_with::<ECEF, _>(&jd, ctx);
+                .to_frame_with::<ECEF, _>(&jd, &transform);
             // A zero-radius cap is exactly the closed point predicate.
             let (center, angle) = if let Some(fov) = sensor {
                 let footprint = fov
@@ -221,15 +263,27 @@ where
             } else {
                 -1.0
             })
-        },
-    )?;
-    Ok(found
-        .into_iter()
-        .filter_map(|w| {
-            let (start, end) = (epoch(w.start), epoch(w.end));
-            (start < end).then(|| Interval::new(start, end))
-        })
-        .collect())
+        })?;
+
+        let mjd = |s| match epoch(s) {
+            epoch if epoch == start => query.start(),
+            epoch if epoch == end => query.end(),
+            epoch => epoch.to::<MJD>(),
+        };
+        for window in found {
+            let (start, end) = (mjd(window.start), mjd(window.end));
+            if start >= end {
+                continue;
+            }
+            if let Some(previous) = result.last_mut().filter(|previous| previous.end() == start) {
+                *previous = Interval::new(previous.start(), end);
+            } else {
+                result.push(Interval::new(start, end));
+            }
+        }
+        left = right;
+    }
+    Ok(result)
 }
 
 /// Construct a geocentric sphere from a finite positive radius in kilometres.

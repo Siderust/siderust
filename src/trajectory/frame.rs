@@ -9,8 +9,8 @@ use affn::{ReferenceFrame, Rotation3};
 use principia::DynamicsState;
 
 use super::{
-    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory,
-    OrbitMotionBounds, PiecewiseTrajectory, StateTrajectory, Validity,
+    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, OrbitMotionBounds,
+    PiecewiseTrajectory, StateTrajectory, Validity,
 };
 use crate::coordinates::cartesian::{Position, Velocity};
 use crate::coordinates::centers::Geocentric;
@@ -21,60 +21,68 @@ use crate::coordinates::frames::{
 use crate::coordinates::transform::providers::{frame_rotation_with, FrameRotationProvider};
 use crate::coordinates::transform::TransformContext;
 use crate::qtty::unit::Kilometer;
-use crate::qtty::KmPerSecond;
+use crate::qtty::{KmPerSecond, Seconds};
 use crate::time::{Time, JD, TT};
 use alloc::vec::Vec;
 
 mod sealed {
-    pub trait Sealed {}
+    pub trait Sealed {
+        const FIXED_AXES: bool;
+    }
 }
 
-/// Celestial frame whose axes are fixed or drift only with precession and
-/// nutation.
+/// Supported celestial axes for an explicit geocentric trajectory rotation.
 ///
-/// Precession (7.7e-12 rad/s) and the main nutation terms stay below
-/// 2e-11 rad/s together. Rotating a velocity with the instantaneous rotation
-/// alone therefore neglects less than 0.2 mm/s at LEO and less than 1 mm/s at
-/// geostationary radius. Earth-fixed and intermediate frames
-/// rotate daily, need a transport term and are deliberately excluded:
+/// This includes equator/equinox-of-date axes. Use [`NonRotatingFrame`] for
+/// equations of motion that omit rotating-frame forces. The sealed set uses
+/// Siderust's celestial rotations, which need no Earth orientation data.
+pub trait QuasiInertialFrame: ReferenceFrame + sealed::Sealed + 'static {}
+
+/// Celestial axes whose orientation is constant in Siderust's Newtonian
+/// geocentric dynamics. The center and time scale are independent of the
+/// orientation. External frame owners may implement this trait for fixed
+/// axes. An implementation promises that the frame uses no time-dependent
+/// basis rotation within the modeled domain.
 ///
 /// ```compile_fail,E0277
-/// use siderust::coordinates::frames::ECEF;
-/// use siderust::trajectory::QuasiInertialFrame;
-///
-/// fn quasi_inertial<F: QuasiInertialFrame>() {}
-/// quasi_inertial::<ECEF>();
+/// use siderust::{coordinates::frames::TEME, trajectory::NonRotatingFrame};
+/// fn accepts_fixed_axes<F: NonRotatingFrame>() {}
+/// accepts_fixed_axes::<TEME>();
 /// ```
-///
-/// The trait is sealed because the bound above is a property of each frame.
-pub trait QuasiInertialFrame: ReferenceFrame + sealed::Sealed {}
+pub trait NonRotatingFrame: ReferenceFrame {}
 
-macro_rules! quasi_inertial {
-    ($($frame:ty),+ $(,)?) => {$(
-        impl sealed::Sealed for $frame {}
+macro_rules! celestial_axes {
+    ($fixed:literal; $($frame:ty),+ $(,)?) => {$(
+        impl sealed::Sealed for $frame {
+            const FIXED_AXES: bool = $fixed;
+        }
         impl QuasiInertialFrame for $frame {}
     )+};
 }
 
-quasi_inertial!(
-    ICRS,
-    ICRF,
-    GCRS,
-    EME2000,
-    EquatorialMeanJ2000,
-    EclipticMeanJ2000,
-    EquatorialMeanOfDate,
-    EquatorialTrueOfDate,
-    TEME,
-);
+celestial_axes!(true; ICRS, ICRF, GCRS, EME2000, EquatorialMeanJ2000, EclipticMeanJ2000);
+celestial_axes!(false; EquatorialMeanOfDate, EquatorialTrueOfDate, TEME);
 
-/// View of a trajectory in another quasi-inertial frame.
+impl NonRotatingFrame for ICRS {}
+impl NonRotatingFrame for ICRF {}
+impl NonRotatingFrame for GCRS {}
+impl NonRotatingFrame for EME2000 {}
+impl NonRotatingFrame for EquatorialMeanJ2000 {}
+impl NonRotatingFrame for EclipticMeanJ2000 {}
+
+/// View of a trajectory on different celestial axes with the same geocenter.
 ///
-/// The rotation is evaluated at each epoch with the precession-nutation model
-/// of the context. Rotations between these frames do not use Earth
-/// orientation parameters. The provider's capabilities are preserved, so an
-/// SGP4 trajectory seen in ICRS is still not an
-/// [`InstantaneousTrajectory`].
+/// For moving axes the Cartesian state includes the transport term
+/// `dR/dt · r`. The rotation derivative is computed from a centered 16 s
+/// stencil of the selected precession-nutation model, using elapsed TT
+/// seconds. This is a numerical derivative of the model, with the accuracy
+/// limited by the model, time representation, and stencil truncation.
+/// Fixed-axis transforms use a single rotation and preserve motion bounds.
+/// An identity rotation requires no derivative, including in a moving frame.
+///
+/// This adapter performs an axis rotation. A moving origin would also require
+/// its position and velocity. GCRS/ICRS here means directional alignment at
+/// the geocenter (see [`gcrs_to_icrs_axes`]).
 ///
 /// ```
 /// use siderust::astro::{eop::NullEop, sgp4::TlePropagator};
@@ -120,6 +128,28 @@ where
 
     fn rotation(&self, epoch: Time<TT>) -> Rotation3 {
         frame_rotation_with::<T::Frame, F, _>(epoch.to::<JD>(), self.context)
+    }
+
+    fn transform_state(
+        &self,
+        state: &DynamicsState<TT, Geocentric, T::Frame>,
+    ) -> DynamicsState<TT, Geocentric, F> {
+        let mut rotated = rotate_state(self.rotation(state.epoch), state);
+        if (<T::Frame as sealed::Sealed>::FIXED_AXES && F::FIXED_AXES)
+            || core::any::TypeId::of::<T::Frame>() == core::any::TypeId::of::<F>()
+        {
+            return rotated;
+        }
+
+        // Difference the rotation applied to one fixed position, to isolate
+        // the frame transport term from the trajectory's native velocity.
+        let step = Seconds::new(8.0);
+        let before = rotate_position::<_, F>(self.rotation(state.epoch - step), &state.position);
+        let after = rotate_position::<_, F>(self.rotation(state.epoch + step), &state.position);
+        let displacement = after - before;
+        let elapsed = step * 2.0;
+        rotated.velocity = rotated.velocity + displacement.div_quantity(elapsed);
+        rotated
     }
 }
 
@@ -178,6 +208,19 @@ where
         let native = self.trajectory.position_at(epoch)?;
         Ok(rotate_position(self.rotation(epoch), &native))
     }
+
+    fn position_discontinuities(&self) -> Vec<Time<TT>> {
+        self.trajectory.position_discontinuities()
+    }
+
+    fn position_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<Position<Geocentric, F, Kilometer>, Self::Error> {
+        let native = self.trajectory.position_on(epoch, side)?;
+        Ok(rotate_position(self.rotation(epoch), &native))
+    }
 }
 
 impl<F, T, Ctx> StateTrajectory for InFrame<'_, F, T, Ctx>
@@ -189,14 +232,27 @@ where
 {
     fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
         let native = self.trajectory.state_at(epoch)?;
-        Ok(rotate_state(self.rotation(epoch), &native))
+        Ok(self.transform_state(&native))
+    }
+
+    fn state_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+        let native = self.trajectory.state_on(epoch, side)?;
+        Ok(self.transform_state(&native))
+    }
+
+    fn boundaries(&self) -> Vec<Time<TT>> {
+        self.trajectory.boundaries()
     }
 }
 
 impl<F, T, Ctx> BoundedTrajectory for InFrame<'_, F, T, Ctx>
 where
-    F: QuasiInertialFrame,
-    T: BoundedTrajectory<Frame: QuasiInertialFrame>,
+    F: QuasiInertialFrame + NonRotatingFrame,
+    T: BoundedTrajectory<Frame: QuasiInertialFrame + NonRotatingFrame>,
     Ctx: TransformContext,
     (): FrameRotationProvider<T::Frame, F>,
 {
@@ -224,27 +280,6 @@ where
     Ctx: TransformContext,
     (): FrameRotationProvider<T::Frame, F>,
 {
-    fn boundaries(&self) -> Vec<Time<TT>> {
-        self.trajectory.boundaries()
-    }
-
-    fn state_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
-        let native = self.trajectory.state_on(epoch, side)?;
-        Ok(rotate_state(self.rotation(epoch), &native))
-    }
-}
-
-impl<F, T, Ctx> InstantaneousTrajectory for InFrame<'_, F, T, Ctx>
-where
-    F: QuasiInertialFrame,
-    T: InstantaneousTrajectory<Frame: QuasiInertialFrame>,
-    Ctx: TransformContext,
-    (): FrameRotationProvider<T::Frame, F>,
-{
 }
 
 /// Relabel a geocentric GCRS state with ICRS axes.
@@ -263,7 +298,8 @@ where
 /// It is the same alignment that siderust's `GCRS → ICRS` frame rotation
 /// uses. The inverse is [`icrs_to_gcrs_axes`].
 ///
-/// Reference: IAU 2000 Resolution B1.3; IERS Conventions (2010), §5.1 and §10.1.
+/// See [IAU Resolution B2 (2006)](https://iauarchive.eso.org/static/resolutions/IAU2006_Resol2.pdf)
+/// and IERS Conventions (2010), §5.1 and §10.1.
 #[must_use]
 pub fn gcrs_to_icrs_axes(
     state: &DynamicsState<TT, Geocentric, GCRS>,
@@ -319,21 +355,22 @@ mod tests {
     }
 
     #[test]
-    fn neglected_axis_drift_stays_below_the_documented_bound() {
-        // Finite-difference the TEME -> ICRS rotation applied to a fixed
-        // geostationary-radius vector: this is the transport term that
-        // `InFrame` neglects in the velocity.
+    fn rotating_axes_transport_matches_position_derivative() {
         let context = AstroContext::<DefaultEphemeris, NullEop>::from_eop(NullEop);
-        let dt = 3_600.0;
-        for days in [0.0, 9.0, 45.0, 170.0, 3_000.0] {
-            let epoch = Time::<TT>::new(8.0e8 + days * 86_400.0);
-            let later = epoch + crate::qtty::Seconds::new(dt);
-            for vector in [[42_164.0, 0.0, 0.0], [0.0, 0.0, 42_164.0]] {
-                let a = frame_rotation_with::<TEME, ICRS, _>(epoch.to::<JD>(), &context) * vector;
-                let b = frame_rotation_with::<TEME, ICRS, _>(later.to::<JD>(), &context) * vector;
-                let shift = (0..3).map(|i| (b[i] - a[i]).powi(2)).sum::<f64>().sqrt();
-                assert!(shift / dt < 5.0e-7, "drift {} km/s", shift / dt);
-            }
-        }
+        let epoch = Time::<TT>::new(8.0e8);
+        let native = DynamicsState::<TT, Geocentric, TEME>::new(
+            epoch,
+            Position::new(42_164.0, 0.0, 0.0),
+            Velocity::new(0.0, 0.0, 0.0),
+        );
+        let transformed = InFrame::<ICRS, _, _>::new(native, &context);
+        let actual = transformed.state_at(epoch).unwrap().velocity;
+        let h = Seconds::new(60.0);
+        let before = rotate_position::<_, ICRS>(transformed.rotation(epoch - h), &native.position);
+        let after = rotate_position::<_, ICRS>(transformed.rotation(epoch + h), &native.position);
+        let derivative = after - before;
+        let expected = derivative.div_quantity(h * 2.0);
+        assert!(expected.magnitude().value() > 1e-8);
+        assert!((actual - expected).magnitude().value() < 5e-11);
     }
 }

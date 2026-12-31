@@ -23,7 +23,9 @@ let tle = parse_tle(
     "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
     "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
 )?;
-let sat = OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle)?, NullEop);
+let orbit = TlePropagator::from_tle(&tle)?;
+let estimate = orbit.motion_bounds_estimate()?;
+let sat = OrbitalAltitudeTarget::with_estimated_bounds(orbit, estimate, NullEop);
 let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0))?;
 // Windows are MJD on the TT axis; convert the TLE UTC epoch with tempoch.
 let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
@@ -55,7 +57,7 @@ of an orbiting target is not available.
 | Elevation | **Geometric**: no refraction, aberration, light time, antenna or terrain effects. The constant threshold is a geometric elevation mask. |
 | AOS / LOS | Rising / setting `CrossingDirection` of the threshold. The start of a pass that is already in progress at the window start is the window start, not an AOS; likewise for LOS. |
 | Maximum elevation | `CulminationKind::Max` events from `try_culminations`; a maximum on the window edge is not an interior culmination. |
-| Earth orientation | `OrbitalAltitudeTarget::new` uses `IersEop`: an epoch outside the active IERS table is an `OrbitalAltitudeError::EarthOrientation`. `with_eop(trajectory, provider)` selects another provider, e.g. `NullEop` (UT1 ≡ UTC, zero polar motion). |
+| Earth orientation | With `IersEop`, an epoch outside the active IERS table produces `OrbitalAltitudeError::EarthOrientation`. Pass `NullEop` to select UT1 ≡ UTC and zero polar motion. |
 
 `NullEop` is a deliberate model choice with an inherent Earth-rotation error of
 up to |UT1−UTC| < 0.9 s, which moves a LEO pass boundary by tens of
@@ -70,6 +72,7 @@ is returned as `OrbitalAltitudeError`:
   time-scale conversion failure;
 - `EarthOrientation(EopError)` — required EOP data unavailable;
 - `InvalidEpoch` — a non-finite window bound or position;
+- `PositionDiscontinuity` — the window touches a declared position jump. Evaluate the continuous arcs individually;
 - `MotionBoundsViolated` — the sampled trajectory contradicts its declared
   motion bounds (see below).
 
@@ -77,35 +80,28 @@ The existing infallible `AltitudeProvider` API is unchanged.
 
 ## Search strategy and guarantees
 
-The generic engine for diurnal bodies uses 12-hour Chebyshev segments and a
-10–20 minute fallback scan. That is unsuitable for satellites, and a smaller
-scan-step hint cannot guarantee that a short pass is found. Orbital targets
-use a *motion-bounded* search:
+A line of sight at slant range ρ and relative speed at most V rotates at
+most V/ρ. Adaptive search uses this relationship to exclude intervals whose
+elevation envelope is wholly above or below the threshold. This exclusion
+depends on the validity of the supplied envelope and the modeled terrestrial
+rotation. The search applies finite resolution and uses Brent refinement
+inside resolved brackets. A closely spaced sequence of crossings or a
+tangential contact can escape detection.
 
-- The line of sight from a fixed station to a target at slant range ρ moving
-  with relative speed at most V rotates no faster than V/ρ, and so does the
-  elevation. From two samples the elevation on the interval between them is
-  therefore enclosed by a Lipschitz envelope.
-- An interval whose envelope lies strictly on one side of the threshold is
-  certified to contain no crossing and is discarded. Other intervals are
-  bisected, so effort concentrates near passes, including grazing passes and
-  two crossings inside one coarse interval. Bracketed roots are refined with
-  Brent's method to `SearchOpts::time_tolerance`.
-- `V` and the minimum range come from the trajectory's `OrbitMotionBounds`
-  (for TLEs: conservative 1–2 % margins around Kepler's third law applied to the
-  mean elements). The search checks every interval against the bounds and
-  reports `MotionBoundsViolated` instead of returning a possibly incomplete
-  answer. Over-estimating the bounds only costs evaluations.
+- `with_eop` takes the envelope directly from a `BoundedTrajectory`, such as
+  `KeplerTrajectory`. `with_assumed_bounds` takes a caller-justified radius
+  and speed envelope. Its values must hold throughout the requested window.
+- `with_estimated_bounds` explicitly enables heuristic pruning. SGP4
+  estimates radius and speed from TLE mean elements and empirical margins.
+  Sample checks can report `MotionBoundsViolated`. Passing those checks
+  leaves the behavior between samples unverified.
+- `heuristic` takes a uniform scan cadence and refines sign changes between
+  evaluated samples. Choose a cadence that resolves the expected passes.
+  Shorter excursions can be missed. Numerical and maneuver trajectories
+  can use this mode without supplying a period or radius/speed estimate.
 
-Resolution limit: an excursion above (or below) the threshold shorter than the
-internal 1 s resolution floor is refined by a local extremum search; a pass
-that is both shorter than ~1 s and below the threshold at every sample is not
-reported. `SearchOpts` keeps only `time_tolerance`; the numerical tuning stays
-internal.
-
-Culminations use the shared extremum search on a grid of 120 samples per orbital
-period (at least 5 s), which resolves the peak of each pass but is not
-certified.
+Culminations are sampled in every mode. They use the user-selected cadence
+for uniform searches and a 30 s cadence for adaptive modes.
 
 ## Validation
 
@@ -130,7 +126,7 @@ dominates any operational uncertainty by orders of magnitude.
 `cargo bench --bench satellite_visibility` prints, before timing, the number of
 trajectory evaluations, window-count completeness and the worst AOS/LOS
 difference against a uniform 1 s scan whose sign changes are bisected to 1 ms.
-Conditions: base commit `8e8268e` plus this change, `cargo bench --bench
+Historical conditions: base commit `8e8268e` plus this change, `cargo bench --bench
 satellite_visibility -- --quick`, release profile, Intel Core Ultra 5 325, Rust
 1.100.0, `NullEop`, 24 h windows from the TLE epoch, default `SearchOpts`:
 
@@ -148,18 +144,13 @@ thresholds.
 
 ## Plug in another trajectory
 
-`OrbitalAltitudeTarget` accepts any
-[`BoundedTrajectory`](../../src/trajectory/contracts.rs). SGP4, Kepler, DSST
-and maneuver trajectories have bounds already. A numerical trajectory does
-not, because an arbitrary force model has no known envelope. Pass one with
-`from_parts(trajectory, bounds, eop)`, for example from
-`OrbitMotionBounds::from_states` with an explicit margin.
-
-For your own source, implement `GeocentricTrajectory`: choose the native
-`Frame` and return a position at a TT epoch, or your own error. Implement
-`BoundedTrajectory` if the source knows its period, radius range and maximum
-inertial speed. A maneuver plan has velocity jumps, so search each of its
-`segments()` separately. See
+Implement `GeocentricTrajectory` with the native `Frame` and return a
+position at each supported TT epoch. Implement `BoundedTrajectory` when you
+can establish the radius and speed envelope over the full evaluation domain.
+Only position continuity is needed for geometric altitude. Impulsive
+maneuvers preserve position, so a maneuver trajectory can be searched directly.
+Use its one-sided states and segments for calculations sensitive to velocity
+or mass discontinuities. See
 [trajectory composition](../../examples/44_trajectory_composition.rs).
 
 ## Out of scope

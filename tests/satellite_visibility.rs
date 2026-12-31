@@ -46,10 +46,9 @@ type NullTarget = OrbitalAltitudeTarget<TlePropagator, NullEop>;
 
 fn target(case: &RefCase) -> NullTarget {
     let tle = parse_tle(case.line1, case.line2).expect("reference TLE parses");
-    OrbitalAltitudeTarget::with_eop(
-        TlePropagator::from_tle(&tle).expect("TLE initialises"),
-        NullEop,
-    )
+    let orbit = TlePropagator::from_tle(&tle).expect("TLE initialises");
+    let estimate = orbit.motion_bounds_estimate().unwrap();
+    OrbitalAltitudeTarget::with_estimated_bounds(orbit, estimate, NullEop)
 }
 
 fn site(case: &RefCase) -> Geodetic<ECEF> {
@@ -360,8 +359,12 @@ fn trajectory_evaluations_are_far_fewer_than_a_resolved_scan() {
 fn missing_earth_orientation_data_is_an_error() {
     let case = &CASES[0];
     let tle = parse_tle(case.line1, case.line2).unwrap();
-    let strict: OrbitalAltitudeTarget<_, IersEop> =
-        OrbitalAltitudeTarget::new(TlePropagator::from_tle(&tle).unwrap());
+    let strict: OrbitalAltitudeTarget<_, IersEop> = OrbitalAltitudeTarget::heuristic(
+        TlePropagator::from_tle(&tle).unwrap(),
+        IersEop,
+        Seconds::new(30.0),
+    )
+    .unwrap();
     let err = strict
         .try_above_threshold(
             &site(case),
@@ -391,8 +394,12 @@ fn propagation_failure_is_an_error_not_an_empty_result() {
         "2 28350  64.9977 345.6130 0024870 260.7578  99.9590 16.47856722116490",
     )
     .unwrap();
-    let t: NullTarget =
-        OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle).unwrap(), NullEop);
+    let t: NullTarget = OrbitalAltitudeTarget::heuristic(
+        TlePropagator::from_tle(&tle).unwrap(),
+        NullEop,
+        Seconds::new(30.0),
+    )
+    .unwrap();
     let epoch_mjd = (Days::new(53_902.217_886_66) + Seconds::new(65.184).to::<Day>()).value(); // 2006 day 167.2179 UTC → TT
     let w = Interval::new(
         ModifiedJulianDate::new(epoch_mjd),

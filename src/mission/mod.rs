@@ -65,8 +65,7 @@ pub mod prelude {
     pub use super::spacecraft::SpacecraftContext;
     pub use crate::prelude::*;
     pub use crate::trajectory::{
-        ErasedTrajectory, EventSide, InFrame, InstantaneousTrajectory, KeplerTrajectory, Segment,
-        TrajectoryError, Validity,
+        ErasedTrajectory, EventSide, InFrame, KeplerTrajectory, Segment, TrajectoryError, Validity,
     };
     pub use principia::attitude::Provider as AttitudeProvider;
 }

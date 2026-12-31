@@ -3,10 +3,12 @@
 
 //! # Siderust
 //!
-//! Typed coordinates and ephemerides for observation planning and orbit analysis.
+//! Strongly typed astronomy, astrodynamics, and mission analysis.
 //!
-//! The [Siderust manual](https://github.com/Siderust/siderust/tree/main/doc)
-//! covers usage, model selection, and scientific conventions.
+//! Compose typed scientific providers, trajectories, and analysis workflows
+//! on stable public contracts. The
+//! [Siderust manual](https://github.com/Siderust/siderust/tree/main/doc)
+//! covers usage, model selection, scientific conventions, and validation evidence.
 //!
 //! ## Scientific scope
 //!
@@ -26,7 +28,8 @@
 //! - **Transforms**: frame rotations + center shifts with compile-time guarantees.
 //! - **Altitude API**: `AltitudeProvider` plus `above_threshold`, `below_threshold`,
 //!   and `altitude_ranges` for crossings, culminations, and altitude periods.
-//! - **Ephemeris backends**: `Ephemeris` trait with VSOP87/ELP2000 and optional DE440/DE441.
+//! - **Ephemeris backends**: static [`ephemeris::Ephemeris`] models and
+//!   borrowed [`ephemeris::DynEphemeris`] providers, including runtime JPL DE4xx.
 //! - **Serde**: optional `serde` feature for public types.
 //!
 //! ## Import paths

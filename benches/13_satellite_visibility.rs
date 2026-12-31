@@ -83,7 +83,9 @@ const SCENARIOS: &[Scenario] = &[
 
 fn build(s: &Scenario) -> (Target, Geodetic<ECEF>, Interval<ModifiedJulianDate>) {
     let tle = parse_tle(s.line1, s.line2).unwrap();
-    let target = OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle).unwrap(), NullEop);
+    let orbit = TlePropagator::from_tle(&tle).unwrap();
+    let estimate = orbit.motion_bounds_estimate().unwrap();
+    let target = OrbitalAltitudeTarget::with_estimated_bounds(orbit, estimate, NullEop);
     let site = Geodetic::<ECEF>::new(
         Degrees::new(s.site.1),
         Degrees::new(s.site.0),

@@ -5,7 +5,7 @@
 //! Sun, Moon and stars.
 //!
 //! The example uses `NullEop` (UT1 ≡ UTC, no polar motion) so that it runs
-//! without an IERS data bundle.  With `OrbitalAltitudeTarget::new` the default
+//! without an IERS data bundle.  With `IersEop` the strict
 //! IERS provider is used instead and missing data is reported as an error.
 //!
 //! Run with: `cargo run --example 27_satellite_visibility`
@@ -31,7 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
         "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
     )?;
-    let iss = OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle)?, NullEop);
+    let orbit = TlePropagator::from_tle(&tle)?;
+    let estimate = orbit.motion_bounds_estimate()?;
+    let iss = OrbitalAltitudeTarget::with_estimated_bounds(orbit, estimate, NullEop);
 
     // Station: Barcelona, 12 m above the WGS-84 ellipsoid.
     let station =

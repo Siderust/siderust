@@ -13,14 +13,11 @@
 //! gravity, magnetic field, solar pressure or Earth-rotation default is
 //! installed.
 //!
-//! The load functions accept any
-//! [`InstantaneousTrajectory`] on ICRS axes and evaluate it at the requested
-//! epoch. DSST and SGP4 do not implement that marker, so passing them is a
-//! compile-time error: those products do not carry an independent osculating
-//! geometry for facet loads or disturbance torques. The marker belongs to the
-//! trajectory type. A single [`OrbitState`] extracted from such a product is
-//! an ordinary Cartesian state, and its provenance is the caller's
-//! responsibility.
+//! Loads are pointwise evaluations of the supplied Cartesian geometry.
+//! The trajectory supplies a geocentric ICRS position at the requested TT
+//! epoch. Loads requiring velocity also use [`StateTrajectory`]. The trajectory model determines the fidelity of that
+//! state. Propagator-specific feedback contracts govern which loads may be
+//! applied during integration.
 //!
 //! ## Frames, time and units
 //!
@@ -87,7 +84,7 @@ use crate::astro::dynamics::forces::third_body::sun_geocentric;
 use crate::astro::dynamics::gravity::GravityFieldProvider;
 use crate::astro::dynamics::{DynamicsContext, OrbitState};
 use crate::astro::earth_rotation::{jd_ut1_from_tt, jd_ut1_from_tt_eop};
-use crate::astro::eop::{EopError, EopProvider};
+use crate::astro::eop::{strict_eop_at_tt, EopError, EopProvider};
 use crate::astro::era::earth_rotation_angle;
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::{GCRS, ICRS};
@@ -96,8 +93,8 @@ use crate::qtty::{
     unit::{Kilometer, Tesla},
     DragCoefficient, KilogramsPerCubicMeter, Kilometers, Pascals, SrpCoefficient,
 };
-use crate::time::{JulianDate, Time, JD, TT, UTC};
-use crate::trajectory::{InstantaneousTrajectory, TrajectoryError};
+use crate::time::{JulianDate, Time, JD, TT};
+use crate::trajectory::{GeocentricTrajectory, StateTrajectory, TrajectoryError};
 
 /// IAGA geomagnetic reference radius, km.
 const DIPOLE_RADIUS_KM: f64 = 6_371.2;
@@ -366,7 +363,7 @@ fn require<T>(slot: Option<T>, kind: ProviderKind) -> Result<T, EnvironmentError
     slot.ok_or_else(|| DynamicsError::MissingProvider(kind).into())
 }
 
-fn evaluate_state<T: InstantaneousTrajectory<Frame = ICRS>>(
+fn evaluate_state<T: StateTrajectory<Frame = ICRS> + ?Sized>(
     trajectory: &T,
     epoch: Time<TT>,
 ) -> Result<OrbitState<Geocentric, ICRS>, EnvironmentError> {
@@ -375,6 +372,24 @@ fn evaluate_state<T: InstantaneousTrajectory<Frame = ICRS>>(
         .map_err(|error| EnvironmentError::Trajectory(TrajectoryError::new(error)))?;
     require_finite_state(&state)?;
     Ok(state)
+}
+
+fn evaluate_position<T: GeocentricTrajectory<Frame = ICRS> + ?Sized>(
+    trajectory: &T,
+    epoch: Time<TT>,
+) -> Result<Position<Geocentric, ICRS, Kilometer>, EnvironmentError> {
+    let position = trajectory
+        .position_at(epoch)
+        .map_err(|error| EnvironmentError::Trajectory(TrajectoryError::new(error)))?;
+    finite_epoch(epoch)?;
+    if !position
+        .as_array()
+        .iter()
+        .all(|coordinate| coordinate.is_finite())
+    {
+        return Err(EnvironmentError::NonFiniteState);
+    }
+    Ok(position)
 }
 
 fn finite_epoch(epoch: Time<TT>) -> Result<JulianDate, EnvironmentError> {
@@ -406,7 +421,7 @@ fn era_sin_cos(
         EarthRotation::DeltaT => jd_ut1_from_tt(jd),
         EarthRotation::EarthOrientation => {
             let provider = require(eop, ProviderKind::EarthOrientation)?;
-            let values = provider.try_eop_at(jd.to::<UTC>())?;
+            let values = strict_eop_at_tt(provider, jd)?;
             jd_ut1_from_tt_eop(jd, &values)
         }
     };
@@ -491,15 +506,6 @@ pub fn drag_incident(
     Incident::drag(wind, density, cd).map_err(EnvironmentError::from)
 }
 
-fn sun_vector(
-    state: &OrbitState<Geocentric, ICRS>,
-    ephemeris: &dyn DynEphemeris,
-) -> Result<Displacement<ICRS, Kilometer>, EnvironmentError> {
-    let sun = sun_geocentric(ephemeris, finite_epoch(state.epoch)?)
-        .map_err(EnvironmentError::Dynamics)?;
-    Ok(icrs_displacement(sun))
-}
-
 /// Build the solar-radiation incident flux from explicit illumination inputs.
 ///
 /// The eclipse model supplies the unocculted fraction. Facet visibility is
@@ -515,6 +521,15 @@ pub fn radiation_incident<E: EclipseModel>(
     cr: SrpCoefficient,
 ) -> Result<Incident<ICRS>, EnvironmentError> {
     require_finite_state(state)?;
+    radiation_incident_at::<E>(state.position, state.epoch, inputs, cr)
+}
+
+fn radiation_incident_at<E: EclipseModel>(
+    position: Position<Geocentric, ICRS, Kilometer>,
+    epoch: Time<TT>,
+    inputs: &EnvironmentInputs<'_>,
+    cr: SrpCoefficient,
+) -> Result<Incident<ICRS>, EnvironmentError> {
     let ephemeris = require(inputs.ephemeris, ProviderKind::Ephemeris)?;
     if !inputs.solar_pressure_1au.value().is_finite()
         || inputs.solar_pressure_1au.value() < 0.0
@@ -526,11 +541,11 @@ pub fn radiation_incident<E: EclipseModel>(
             distance: inputs.astronomical_unit,
         });
     }
-    let sun = sun_vector(state, ephemeris)?;
+    let sun = icrs_displacement(sun_geocentric(ephemeris, finite_epoch(epoch)?)?);
     let to_sun = Displacement::<ICRS, Kilometer>::new(
-        sun.x().value() - state.position.x().value(),
-        sun.y().value() - state.position.y().value(),
-        sun.z().value() - state.position.z().value(),
+        sun.x().value() - position.x().value(),
+        sun.y().value() - position.y().value(),
+        sun.z().value() - position.z().value(),
     );
     let range = to_sun.magnitude().value();
     if !range.is_finite() || range <= 0.0 {
@@ -543,9 +558,9 @@ pub fn radiation_incident<E: EclipseModel>(
     ])
     .map_err(|_| EnvironmentError::DegenerateSun)?;
     let sat = Displacement::<GCRS, Kilometer>::new(
-        state.position.x().value(),
-        state.position.y().value(),
-        state.position.z().value(),
+        position.x().value(),
+        position.y().value(),
+        position.z().value(),
     );
     let sun_gcrs =
         Displacement::<GCRS, Kilometer>::new(sun.x().value(), sun.y().value(), sun.z().value());
@@ -618,7 +633,7 @@ impl<E: EclipseModel> Environment<TT, Geocentric, ICRS> for RadiationEnvironment
 /// use siderust::qtty::DragCoefficient;
 /// use siderust::time::{Time, TT};
 ///
-/// // SGP4 has no instantaneous geometry for facet loads.
+/// // The native SGP4 state is in TEME while this load requires ICRS.
 /// fn load(tle: &TlePropagator, attitude: &impl Provider<RTN, ICRS, TT>, inputs: &EnvironmentInputs) {
 ///     drag_wrench(tle, attitude, Time::new(0.0), inputs, DragCoefficient::new(2.2), &[]);
 /// }
@@ -629,7 +644,7 @@ impl<E: EclipseModel> Environment<TT, Geocentric, ICRS> for RadiationEnvironment
 /// Returns an error when the trajectory cannot be evaluated, the attitude
 /// is unavailable, or the environment sample fails.
 pub fn drag_wrench<B: ReferenceFrame>(
-    trajectory: &impl InstantaneousTrajectory<Frame = ICRS>,
+    trajectory: &(impl StateTrajectory<Frame = ICRS> + ?Sized),
     attitude: &impl Provider<B, ICRS, TT>,
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
@@ -637,13 +652,8 @@ pub fn drag_wrench<B: ReferenceFrame>(
     facets: &[(Surface<B>, Visibility)],
 ) -> Result<Wrench<B>, EnvironmentError> {
     let state = evaluate_state(trajectory, epoch)?;
-    loads::evaluate(
-        epoch,
-        &Orientation(attitude),
-        |_| drag_incident(&state, inputs, cd).map_err(principia_from_environment),
-        facets,
-    )
-    .map_err(Into::into)
+    let incident = drag_incident(&state, inputs, cd)?;
+    loads::evaluate(epoch, &Orientation(attitude), |_| Ok(incident), facets).map_err(Into::into)
 }
 
 /// Evaluate an attitude-dependent radiation wrench on borrowed facets.
@@ -653,22 +663,19 @@ pub fn drag_wrench<B: ReferenceFrame>(
 /// Returns an error when the trajectory cannot be evaluated, the attitude
 /// is unavailable, or the illumination sample fails.
 pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
-    trajectory: &impl InstantaneousTrajectory<Frame = ICRS>,
+    trajectory: &(impl GeocentricTrajectory<Frame = ICRS> + ?Sized),
     attitude: &impl Provider<B, ICRS, TT>,
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
     cr: SrpCoefficient,
     facets: &[(Surface<B>, Visibility)],
 ) -> Result<Wrench<B>, EnvironmentError> {
-    let state = evaluate_state(trajectory, epoch)?;
+    let position = evaluate_position(trajectory, epoch)?;
+    let incident = radiation_incident_at::<E>(position, epoch, inputs, cr)?;
     loads::evaluate(
         epoch,
         &Orientation(attitude),
-        |_| {
-            radiation_incident::<E>(&state, inputs, cr)
-                .map(Some)
-                .map_err(principia_from_environment)
-        },
+        |_| Ok(Some(incident)),
         facets,
     )
     .map_err(Into::into)
@@ -681,7 +688,7 @@ pub fn radiation_wrench<B: ReferenceFrame, E: EclipseModel>(
 /// Returns an error when gravity is missing, the trajectory cannot be
 /// evaluated, or Principia rejects the inertia or range.
 pub fn gravity_gradient_torque<B: ReferenceFrame>(
-    trajectory: &impl InstantaneousTrajectory<Frame = ICRS>,
+    trajectory: &(impl StateTrajectory<Frame = ICRS> + ?Sized),
     attitude: &impl Provider<B, ICRS, TT>,
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
@@ -755,15 +762,15 @@ pub fn gravity_acceleration(
 /// Returns an error when the magnetic provider is missing, the trajectory
 /// cannot be evaluated, or the field sample fails.
 pub fn magnetic_torque<B: ReferenceFrame>(
-    trajectory: &impl InstantaneousTrajectory<Frame = ICRS>,
+    trajectory: &(impl GeocentricTrajectory<Frame = ICRS> + ?Sized),
     attitude: &impl Provider<B, ICRS, TT>,
     epoch: Time<TT>,
     inputs: &EnvironmentInputs<'_>,
     dipole: Dipole<B>,
 ) -> Result<Torque<B>, EnvironmentError> {
-    let state = evaluate_state(trajectory, epoch)?;
+    let position = evaluate_position(trajectory, epoch)?;
     let magnetic = require(inputs.magnetic, ProviderKind::MagneticField)?;
-    let field = magnetic.field(epoch, state.position)?;
+    let field = magnetic.field(epoch, position)?;
     disturbance::magnetic(epoch, &Orientation(attitude), |_| Ok(field), dipole).map_err(Into::into)
 }
 

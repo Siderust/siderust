@@ -60,7 +60,7 @@ use tempoch::{Time, TT};
 
 use crate::astro::aberration::apply_aberration_to_direction_with_velocity;
 use crate::astro::dynamics::forces::AU_IN_KM;
-use crate::astro::eop::EopError;
+use crate::astro::eop::{EopError, EopValues, FixedEop};
 use crate::astro::light_deflection::solar_deflection;
 use crate::bodies::solar_system::Earth;
 use crate::coordinates::cartesian::direction;
@@ -73,9 +73,10 @@ use crate::coordinates::surface::{
 };
 use crate::coordinates::transform::providers::FrameRotationProvider;
 use crate::coordinates::transform::{
-    DirectionAstroExt, PositionAstroExt, TransformContext, TransformFrame, VectorAstroExt,
+    AstroContext, DirectionAstroExt, PositionAstroExt, TransformContext, TransformFrame,
+    VectorAstroExt,
 };
-use crate::ephemeris::{Ephemeris, EphemerisError, PlanetEphemerisError};
+use crate::ephemeris::{BorrowedEphemeris, DynEphemeris, EphemerisError, PlanetEphemerisError};
 use crate::mission::geometry::line_of_sight_obstructed;
 use crate::qtty::{
     velocity::AU_PER_DAY_C, AstronomicalUnit, AstronomicalUnits, Days, Degrees, Kilometer, Meter,
@@ -412,7 +413,7 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
     Traj: StateTrajectory<Frame = F>,
 {
     /// Attitude at `epoch`, with the typed cause of any failure.
@@ -451,7 +452,7 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     let epoch = state.epoch;
     if !state.is_finite() {
@@ -472,8 +473,30 @@ where
     }
 
     let jd = epoch.to::<JD>();
-    request.context.astro_context().try_eop_at_tt(jd)?;
     validate_radius(request.occulting_radius)?;
+    let astro = request.context.astro_context();
+    let eop = if matches!(
+        request.target,
+        Target::Terrestrial(_) | Target::SurfaceNormalNadir
+    ) {
+        astro.try_eop_at_tt(jd)?
+    } else {
+        EopValues::default()
+    };
+    let prepared =
+        AstroContext::from_providers(BorrowedEphemeris(astro.ephemeris()), FixedEop(eop));
+    let model = prepared.with_model::<Ctx::Nut>();
+    let request = &PointingRequest {
+        axes: Pair(request.axes.0, request.axes.1),
+        target: request.target,
+        yaw: request.yaw,
+        class: request.class,
+        visibility: request.visibility,
+        alignment: request.alignment,
+        surface: request.surface,
+        occulting_radius: request.occulting_radius,
+        context: &model,
+    };
 
     let primary = target_direction(state, jd, request, request.target)?;
     let secondary = yaw_direction(state, jd, request)?;
@@ -492,7 +515,7 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
     Traj: StateTrajectory<Frame = F>,
 {
     fn sample(&self, epoch: Time<TT>) -> Result<State<B, F, TT>, PrincipiaError> {
@@ -553,7 +576,7 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     match target {
         Target::EarthCenter => {
@@ -593,7 +616,7 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     match request.yaw {
         YawReference::OrbitTransverse => rtn_axis(state, false),
@@ -686,22 +709,31 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
     let observer = spacecraft_barycentric(state, jd, request.context)?;
     let observer_eq = observer.to_frame_with::<EquatorialMeanJ2000, _>(&jd, request.context);
-    let reception = solar_system_barycentric::<Ctx::Eph>(target, jd)?;
+    let reception =
+        solar_system_barycentric(request.context.astro_context().ephemeris(), target, jd)?;
     let target_eq = match request.class {
         DirectionClass::Geometric => reception,
-        DirectionClass::Apparent => {
-            light_time_target::<Ctx::Eph>(target, jd, &observer_eq, reception)?
-        }
+        DirectionClass::Apparent => light_time_target(
+            request.context.astro_context().ephemeris(),
+            target,
+            jd,
+            &observer_eq,
+            reception,
+        )?,
     };
     let target_f = target_eq.to_frame_with::<F, _>(&jd, request.context);
     let mut direction = los_au(&observer, &target_f)?;
     if matches!(request.class, DirectionClass::Apparent) {
         if !matches!(target, SolarSystemTarget::Sun) {
-            let sun_eq = solar_system_barycentric::<Ctx::Eph>(SolarSystemTarget::Sun, jd)?;
+            let sun_eq = solar_system_barycentric(
+                request.context.astro_context().ephemeris(),
+                SolarSystemTarget::Sun,
+                jd,
+            )?;
             let sun_f = sun_eq.to_frame_with::<F, _>(&jd, request.context);
             direction = solar_deflection(direction, observer_minus_sun(&observer, &sun_f));
         }
@@ -722,9 +754,12 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
-    let earth_vel = Ctx::Eph::try_earth_barycentric_velocity(jd)?
+    let earth_vel = context
+        .astro_context()
+        .ephemeris()
+        .try_earth_barycentric_velocity(jd)?
         .to_frame_with::<EquatorialMeanJ2000, _>(&jd, context);
     let sc_vel = spacecraft_velocity_au_day(state, jd, context)?;
     let velocity = Velocity::<EquatorialMeanJ2000, crate::ephemeris::AuPerDay>::new(
@@ -770,9 +805,13 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
-    let earth = Ctx::Eph::try_earth_barycentric(jd)?.to_frame_with::<F, _>(&jd, context);
+    let earth = context
+        .astro_context()
+        .ephemeris()
+        .try_earth_barycentric(jd)?
+        .to_frame_with::<F, _>(&jd, context);
     let sc = state.position.to_unit::<AstronomicalUnit>();
     Ok(Position::new(
         earth.x().value() + sc.x().value(),
@@ -790,9 +829,13 @@ where
     F: PointingFrame,
     (): PointingRotations<F>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
 {
-    let earth = Ctx::Eph::try_earth_barycentric(jd)?.to_frame_with::<F, _>(&jd, context);
+    let earth = context
+        .astro_context()
+        .ephemeris()
+        .try_earth_barycentric(jd)?
+        .to_frame_with::<F, _>(&jd, context);
     Ok(Position::<Geocentric, F, Kilometer>::new(
         (target.x().value() - earth.x().value()) * AU_IN_KM,
         (target.y().value() - earth.y().value()) * AU_IN_KM,
@@ -800,27 +843,29 @@ where
     ))
 }
 
-fn solar_system_barycentric<E: Ephemeris>(
+fn solar_system_barycentric(
+    ephemeris: &impl DynEphemeris,
     target: SolarSystemTarget,
     jd: JulianDate,
 ) -> Result<Position<Barycentric, EquatorialMeanJ2000, AstronomicalUnit>, PointingError> {
     let ecl = match target {
-        SolarSystemTarget::Sun => E::try_sun_barycentric(jd)?,
+        SolarSystemTarget::Sun => ephemeris.try_sun_barycentric(jd)?,
         SolarSystemTarget::Moon => {
-            let earth = E::try_earth_barycentric(jd)?;
-            let moon = E::try_moon_geocentric(jd)?;
+            let earth = ephemeris.try_earth_barycentric(jd)?;
+            let moon = ephemeris.try_moon_geocentric(jd)?;
             Position::<Barycentric, EclipticMeanJ2000, AstronomicalUnit>::new(
                 earth.x() + moon.x().to::<AstronomicalUnit>(),
                 earth.y() + moon.y().to::<AstronomicalUnit>(),
                 earth.z() + moon.z().to::<AstronomicalUnit>(),
             )
         }
-        SolarSystemTarget::Planet(planet) => E::try_planet_barycentric(planet, jd)?,
+        SolarSystemTarget::Planet(planet) => ephemeris.try_planet_barycentric(planet, jd)?,
     };
     Ok(TransformFrame::to_frame(&ecl))
 }
 
-fn light_time_target<E: Ephemeris>(
+fn light_time_target(
+    ephemeris: &impl DynEphemeris,
     target: SolarSystemTarget,
     reception: JulianDate,
     observer: &Position<Barycentric, EquatorialMeanJ2000, AstronomicalUnit>,
@@ -830,7 +875,7 @@ fn light_time_target<E: Ephemeris>(
         let range = equatorial_range(observer, &state)?;
         let tau_days = range.value() / AU_PER_DAY_C.value();
         let emission = JulianDate::new((reception.raw() - Days::new(tau_days)).value());
-        state = solar_system_barycentric::<E>(target, emission)?;
+        state = solar_system_barycentric(ephemeris, target, emission)?;
     }
     Ok(state)
 }
@@ -1152,8 +1197,8 @@ mod tests {
         let ctx = context();
         let jd = epoch.to::<JD>();
         let sun_geo = {
-            let sun = DefaultEphemeris::sun_barycentric(jd);
-            let earth = DefaultEphemeris::earth_barycentric(jd);
+            let sun = ctx.ephemeris().sun_barycentric(jd);
+            let earth = ctx.ephemeris().earth_barycentric(jd);
             Position::<Geocentric, EclipticMeanJ2000, Kilometer>::new(
                 (sun.x() - earth.x()).to::<Kilometer>(),
                 (sun.y() - earth.y()).to::<Kilometer>(),
@@ -1255,7 +1300,7 @@ mod tests {
         let attitude = point(&state, &request).unwrap();
         let observer = spacecraft_barycentric(&state, epoch.to::<JD>(), &ctx).unwrap();
         let sun =
-            solar_system_barycentric::<DefaultEphemeris>(SolarSystemTarget::Sun, epoch.to::<JD>())
+            solar_system_barycentric(ctx.ephemeris(), SolarSystemTarget::Sun, epoch.to::<JD>())
                 .unwrap()
                 .to_frame_with::<ICRS, _>(&epoch.to::<JD>(), &ctx);
         let expected = los_au(&observer, &sun).unwrap();

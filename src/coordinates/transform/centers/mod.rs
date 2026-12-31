@@ -46,7 +46,7 @@ use crate::coordinates::centers::*;
 use crate::coordinates::frames::ReferenceFrame;
 use crate::coordinates::transform::context::{AstroContext, TransformContext};
 use crate::coordinates::transform::providers::{CenterShiftError, CenterShiftProvider};
-use crate::ephemeris::Ephemeris;
+use crate::ephemeris::DynEphemeris;
 use crate::qtty::LengthUnit;
 use crate::time::JulianDate;
 
@@ -135,14 +135,14 @@ pub trait TransformCenter<C2: ReferenceCenter, F: ReferenceFrame, U: LengthUnit>
     ) -> Position<C2, F, U>
     where
         Ctx: TransformContext,
-        Ctx::Eph: Ephemeris,
+        Ctx::Eph: DynEphemeris,
         Self: Sized,
     {
         self.to_center_as::<Ctx::Eph, Ctx::Eop, Ctx::Nut>(params, jd, ctx.astro_context())
     }
 
     /// Transform to the target center with an explicit compile-time nutation model.
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         params: C2::Params,
         jd: JulianDate,
@@ -182,7 +182,7 @@ where
     F: ReferenceFrame,
     U: LengthUnit,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
     (): CenterShiftProvider<C1, C2, F>,
 {
     let shift = <() as CenterShiftProvider<C1, C2, F>>::try_shift::<Ctx::Eph, Ctx::Eop, Ctx::Nut>(
@@ -215,7 +215,7 @@ where
     U: LengthUnit,
     (): CenterShiftProvider<C1, C2, F>,
 {
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         _params: (),
         jd: JulianDate,
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn test_position_barycentric_to_geocentric() {
-        let earth_bary = DefaultEphemeris::earth_barycentric(crate::J2000);
+        let earth_bary = <DefaultEphemeris as Ephemeris>::earth_barycentric(crate::J2000);
         let earth_geo: cartesian::position::EclipticMeanJ2000<AstronomicalUnit, Geocentric> =
             earth_bary.transform(crate::J2000);
         let expected_earth_geo =
@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn test_position_heliocentric_to_geocentric() {
-        let earth_helio = DefaultEphemeris::earth_heliocentric(crate::J2000);
+        let earth_helio = <DefaultEphemeris as Ephemeris>::earth_heliocentric(crate::J2000);
         let earth_geo: cartesian::position::EclipticMeanJ2000<AstronomicalUnit, Geocentric> =
             earth_helio.transform(crate::J2000);
         let expected =

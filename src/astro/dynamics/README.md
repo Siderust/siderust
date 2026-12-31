@@ -74,7 +74,9 @@ assert!(later.epoch > state.epoch);
 ## Technical scope
 
 - Public propagated states are `principia::DynamicsState<TT, C, F>` through the
-  `OrbitState<C, F>` alias.
+  `OrbitState<C, F>` alias. The numerical facade requires
+  `trajectory::NonRotatingFrame` for its axes. Use Principia directly for
+  equations explicitly formulated in rotating coordinates.
 - Force models that need no astronomy data, covariance helpers and
   local-trajectory frames are re-exported from `principia`. Take integrators,
   composite models and variational kernels from `siderust::principia`.

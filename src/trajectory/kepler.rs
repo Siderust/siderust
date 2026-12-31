@@ -11,12 +11,12 @@ use apside::{
 use principia::DynamicsState;
 
 use super::{
-    BoundedTrajectory, GeocentricTrajectory, InstantaneousTrajectory, OrbitMotionBounds,
-    OrbitMotionBoundsError, QuasiInertialFrame, StateTrajectory,
+    BoundedTrajectory, GeocentricTrajectory, NonRotatingFrame, OrbitMotionBounds,
+    OrbitMotionBoundsError, StateTrajectory,
 };
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
-use crate::qtty::unit::{Day, Kilometer, Second};
+use crate::qtty::unit::Kilometer;
 use crate::qtty::{GravitationalParameter, Kilometers, KmPerSecond, Quantity};
 use crate::time::{Time, TT};
 
@@ -58,7 +58,7 @@ pub enum KeplerTrajectoryError {
 /// geometry studies, initial guesses and tests, not as an ephemeris.
 ///
 /// The equations of motion have no rotating-frame terms, so `F` must be a
-/// [`QuasiInertialFrame`]. An Earth-fixed state does not compile.
+/// [`NonRotatingFrame`]. Earth-fixed and of-date axes are excluded.
 ///
 /// Only ellipses are accepted, which makes the motion bounds exact: the apsis
 /// radii and the periapsis speed, widened by 1e-9 for rounding.
@@ -80,13 +80,13 @@ pub enum KeplerTrajectoryError {
 /// assert!(later.position_norm() > 6_000.0);
 /// ```
 #[derive(Debug, Clone, Copy)]
-pub struct KeplerTrajectory<F: QuasiInertialFrame> {
+pub struct KeplerTrajectory<F: NonRotatingFrame> {
     initial: DynamicsState<TT, Geocentric, F>,
     problem: KeplerProblem<Geocentric, F>,
     bounds: OrbitMotionBounds,
 }
 
-impl<F: QuasiInertialFrame> KeplerTrajectory<F> {
+impl<F: NonRotatingFrame> KeplerTrajectory<F> {
     /// Build the ellipse through `initial` for the gravitational parameter `mu`.
     ///
     /// # Errors
@@ -107,11 +107,8 @@ impl<F: QuasiInertialFrame> KeplerTrajectory<F> {
         if !(0.0..1.0).contains(&e) || !(a.is_finite() && a > 0.0) {
             return Err(KeplerTrajectoryError::Unbound { eccentricity: e });
         }
-        let period =
-            Quantity::<Second>::new(core::f64::consts::TAU * (a * a * a / mu.value()).sqrt());
         let periapsis_speed = (mu.value() * (1.0 + e) / (a * (1.0 - e))).sqrt();
         let bounds = OrbitMotionBounds::new(
-            period.to::<Day>(),
             Kilometers::new(a * (1.0 - e) / ROUNDING_MARGIN),
             Kilometers::new(a * (1.0 + e) * ROUNDING_MARGIN),
             Quantity::<KmPerSecond>::new(periapsis_speed * ROUNDING_MARGIN),
@@ -136,13 +133,13 @@ impl<F: QuasiInertialFrame> KeplerTrajectory<F> {
     }
 }
 
-fn cartesian<F: QuasiInertialFrame>(
+fn cartesian<F: NonRotatingFrame>(
     state: &DynamicsState<TT, Geocentric, F>,
 ) -> CartesianState<Geocentric, F> {
     CartesianState::new(state.position, state.velocity)
 }
 
-impl<F: QuasiInertialFrame> GeocentricTrajectory for KeplerTrajectory<F> {
+impl<F: NonRotatingFrame> GeocentricTrajectory for KeplerTrajectory<F> {
     type Frame = F;
     type Error = KeplerTrajectoryError;
 
@@ -154,7 +151,7 @@ impl<F: QuasiInertialFrame> GeocentricTrajectory for KeplerTrajectory<F> {
     }
 }
 
-impl<F: QuasiInertialFrame> StateTrajectory for KeplerTrajectory<F> {
+impl<F: NonRotatingFrame> StateTrajectory for KeplerTrajectory<F> {
     fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
         let next = self
             .problem
@@ -163,13 +160,11 @@ impl<F: QuasiInertialFrame> StateTrajectory for KeplerTrajectory<F> {
     }
 }
 
-impl<F: QuasiInertialFrame> BoundedTrajectory for KeplerTrajectory<F> {
+impl<F: NonRotatingFrame> BoundedTrajectory for KeplerTrajectory<F> {
     fn motion_bounds(&self) -> OrbitMotionBounds {
         self.bounds
     }
 }
-
-impl<F: QuasiInertialFrame> InstantaneousTrajectory for KeplerTrajectory<F> {}
 
 #[cfg(test)]
 mod tests {
@@ -189,9 +184,13 @@ mod tests {
 
     #[test]
     fn bounds_enclose_a_full_revolution() {
-        let orbit = KeplerTrajectory::new(state(9.0), GM_EARTH).unwrap();
+        let orbit = KeplerTrajectory::new(state(10.3), GM_EARTH).unwrap();
         let bounds = orbit.motion_bounds();
-        let period = bounds.period().to::<Second>().value();
+        let mu = GM_EARTH.value();
+        let initial = orbit.initial_state();
+        let a = (2.0 / initial.position_norm() - initial.velocity_norm().powi(2) / mu).recip();
+        let period = core::f64::consts::TAU * (a.powi(3) / mu).sqrt();
+        assert!(bounds.max_radius().value() > 10.0 * bounds.min_radius().value());
         for k in 0..=64 {
             let s = orbit
                 .state_at(Time::<TT>::new(period * f64::from(k) / 64.0))
@@ -200,6 +199,13 @@ mod tests {
             assert!(s.position_norm() <= bounds.max_radius().value());
             assert!(s.velocity_norm() <= bounds.max_speed().value());
         }
+        let apoapsis = orbit.state_at(Time::<TT>::new(period * 0.5)).unwrap();
+        let same_phase = orbit.state_at(Time::<TT>::new(period * 1.5)).unwrap();
+        let estimate =
+            crate::trajectory::MotionBoundsEstimate::from_states([&apoapsis, &same_phase], 1.05)
+                .unwrap();
+        assert!(estimate.min_radius().value() > bounds.min_radius().value());
+        assert!(estimate.max_speed().value() < bounds.max_speed().value());
         let closed = orbit
             .state_at(Time::<TT>::new(0.0) + Seconds::new(period))
             .unwrap();

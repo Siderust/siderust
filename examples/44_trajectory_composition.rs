@@ -38,22 +38,23 @@ use siderust::principia::pointing::Pair;
 use siderust::principia::state::Velocity;
 use siderust::principia::Dop853;
 use siderust::qtty::{Days, Degrees, Kilograms, Meters, Second};
-use siderust::trajectory::OrbitMotionBounds;
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
 struct Bus;
 
 type Error = Box<dyn std::error::Error>;
 
-/// Passes above 10° for any trajectory with motion bounds.
-fn count_passes<T>(orbit: T, window: Interval<ModifiedJulianDate>) -> Result<usize, Error>
+/// Passes above 10° for a target with its search policy already selected.
+fn count_passes<T>(
+    target: OrbitalAltitudeTarget<T, NullEop>,
+    window: Interval<ModifiedJulianDate>,
+) -> Result<usize, Error>
 where
-    T: BoundedTrajectory<Error: std::error::Error + 'static>,
+    T: GeocentricTrajectory,
     (): FrameRotationProvider<T::Frame, ECEF>,
 {
     let station =
         Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0))?;
-    let target = OrbitalAltitudeTarget::with_eop(orbit, NullEop);
     let passes =
         target.try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())?;
     Ok(passes.len())
@@ -114,20 +115,20 @@ fn main() -> Result<(), Error> {
         GM_EARTH,
     )?;
 
-    // 1. One consumer, static dispatch, four native frames and error types.
+    // 1. One consumer with explicit search policies. The numerical and
+    // maneuver trajectories have no guaranteed envelope. The impulse
+    // changes velocity and leaves position continuous for visibility.
+    let estimate = sgp4.motion_bounds_estimate()?;
+    let sgp4_target = OrbitalAltitudeTarget::with_estimated_bounds(&sgp4, estimate, NullEop);
+    let kepler_target = OrbitalAltitudeTarget::with_eop(kepler, NullEop);
+    let cadence = Second::new(30.0);
+    let maneuver_target = OrbitalAltitudeTarget::heuristic(&maneuver, NullEop, cadence)?;
+    let numerical_target = OrbitalAltitudeTarget::heuristic(&numerical, NullEop, cadence)?;
     println!("Passes over Barcelona in 12 h, elevation above 10 degrees:");
-    println!("  SGP4      {}", count_passes(&sgp4, window)?);
-    println!("  Kepler    {}", count_passes(kepler, window)?);
-    println!("  maneuver  {}", count_passes(&maneuver, window)?);
-    // A numerical integration has no envelope of its own, so the caller
-    // supplies one. Passing it to `count_passes` would not compile.
-    let bounds = OrbitMotionBounds::from_states(numerical.nodes(), GM_EARTH, 1.05)?;
-    let station =
-        Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0))?;
-    let target = OrbitalAltitudeTarget::from_parts(&numerical, bounds, NullEop);
-    let passes =
-        target.try_above_threshold(&station, window, Degrees::new(10.0), SearchOpts::default())?;
-    println!("  numerical {}", passes.len());
+    println!("  SGP4      {}", count_passes(sgp4_target, window)?);
+    println!("  Kepler    {}", count_passes(kepler_target, window)?);
+    println!("  maneuver  {}", count_passes(maneuver_target, window)?);
+    println!("  numerical {}", count_passes(numerical_target, window)?);
 
     // 2. Different providers in one collection, in one frame.
     type Fleet<'a> = Vec<(

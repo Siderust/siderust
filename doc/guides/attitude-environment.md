@@ -41,12 +41,14 @@ both satisfy the attitude contract.
   approximation.
 - **Propulsion.** Body-fixed mounts produce inertial force and body torque.
 
-## Unsupported sources
+## Trajectory input
 
-Load functions accept an `InstantaneousTrajectory`. DSST and SGP4/TLE
-trajectories do not implement it, because their states do not carry an
-independent osculating geometry for facet loads, so passing one is a compile
-error.
+Drag and the gravity-gradient adapter accept a `StateTrajectory` on
+geocentric ICRS axes. Magnetic torque and direct radiation pressure accept
+a position-only `GeocentricTrajectory` in the same frame. A DSST reconstruction can be evaluated directly within the fidelity of its
+short-period model. SGP4 supplies Cartesian states on TEME axes and requires
+a kinematic frame transformation before evaluation. Evaluating loads at a
+supplied state does not configure the theory that propagated it.
 
 ## Limits
 

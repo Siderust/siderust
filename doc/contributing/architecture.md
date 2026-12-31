@@ -55,10 +55,18 @@ is generic over the traits that it needs and does not name a propagator.
 Add a trait for a new capability instead of an optional method that some
 providers cannot answer.
 
-`AstroContext` holds what a frame or center transform needs: ephemeris, Earth
-orientation and nutation model. `DynamicsContext` holds what a force model
-needs. Both take the same `EopProvider` and `DynEphemeris` traits. A missing
-provider is an error. Do not replace it with a default model or a zero.
+`AstroContext` owns or borrows the ephemeris and Earth-orientation providers
+used by coordinate transforms. The nutation model is selected at compile time.
+Frame-only operations can use an empty ephemeris field. `DynamicsContext`
+keeps the providers requested by the force model. Both accept the same
+configured `EopProvider` and `DynEphemeris`. Strict consumers validate and reuse
+the sample they evaluate, and report a missing provider or coverage failure.
+
+Trajectory transforms keep the center and include rotational transport for
+celestial axes that move. Search policies distinguish a justified motion
+envelope from heuristic estimates. Position and state contracts report
+their own discontinuities so that consumers split only where their inputs
+require it.
 
 Export each public item from the module that owns the concept, not from the
 crate root. The [stability policy](../reference/stability.md) lists

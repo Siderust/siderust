@@ -23,9 +23,8 @@ use siderust::{
     coordinates::centers::Geocentric,
     coordinates::frames::ICRS,
     principia::{DynamicsState, GravityFieldProvider},
-    qtty::{Days, Kilometers, Radians, Second},
+    qtty::{Kilometers, Radians, Second},
     time::{JulianDate, TT},
-    trajectory::OrbitMotionBounds,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -55,14 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         conversion,
         12,
     );
-    let period_s = std::f64::consts::TAU * (radius.powi(3) / mu.value()).sqrt();
-    let bounds = OrbitMotionBounds::new(
-        Days::new(period_s / 86_400.0),
-        Kilometers::new(6_900.0),
-        Kilometers::new(7_100.0),
-        siderust::qtty::KmPerSeconds::new(8.0),
-    )?;
-    let trajectory = DsstTrajectory::from_osculating(&[], &state, mu, policy, bounds)?;
+    let trajectory = DsstTrajectory::from_osculating(&[], &state, mu, policy)?;
     let later = epoch + Second::new(3_600.0);
     let mean = trajectory.mean_at(later)?;
     let osculating = trajectory.osculating_at(later)?;

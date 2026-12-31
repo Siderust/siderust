@@ -45,6 +45,7 @@ use crate::coordinates::centers::{Geocentric, ReferenceCenter};
 use crate::coordinates::frames::{ReferenceFrame, GCRS};
 use crate::qtty::Second;
 use crate::time::TT;
+use crate::trajectory::NonRotatingFrame;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FixedRk4Adapter
@@ -139,6 +140,9 @@ impl Default for PropagatorConfig {
 
 /// Orbit propagator facade, typed over the integrator algorithm.
 ///
+/// This facade integrates on non-rotating axes. A rotating-coordinate
+/// formulation with explicit inertial forces can use Principia directly.
+///
 /// `I` must implement [`AdaptiveStepper`] for the
 /// `(DynamicsContext, TT, C, F)` tuple. Use the provided type aliases to
 /// select the algorithm at compile time:
@@ -160,7 +164,7 @@ pub struct Propagator<I, C = Geocentric, F = GCRS, FM = principia::TwoBody>
 where
     I: AdaptiveStepper<DynamicsContext, TT, C, F>,
     C: ReferenceCenter,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
     integrator: I,
@@ -174,7 +178,7 @@ impl<I, C, F, FM> Propagator<I, C, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, C, F>,
     C: ReferenceCenter,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
     /// Construct a propagator with the given integrator, force model,
@@ -194,7 +198,7 @@ impl<I, C, F, FM> Propagator<I, C, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, C, F>,
     C: ReferenceCenter,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, C, F>,
 {
     /// Propagate `state` by `dt` and return the final state.

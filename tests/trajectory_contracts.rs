@@ -24,7 +24,9 @@ use siderust::coordinates::centers::{Geocentric, Geodetic};
 use siderust::coordinates::frames::{ECEF, GCRS, ICRS, TEME};
 use siderust::coordinates::transform::context::DefaultEphemeris;
 use siderust::event::altitude::{OrbitalAltitudeTarget, SearchOpts};
-use siderust::mission::attitude::{CoupledTrajectory, PrescribedOrbitTrajectory};
+use siderust::mission::attitude::{
+    CoupledTrajectory, PrescribedOrbitTrajectory, PrescribedTrajectory,
+};
 use siderust::mission::geometry::surface::{
     earth_sphere, overflight_windows, surface_vertex, InteriorSelection, Polygon, SurfaceRegion,
 };
@@ -42,7 +44,7 @@ use siderust::qtty::{
     AreaToMass, Degrees, DragCoefficient, Kilograms, Kilometers, Meters, Second, Seconds,
 };
 use siderust::trajectory::{
-    gcrs_to_icrs_axes, OrbitMotionBounds, QuasiInertialFrame, SegmentError, SingleEpochError,
+    gcrs_to_icrs_axes, NonRotatingFrame, QuasiInertialFrame, SegmentError, SingleEpochError,
 };
 use support::implements;
 
@@ -55,8 +57,9 @@ type LoadsFn = fn(
     &siderust::principia::attitude::State<Bus, ICRS, TT>,
 ) -> Result<Loads<Bus, ICRS>, PrincipiaError>;
 type Coupled = CoupledTrajectory<Bus, LoadsFn>;
-type Prescribed =
-    PrescribedOrbitTrajectory<Bus, siderust::principia::pointing::Fixed<Bus, ICRS>, LoadsFn>;
+type PrescribedLaw =
+    PrescribedTrajectory<'static, Bus, ICRS, TT, siderust::principia::pointing::Fixed<Bus, ICRS>>;
+type Prescribed = PrescribedOrbitTrajectory<Bus, PrescribedLaw, LoadsFn>;
 type Context = AstroContext<DefaultEphemeris, NullEop>;
 
 const RADIUS_KM: f64 = 7_000.0;
@@ -151,7 +154,6 @@ macro_rules! capabilities {
             implements!($type: BoundedTrajectory),
             implements!($type: FiniteTrajectory),
             implements!($type: PiecewiseTrajectory),
-            implements!($type: InstantaneousTrajectory),
         ]
     };
 }
@@ -162,24 +164,24 @@ fn providers_claim_only_the_capabilities_they_support() {
     const N: bool = false;
     type Numerical<'p> = NumericalTrajectory<'p, Dop853, GCRS, TwoBody>;
 
-    // Columns: position, state, bounds, finite, piecewise, instantaneous.
-    assert_eq!(capabilities!(GroundTrack), [Y, N, N, N, N, N]);
-    assert_eq!(capabilities!(State<GCRS>), [Y, Y, N, N, N, Y]);
-    assert_eq!(capabilities!(KeplerTrajectory<GCRS>), [Y, Y, Y, N, N, Y]);
-    assert_eq!(capabilities!(TlePropagator), [Y, Y, Y, N, N, N]);
-    assert_eq!(capabilities!(Numerical<'static>), [Y, Y, N, Y, N, Y]);
-    assert_eq!(capabilities!(ManeuverTrajectory<ICRS>), [Y, Y, Y, Y, Y, Y]);
-    assert_eq!(capabilities!(Coupled), [Y, Y, N, Y, N, Y]);
-    assert_eq!(capabilities!(Prescribed), [Y, Y, N, Y, N, Y]);
+    // Columns: position, state, bounds, finite, piecewise.
+    assert_eq!(capabilities!(GroundTrack), [Y, N, N, N, N]);
+    assert_eq!(capabilities!(State<GCRS>), [Y, Y, N, N, N]);
+    assert_eq!(capabilities!(KeplerTrajectory<GCRS>), [Y, Y, Y, N, N]);
+    assert_eq!(capabilities!(TlePropagator), [Y, Y, N, N, N]);
+    assert_eq!(capabilities!(Numerical<'static>), [Y, Y, N, Y, N]);
+    assert_eq!(capabilities!(ManeuverTrajectory<ICRS>), [Y, Y, N, Y, Y]);
+    assert_eq!(capabilities!(Coupled), [Y, Y, N, Y, N]);
+    assert_eq!(capabilities!(Prescribed), [Y, Y, N, Y, Y]);
     // One continuous arc is no longer piecewise.
     assert_eq!(
         capabilities!(Segment<'static, ManeuverTrajectory<ICRS>>),
-        [Y, Y, Y, Y, N, Y]
+        [Y, Y, N, Y, N]
     );
     #[cfg(feature = "dsst")]
     assert_eq!(
         capabilities!(siderust::astro::dsst::DsstTrajectory<'static>),
-        [Y, Y, Y, N, N, N]
+        [Y, Y, N, N, N]
     );
 
     // Attitude is a separate contract.
@@ -212,6 +214,7 @@ fn capabilities_survive_pointers_erasure_and_frame_changes() {
 fn velocity_is_not_rotated_into_a_rotating_frame() {
     // A rotation alone would drop the Earth-rotation term of the velocity.
     assert!(implements!(TEME: QuasiInertialFrame));
+    assert!(!implements!(TEME: NonRotatingFrame));
     assert!(!implements!(ECEF: QuasiInertialFrame));
     assert!(!implements!(InFrame<'static, ECEF, TlePropagator, Context>: StateTrajectory));
 }
@@ -228,9 +231,17 @@ fn sgp4_reaches_gcrs_and_icrs_through_the_same_rotation() {
     let epoch = tle.epoch.to::<TT>();
     let context = Context::from_eop(NullEop);
     let teme = sgp4.state_at(epoch).unwrap();
-    let gcrs = InFrame::<GCRS, _, _>::new(&sgp4, &context)
-        .state_at(epoch)
-        .unwrap();
+    let transformed = InFrame::<GCRS, _, _>::new(&sgp4, &context);
+    let gcrs = transformed.state_at(epoch).unwrap();
+    // Independently differentiate the transformed position on a 2 s
+    // five-point stencil and compare with its reported kinematic velocity.
+    let h = Seconds::new(0.5);
+    let outer = transformed.position_at(epoch + h * 2.0).unwrap()
+        - transformed.position_at(epoch - h * 2.0).unwrap();
+    let inner =
+        transformed.position_at(epoch + h).unwrap() - transformed.position_at(epoch - h).unwrap();
+    let velocity = (inner.scale(8.0) - outer).div_quantity(h * 12.0);
+    assert!((velocity - gcrs.velocity).magnitude().value() < 5e-7);
     let icrs = InFrame::<ICRS, _, _>::new(&sgp4, &context)
         .state_at(epoch)
         .unwrap();
@@ -387,9 +398,9 @@ fn numerical_failures_are_classified() {
         Err(NumericalTrajectoryError::OutsideCoverage { .. })
     ));
 
-    // No envelope is invented: the caller derives one from the nodes.
-    let bounds = OrbitMotionBounds::from_states(arc.nodes(), GM_EARTH, 1.01).unwrap();
-    OrbitalAltitudeTarget::from_parts(&arc, bounds, NullEop)
+    // The numerical nodes give no conservative envelope.
+    OrbitalAltitudeTarget::heuristic(&arc, NullEop, Seconds::new(30.0))
+        .unwrap()
         .try_look_angles_at(&station(), origin().to::<MJD>())
         .unwrap();
 

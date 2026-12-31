@@ -47,7 +47,7 @@ use crate::coordinates::frames::MutableFrame;
 use crate::coordinates::transform::centers::TransformCenter;
 use crate::coordinates::transform::context::AstroContext;
 use crate::coordinates::transform::TransformFrame;
-use crate::ephemeris::Ephemeris;
+use crate::ephemeris::DynEphemeris;
 use crate::qtty::{AstronomicalUnits, LengthUnit, Quantity};
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar};
@@ -64,7 +64,7 @@ where
     Position<Geocentric, F, U>: TransformFrame<EclipticMeanJ2000<U, Geocentric>>,
     EclipticMeanJ2000<U, Geocentric>: TransformFrame<Position<Geocentric, F, U>>,
 {
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         body_params: BodycentricParams,
         jd: JulianDate,
@@ -121,7 +121,7 @@ where
     Position<Heliocentric, F, U>: TransformFrame<EclipticMeanJ2000<U, Heliocentric>>,
     EclipticMeanJ2000<U, Heliocentric>: TransformFrame<Position<Heliocentric, F, U>>,
 {
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         body_params: BodycentricParams,
         jd: JulianDate,
@@ -179,7 +179,7 @@ where
     Position<Barycentric, F, U>: TransformFrame<EclipticMeanJ2000<U, Barycentric>>,
     EclipticMeanJ2000<U, Barycentric>: TransformFrame<Position<Barycentric, F, U>>,
 {
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         body_params: BodycentricParams,
         jd: JulianDate,
@@ -236,7 +236,7 @@ where
     Position<Geocentric, F, U>: TransformFrame<EclipticMeanJ2000<U, Geocentric>>,
     EclipticMeanJ2000<U, Geocentric>: TransformFrame<Position<Geocentric, F, U>>,
 {
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         _params: (),
         jd: JulianDate,

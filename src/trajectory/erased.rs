@@ -10,8 +10,8 @@ use core::fmt;
 use principia::DynamicsState;
 
 use super::{
-    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory,
-    OrbitMotionBounds, PiecewiseTrajectory, StateTrajectory, Validity,
+    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, OrbitMotionBounds,
+    PiecewiseTrajectory, StateTrajectory, Validity,
 };
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
@@ -124,6 +124,20 @@ impl<T: GeocentricTrajectory> GeocentricTrajectory for ErasedTrajectory<T> {
     ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
         self.inner.position_at(epoch).map_err(TrajectoryError::new)
     }
+
+    fn position_discontinuities(&self) -> Vec<Time<TT>> {
+        self.inner.position_discontinuities()
+    }
+
+    fn position_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<Position<Geocentric, Self::Frame, Kilometer>, Self::Error> {
+        self.inner
+            .position_on(epoch, side)
+            .map_err(TrajectoryError::new)
+    }
 }
 
 impl<T: StateTrajectory> StateTrajectory for ErasedTrajectory<T> {
@@ -132,6 +146,20 @@ impl<T: StateTrajectory> StateTrajectory for ErasedTrajectory<T> {
         epoch: Time<TT>,
     ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
         self.inner.state_at(epoch).map_err(TrajectoryError::new)
+    }
+
+    fn state_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
+        self.inner
+            .state_on(epoch, side)
+            .map_err(TrajectoryError::new)
+    }
+
+    fn boundaries(&self) -> Vec<Time<TT>> {
+        self.inner.boundaries()
     }
 }
 
@@ -147,20 +175,4 @@ impl<T: FiniteTrajectory> FiniteTrajectory for ErasedTrajectory<T> {
     }
 }
 
-impl<T: PiecewiseTrajectory> PiecewiseTrajectory for ErasedTrajectory<T> {
-    fn boundaries(&self) -> Vec<Time<TT>> {
-        self.inner.boundaries()
-    }
-
-    fn state_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, Self::Frame>, Self::Error> {
-        self.inner
-            .state_on(epoch, side)
-            .map_err(TrajectoryError::new)
-    }
-}
-
-impl<T: InstantaneousTrajectory> InstantaneousTrajectory for ErasedTrajectory<T> {}
+impl<T: PiecewiseTrajectory> PiecewiseTrajectory for ErasedTrajectory<T> {}

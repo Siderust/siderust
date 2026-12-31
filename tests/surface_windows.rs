@@ -14,7 +14,7 @@ use siderust::qtty::{
     Kilometers, Radians, Seconds,
 };
 use siderust::time::{Interval, ModifiedJulianDate, Time, TT};
-use siderust::trajectory::GeocentricTrajectory;
+use siderust::trajectory::{ErasedTrajectory, EventSide, GeocentricTrajectory};
 
 type Context = AstroContext<DefaultEphemeris, NullEop>;
 type Query = Interval<ModifiedJulianDate>;
@@ -296,4 +296,81 @@ fn spherical_vertex_conventions() {
     assert!(v.y().value() > 0.);
     assert!((v.z().value() - 3185.5).abs() < 1e-10);
     assert!(surface_vertex(&s, Degrees::new(0.), Degrees::new(91.)).is_err());
+}
+
+#[test]
+fn position_discontinuities_bound_a_sub_step_window_exactly() {
+    struct JumpTrack {
+        enter: Time<TT>,
+        exit: Time<TT>,
+    }
+
+    impl GeocentricTrajectory for JumpTrack {
+        type Frame = ECEF;
+        type Error = EndOfStream;
+
+        fn position_at(
+            &self,
+            epoch: Time<TT>,
+        ) -> Result<Position<Geocentric, ECEF, Kilometer>, EndOfStream> {
+            self.position_on(epoch, EventSide::Right)
+        }
+
+        fn position_discontinuities(&self) -> Vec<Time<TT>> {
+            vec![self.enter, self.exit]
+        }
+
+        fn position_on(
+            &self,
+            epoch: Time<TT>,
+            side: EventSide,
+        ) -> Result<Position<Geocentric, ECEF, Kilometer>, EndOfStream> {
+            let active = match side {
+                EventSide::Left => self.enter < epoch && epoch <= self.exit,
+                EventSide::Right => self.enter <= epoch && epoch < self.exit,
+            };
+            Ok(if active {
+                Position::new(7_000.0, 0.0, 0.0)
+            } else {
+                Position::new(0.0, 7_000.0, 0.0)
+            })
+        }
+    }
+
+    let expected = query(2.0, 3.0);
+    let trajectory = ErasedTrajectory::new(JumpTrack {
+        enter: expected.start().into(),
+        exit: expected.end().into(),
+    });
+    let area = region(strip(-5.0, 5.0));
+    let ctx = Context::default();
+    let q = query(0.0, 10.0);
+    let want = [expected];
+    assert_eq!(
+        overflight_windows(&&trajectory, &area, &ctx, q, search(10.0)).unwrap(),
+        want
+    );
+    assert_eq!(
+        coverage_windows(&trajectory, &area, cone(5.0), &ctx, q, search(10.0)).unwrap(),
+        want
+    );
+    let always_active = region(strip(-5.0, 95.0));
+    assert_eq!(
+        overflight_windows(&trajectory, &always_active, &ctx, q, search(10.0)).unwrap(),
+        [q],
+    );
+    assert_eq!(
+        overflight_windows(&trajectory, &area, &ctx, expected, search(10.0)).unwrap(),
+        want,
+    );
+    assert!(
+        overflight_windows(&trajectory, &area, &ctx, query(0.0, 2.0), search(10.0))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        overflight_windows(&trajectory, &area, &ctx, query(3.0, 3.0), search(10.0))
+            .unwrap()
+            .is_empty()
+    );
 }

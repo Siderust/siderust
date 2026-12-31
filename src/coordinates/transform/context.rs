@@ -5,22 +5,16 @@
 //!
 //! ## Scientific scope
 //!
-//! Every time-dependent coordinate transformation in siderust needs access to
-//! three external providers: an *ephemeris* that supplies planetary positions,
-//! an *Earth Orientation Parameters* (EOP) table that supplies the observed
-//! offset between UT1 and UTC and the pole coordinates, and a *nutation /
-//! precession model* that determines which IAU series is used to orient the
-//! terrestrial frame in the celestial reference system. These three concerns
-//! are bundled in this module so that transform call sites carry no ambient
-//! state and the same transform path can be reused with any combination of
-//! backends.
+//! Coordinate transformations use Earth orientation and nutation when the
+//! chosen frames require them. Translations between ephemeris-defined origins
+//! also need positions from the selected ephemeris.
 //!
 //! ## Technical scope
 //!
-//! - [`AstroContext<Eph, Eop>`] — the primary runtime provider container.
-//!   - `Eph` selects the ephemeris backend (default: [`DefaultEphemeris`],
-//!     VSOP87/ELP2000). Runtime-loaded DE data are read through
-//!     [`DynEphemeris`](crate::ephemeris::DynEphemeris) by the APIs that accept it.
+//! - [`AstroContext<Eph, Eop>`] holds the selected provider values.
+//!   - `Eph` selects the backend. The default is a zero-sized analytical
+//!     provider. Use [`AstroContext::from_providers`] to supply a runtime-loaded
+//!     provider by value or through a shared or borrowed trait object.
 //!   - `Eop` selects the EOP source (default: [`DefaultEop`] = [`IersEop`],
 //!     backed by `tempoch`'s runtime-loaded IERS `finals2000A.all` bundle; substitute
 //!     [`NullEop`](crate::astro::eop::NullEop) for zero overhead).
@@ -124,15 +118,15 @@ pub type DefaultNutationModel = crate::astro::nutation::Iau2000B;
 /// ```
 #[derive(Debug, Clone)]
 pub struct AstroContext<Eph = DefaultEphemeris, Eop = DefaultEop> {
-    _ephemeris: PhantomData<Eph>,
+    ephemeris: Eph,
     /// Earth Orientation Parameters provider.
     eop: Eop,
 }
 
-impl<Eph, Eop: Default> Default for AstroContext<Eph, Eop> {
+impl<Eph: Default, Eop: Default> Default for AstroContext<Eph, Eop> {
     fn default() -> Self {
         Self {
-            _ephemeris: PhantomData,
+            ephemeris: Eph::default(),
             eop: Eop::default(),
         }
     }
@@ -149,7 +143,7 @@ impl AstroContext {
     }
 }
 
-impl<Eph, Eop: Default> AstroContext<Eph, Eop> {
+impl<Eph: Default, Eop: Default> AstroContext<Eph, Eop> {
     /// Creates a context with custom type parameters.
     ///
     /// Use this when you need to specify custom ephemeris or EOP types.
@@ -163,18 +157,27 @@ impl<Eph, Eop> AstroContext<Eph, Eop> {
     /// Bind an Earth orientation provider by value, without requiring `Default`.
     ///
     /// Select the ephemeris explicitly, e.g. `AstroContext::<CompactEphemeris, _>::from_eop(provider)`.
-    /// The provider owns its UTC coverage and fallback policy. For bounded
-    /// offline data, use [checked projections](super::horizontal::batch)
-    /// or [check coverage](Self::try_eop_at) before an infallible transform.
+    /// The provider owns its UTC coverage and fallback policy. Use
+    /// [checked projections](super::horizontal::batch) to require coverage
+    /// and perform each projection with the checked sample.
     /// Construction performs no lookup or validation.
     pub fn from_eop(eop: Eop) -> Self
     where
+        Eph: Default,
         Eop: EopProvider,
     {
-        Self {
-            _ephemeris: PhantomData,
-            eop,
-        }
+        Self::from_providers(Eph::default(), eop)
+    }
+
+    /// Bind provider values directly. A frame-only context may use `()`
+    /// as its ephemeris value.
+    pub const fn from_providers(ephemeris: Eph, eop: Eop) -> Self {
+        Self { ephemeris, eop }
+    }
+
+    /// Borrow the configured ephemeris.
+    pub const fn ephemeris(&self) -> &Eph {
+        &self.ephemeris
     }
 
     /// Binds a compile-time nutation model to this context.
@@ -206,8 +209,7 @@ impl<Eph, Eop: EopProvider> AstroContext<Eph, Eop> {
     /// EOP provider contract while keeping transform call sites ergonomic.
     #[inline]
     pub fn try_eop_at_tt(&self, jd_tt: JulianDate) -> Result<EopValues, EopError> {
-        let jd_utc = jd_tt.to::<tempoch::UTC>();
-        self.try_eop_at(jd_utc)
+        crate::astro::eop::strict_eop_at_tt(&self.eop, jd_tt)
     }
 
     /// Look up EOP values for a **TT** observation epoch.

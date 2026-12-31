@@ -57,9 +57,8 @@ use crate::coordinates::centers::Geocentric;
 use crate::qtty::{Kilometer, KmPerSeconds};
 use crate::time::{Time, TT};
 use crate::trajectory::{
-    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory,
-    OrbitMotionBounds, OrbitMotionBoundsError, PiecewiseTrajectory, StateTrajectory, Validity,
-    ValidityError,
+    EventSide, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory, StateTrajectory,
+    Validity, ValidityError,
 };
 
 /// Propagator families considered by the maneuver capability check.
@@ -380,7 +379,6 @@ pub struct ManeuverTrajectory<F: InertialFrame> {
     resets: Vec<ResetRecord<F>>,
     reports: Vec<Report<TT>>,
     policy: SamplingPolicy,
-    bounds: OrbitMotionBounds,
     status: RunStatus,
 }
 
@@ -480,9 +478,6 @@ pub enum ManeuverError {
     /// evaluated, or the burn would consume the dry mass.
     #[error("finite burn failed: {0}")]
     Burn(#[source] PrincipiaError),
-    /// The propagated states have no usable motion envelope.
-    #[error(transparent)]
-    Bounds(#[from] OrbitMotionBoundsError),
 }
 
 impl<F: InertialFrame> ManeuverTrajectory<F> {
@@ -564,22 +559,15 @@ impl<F: InertialFrame> StateTrajectory for ManeuverTrajectory<F> {
     fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
         self.state_on(epoch, self.policy.reset_side)
     }
-}
 
-impl<F: InertialFrame> BoundedTrajectory for ManeuverTrajectory<F> {
-    /// Envelope of the stored samples widened by 5 %.
-    fn motion_bounds(&self) -> OrbitMotionBounds {
-        self.bounds
+    fn state_on(
+        &self,
+        epoch: Time<TT>,
+        side: EventSide,
+    ) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
+        Ok(self.massive_state_on(epoch, side)?.motion)
     }
-}
 
-impl<F: InertialFrame> FiniteTrajectory for ManeuverTrajectory<F> {
-    fn validity(&self) -> Validity<TT> {
-        self.validity
-    }
-}
-
-impl<F: InertialFrame> PiecewiseTrajectory for ManeuverTrajectory<F> {
     /// Impulse epochs and finite-burn ignition and cutoff epochs.
     fn boundaries(&self) -> Vec<Time<TT>> {
         let mut epochs: Vec<_> = self
@@ -591,17 +579,15 @@ impl<F: InertialFrame> PiecewiseTrajectory for ManeuverTrajectory<F> {
         epochs.dedup();
         epochs
     }
+}
 
-    fn state_on(
-        &self,
-        epoch: Time<TT>,
-        side: EventSide,
-    ) -> Result<DynamicsState<TT, Geocentric, F>, Self::Error> {
-        Ok(self.massive_state_on(epoch, side)?.motion)
+impl<F: InertialFrame> FiniteTrajectory for ManeuverTrajectory<F> {
+    fn validity(&self) -> Validity<TT> {
+        self.validity
     }
 }
 
-impl<F: InertialFrame> InstantaneousTrajectory for ManeuverTrajectory<F> {}
+impl<F: InertialFrame> PiecewiseTrajectory for ManeuverTrajectory<F> {}
 
 /// Propagate `initial` to `end` while executing `schedule`.
 ///
@@ -674,24 +660,15 @@ pub fn propagate_schedule<F: InertialFrame>(
         }
     }
 
-    let bounds = OrbitMotionBounds::from_states(
-        engine.samples.iter().map(|sample| &sample.state.motion),
-        mu,
-        BOUNDS_MARGIN,
-    )?;
     Ok(ManeuverTrajectory {
         validity: Validity::new(span.start(), engine.state.motion.epoch)?,
         samples: engine.samples,
         resets: engine.resets,
         reports: engine.reports,
         policy,
-        bounds,
         status: engine.status,
     })
 }
-
-/// Widening of the sampled motion envelope.
-const BOUNDS_MARGIN: f64 = 1.05;
 
 struct Engine<F: InertialFrame> {
     state: MassiveState<TT, Geocentric, F>,
@@ -1053,6 +1030,24 @@ mod tests {
             ),
             mass: Mass::new(Kg::new(500.0), None).unwrap(),
         }
+    }
+
+    #[test]
+    fn sample_envelope_misses_a_hermite_interior_extremum() {
+        let mut left = initial();
+        left.motion.velocity = Velocity::new(4.0, 0.0, 0.0);
+        let mut right = clone_state(&left);
+        right.motion.epoch = left.motion.epoch + Second::new(100.0);
+        right.motion.velocity = Velocity::new(-4.0, 0.0, 0.0);
+        let midpoint = hermite_state(&left, &right, left.motion.epoch + Second::new(50.0));
+        let estimate = crate::trajectory::MotionBoundsEstimate::from_states(
+            [&left.motion, &right.motion],
+            1.01,
+        )
+        .unwrap();
+        assert!((midpoint.motion.position_norm() - 7_100.0).abs() < 1e-10);
+        assert!(midpoint.motion.position_norm() > estimate.max_radius().value());
+        assert_eq!(midpoint.motion.velocity_norm(), 0.0);
     }
 
     fn policy(cadence: f64) -> SamplingPolicy {

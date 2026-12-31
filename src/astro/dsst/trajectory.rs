@@ -47,9 +47,7 @@ use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::{GCRS, ICRS};
 use crate::qtty::{unit::Kilometer, GravitationalParameter};
 use crate::time::{Time, TT};
-use crate::trajectory::{
-    gcrs_to_icrs_axes, BoundedTrajectory, GeocentricTrajectory, OrbitMotionBounds, StateTrajectory,
-};
+use crate::trajectory::{gcrs_to_icrs_axes, GeocentricTrajectory, StateTrajectory};
 
 /// Numerical policy for mean propagation and osculating conversion.
 ///
@@ -138,34 +136,24 @@ pub enum DsstTrajectoryError {
 
 /// Mean DSST trajectory that can emit osculating Cartesian samples.
 ///
-/// Consumers of [`crate::trajectory`] receive the reconstructed
-/// **osculating** state. The mean state is available only through
-/// [`Self::mean_at`] and has its own type.
+/// Trajectory consumers receive reconstructed positions and their
+/// kinematic derivative. [`Self::osculating_at`] retains the velocity
+/// defined by the reconstructed osculating conic. [`Self::mean_at`] returns
+/// the mean elements with their own type.
 ///
-/// The type is not an
-/// [`InstantaneousTrajectory`](crate::trajectory::InstantaneousTrajectory):
-/// averaging already removed the attitude-dependent forces within a
-/// revolution, so its state must not drive attitude-dependent loads.
-///
-/// ```compile_fail,E0277
-/// use siderust::astro::dsst::DsstTrajectory;
-/// use siderust::trajectory::InstantaneousTrajectory;
-///
-/// fn loads_need_instantaneous_geometry<T: InstantaneousTrajectory>() {}
-/// loads_need_instantaneous_geometry::<DsstTrajectory<'static>>();
-/// ```
+/// Pointwise analyses can use the reconstructed state within the fidelity of
+/// the short-period model. DSST propagation accepts averaged perturbations
+/// through its own propagation configuration.
 pub struct DsstTrajectory<'m> {
     models: Models<'m, TT, Geocentric, ICRS>,
     initial: Averaged<'m, TT, Geocentric, ICRS>,
     policy: DsstTrajectoryPolicy,
-    bounds: OrbitMotionBounds,
 }
 
 impl<'m> DsstTrajectory<'m> {
     /// Initialize a mean trajectory from an osculating ICRS state.
     ///
     /// `mu` must match the gravitational parameter of every selected model.
-    /// `bounds` must remain valid over every later evaluation window.
     ///
     /// # Errors
     /// Returns [`DsstTrajectoryError`] when the Cartesian state is not a
@@ -176,7 +164,6 @@ impl<'m> DsstTrajectory<'m> {
         state: &DynamicsState<TT, Geocentric, ICRS>,
         mu: GravitationalParameter,
         policy: DsstTrajectoryPolicy,
-        bounds: OrbitMotionBounds,
     ) -> Result<Self, DsstTrajectoryError> {
         if !state.is_finite() {
             return Err(DsstTrajectoryError::NonFinite);
@@ -198,7 +185,6 @@ impl<'m> DsstTrajectory<'m> {
             models,
             initial,
             policy,
-            bounds,
         })
     }
 
@@ -211,9 +197,8 @@ impl<'m> DsstTrajectory<'m> {
         state: &DynamicsState<TT, Geocentric, GCRS>,
         mu: GravitationalParameter,
         policy: DsstTrajectoryPolicy,
-        bounds: OrbitMotionBounds,
     ) -> Result<Self, DsstTrajectoryError> {
-        Self::from_osculating(models, &gcrs_to_icrs_axes(state), mu, policy, bounds)
+        Self::from_osculating(models, &gcrs_to_icrs_axes(state), mu, policy)
     }
 
     /// Epoch of the stored mean initial state.
@@ -274,17 +259,22 @@ impl GeocentricTrajectory for DsstTrajectory<'_> {
 }
 
 impl StateTrajectory for DsstTrajectory<'_> {
-    /// Osculating state, identical to [`DsstTrajectory::osculating_at`].
+    /// Kinematic derivative of the reconstructed position, computed with a
+    /// centered 1 s TT stencil. This second-order approximation requires
+    /// coverage of both sides of the epoch. Use [`Self::osculating_at`] for
+    /// the velocity of the osculating conic at this epoch.
     fn state_at(
         &self,
         epoch: Time<TT>,
     ) -> Result<DynamicsState<TT, Geocentric, ICRS>, Self::Error> {
-        self.osculating_at(epoch)
-    }
-}
-
-impl BoundedTrajectory for DsstTrajectory<'_> {
-    fn motion_bounds(&self) -> OrbitMotionBounds {
-        self.bounds
+        let h = crate::qtty::Seconds::new(0.5);
+        let before = self.position_at(epoch - h)?;
+        let position = self.position_at(epoch)?;
+        let after = self.position_at(epoch + h)?;
+        Ok(DynamicsState::new(
+            epoch,
+            position,
+            (after - before).div_quantity(h * 2.0),
+        ))
     }
 }

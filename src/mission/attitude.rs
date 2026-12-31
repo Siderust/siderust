@@ -95,7 +95,7 @@ use crate::mission::geometry::{CircularFov, PointedCone, SensorError, SensorPoin
 use crate::qtty::unit::Kilometer;
 use crate::time::TT;
 use crate::trajectory::{
-    EventSide, FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory, StateTrajectory,
+    EventSide, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory, StateTrajectory,
     TrajectoryError, Validity, ValidityError,
 };
 
@@ -195,6 +195,14 @@ pub trait AttitudeTrajectory<B: ReferenceFrame, F: InertialFrame, S: ContinuousS
 {
     /// Closed interval in which every epoch can be evaluated.
     fn validity(&self) -> Validity<S>;
+
+    /// Ordered, unique, finite epochs at which the orientation or its
+    /// derivatives can change abruptly. Integration restarts at each one.
+    ///
+    /// The default describes a continuous attitude law.
+    fn attitude_boundaries(&self) -> Vec<Time<S>> {
+        Vec::new()
+    }
 
     /// Classified sample at `epoch`.
     ///
@@ -335,6 +343,9 @@ pub enum AttitudeError {
     /// The end epoch does not follow the start.
     #[error("the end epoch must follow the initial epoch")]
     NotAdvancing,
+    /// A boundary list contains a non-finite, repeated, or unsorted epoch.
+    #[error("attitude boundaries must be finite and strictly ordered")]
+    InvalidBoundaries,
     /// Energy or angular momentum is not finite.
     #[error("rotational invariants are not finite")]
     NonFiniteInvariants,
@@ -431,7 +442,10 @@ pub fn rotational_invariants<B: ReferenceFrame, F: InertialFrame, S: ContinuousS
     })
 }
 
-/// Prescribed attitude law restricted to a closed validity interval.
+/// Continuous prescribed attitude law restricted to a closed interval.
+///
+/// The supplied law must be smooth over this interval. Scheduled transitions
+/// can instead use [`SwitchingTrajectory`].
 pub struct PrescribedTrajectory<'a, B, F, S, P>
 where
     B: ReferenceFrame,
@@ -451,7 +465,7 @@ where
     S: ContinuousScale,
     P: Provider<B, F, S>,
 {
-    /// Borrow a Principia provider and declare its coverage.
+    /// Borrow a continuous Principia law and declare its coverage.
     #[must_use]
     pub const fn new(provider: &'a P, validity: Validity<S>) -> Self {
         Self {
@@ -499,9 +513,8 @@ where
 
 /// Apside switching program evaluated along an orbital trajectory.
 ///
-/// The trajectory may be owned or borrowed. Its own discontinuities are
-/// evaluated on the side documented by its
-/// [`state_at`](StateTrajectory::state_at); `side` selects the attitude law.
+/// The trajectory may be owned or borrowed. The same side selects the
+/// orbital state and attitude law when one or both change at an epoch.
 pub struct SwitchingTrajectory<'a, B, F, Traj>
 where
     B: ReferenceFrame,
@@ -548,6 +561,15 @@ where
         self.validity
     }
 
+    fn attitude_boundaries(&self) -> Vec<Time<TT>> {
+        let mut cuts: Vec<_> = self.program.boundaries().collect();
+        cuts.extend(self.trajectory.boundaries());
+        cuts.retain(|epoch| crate::trajectory::is_finite(*epoch) && self.validity.contains(*epoch));
+        cuts.sort_by(|left, right| left.partial_cmp(right).expect("finite coverage"));
+        cuts.dedup();
+        cuts
+    }
+
     fn attitude_at(
         &self,
         epoch: Time<TT>,
@@ -556,7 +578,7 @@ where
         require_coverage(self.validity, epoch)?;
         let motion = self
             .trajectory
-            .state_at(epoch)
+            .state_on(epoch, side)
             .map_err(|error| AttitudeError::Trajectory(TrajectoryError::new(error)))?;
         let state = self.program.sample(&motion, switching_side(side))?;
         AttitudeSample::new(AttitudeKind::Prescribed, side, &state)
@@ -679,7 +701,7 @@ where
     let mut samples = Vec::new();
     samples.push(copy_state(initial)?);
     let mut current = copy_state(initial)?;
-    let validity = march(initial.epoch(), end, policy, |dt| {
+    let validity = march(initial.epoch(), end, policy, &[], |dt, _| {
         current = rigid::step(&current, &inertia, dt, |state| torque(state))?;
         samples.push(copy_state(&current)?);
         Ok(current.epoch())
@@ -731,7 +753,7 @@ impl<B: ReferenceFrame> CoupledSample<B> {
 
 /// Orbital and attitude contracts of products that carry both states.
 macro_rules! orbit_contracts {
-    (impl[$($generic:ident),+] $product:ty where { $($bounds:tt)+ }) => {
+    (impl[$($generic:ident),+] $product:ty $(, boundaries = $cuts:ident)? where { $($bounds:tt)+ }) => {
         impl<$($generic),+> GeocentricTrajectory for $product
         where
             $($bounds)+
@@ -757,6 +779,12 @@ macro_rules! orbit_contracts {
             ) -> Result<DynamicsState<TT, Geocentric, ICRS>, AttitudeError> {
                 Ok(self.sample_at(epoch, EventSide::Right)?.motion)
             }
+
+            $(
+                fn boundaries(&self) -> Vec<Time<TT>> {
+                    self.$cuts.clone()
+                }
+            )?
         }
 
         impl<$($generic),+> FiniteTrajectory for $product
@@ -767,8 +795,6 @@ macro_rules! orbit_contracts {
                 self.validity
             }
         }
-
-        impl<$($generic),+> InstantaneousTrajectory for $product where $($bounds)+ {}
 
         impl<$($generic),+> AttitudeTrajectory<B, ICRS, TT> for $product
         where
@@ -785,6 +811,12 @@ macro_rules! orbit_contracts {
             ) -> Result<AttitudeSample<B, ICRS, TT>, AttitudeError> {
                 Ok(self.sample_at(epoch, side)?.attitude)
             }
+
+            $(
+                fn attitude_boundaries(&self) -> Vec<Time<TT>> {
+                    self.$cuts.clone()
+                }
+            )?
         }
     };
 }
@@ -913,7 +945,7 @@ where
     let mut samples = Vec::new();
     samples.push(record(initial_motion, initial_attitude)?);
     let mut current = Sample::new(*initial_motion, copy_state(initial_attitude)?)?;
-    let validity = march(initial_motion.epoch, end, policy, |dt| {
+    let validity = march(initial_motion.epoch, end, policy, &[], |dt, _| {
         current = vehicle.step(&current, dt, |motion, attitude| loads(motion, attitude))?;
         samples.push(record(current.motion(), current.attitude())?);
         Ok(current.motion().epoch)
@@ -936,6 +968,7 @@ where
     policy: IntegrationPolicy,
     samples: Vec<CoupledSample<B>>,
     validity: Validity<TT>,
+    boundaries: Vec<Time<TT>>,
     provider: P,
     loads: L,
 }
@@ -943,7 +976,7 @@ where
 impl<B, P, L> PrescribedOrbitTrajectory<B, P, L>
 where
     B: ReferenceFrame,
-    P: Provider<B, ICRS, TT>,
+    P: AttitudeTrajectory<B, ICRS, TT>,
     L: Fn(
         &OrbitState<Geocentric, ICRS>,
         &State<B, ICRS, TT>,
@@ -976,26 +1009,28 @@ where
     ) -> Result<CoupledSample<B>, AttitudeError> {
         require_coverage(self.validity, epoch)?;
         let node = &self.samples[node_before(&self.samples, epoch, CoupledSample::epoch)];
-        if node.epoch() == epoch {
-            let attitude = node.attitude.state();
-            return CoupledSample::new(AttitudeKind::Prescribed, side, &node.motion, attitude);
+        if node.epoch() == epoch && side == EventSide::Right {
+            return CoupledSample::new(
+                AttitudeKind::Prescribed,
+                side,
+                &node.motion,
+                node.attitude.state(),
+            );
         }
-        let motion = Vehicle::<B>::prescribed(
-            self.mass,
-            &node.motion,
-            &self.provider,
-            epoch - node.epoch(),
-            |state, attitude| (self.loads)(state, attitude),
-        )?;
-        let attitude = evaluate(&self.provider, motion.epoch)?;
-        CoupledSample::new(AttitudeKind::Prescribed, side, &motion, &attitude)
+        let motion = if node.epoch() == epoch {
+            node.motion
+        } else {
+            prescribed_step(self.mass, &node.motion, &self.provider, epoch, &self.loads)?
+        };
+        let attitude = self.provider.attitude_at(epoch, side)?;
+        CoupledSample::new(AttitudeKind::Prescribed, side, &motion, attitude.state())
     }
 }
 
 impl<B, P, L> Provider<B, ICRS, TT> for PrescribedOrbitTrajectory<B, P, L>
 where
     B: ReferenceFrame,
-    P: Provider<B, ICRS, TT>,
+    P: AttitudeTrajectory<B, ICRS, TT>,
     L: Fn(
         &OrbitState<Geocentric, ICRS>,
         &State<B, ICRS, TT>,
@@ -1003,27 +1038,47 @@ where
 {
     fn sample(&self, epoch: Time<TT>) -> Result<State<B, ICRS, TT>, PrincipiaError> {
         require_coverage(self.validity, epoch).map_err(principia_from_attitude)?;
-        evaluate(&self.provider, epoch)
+        Ok(self
+            .provider
+            .attitude_at(epoch, EventSide::Right)
+            .map_err(principia_from_attitude)?
+            .state)
     }
 }
 
 orbit_contracts! {
-    impl[B, P, L] PrescribedOrbitTrajectory<B, P, L>
+    impl[B, P, L] PrescribedOrbitTrajectory<B, P, L>, boundaries = boundaries
     where {
         B: ReferenceFrame,
-        P: Provider<B, ICRS, TT>,
+        P: AttitudeTrajectory<B, ICRS, TT>,
         L: Fn(&OrbitState<Geocentric, ICRS>, &State<B, ICRS, TT>) -> Result<Loads<B, ICRS>, PrincipiaError>,
     }
+}
+
+impl<B, P, L> PiecewiseTrajectory for PrescribedOrbitTrajectory<B, P, L>
+where
+    B: ReferenceFrame,
+    P: AttitudeTrajectory<B, ICRS, TT>,
+    L: Fn(
+        &OrbitState<Geocentric, ICRS>,
+        &State<B, ICRS, TT>,
+    ) -> Result<Loads<B, ICRS>, PrincipiaError>,
+{
 }
 
 /// Integrate translation under a prescribed attitude law.
 ///
 /// The prescription is externally enforced, so the load torque is unused.
+/// Wrap a continuous Principia law in [`PrescribedTrajectory`]. A step
+/// ends on the incoming side of each reported transition, then the
+/// next step starts with the outgoing attitude. Accepted endpoint samples
+/// select the outgoing attitude.
 ///
 /// # Errors
 ///
 /// Returns an error when the end epoch does not advance, the step budget is
-/// exhausted, or a stage evaluation fails.
+/// exhausted, the attitude does not cover the span, its boundaries are
+/// invalid, or a stage evaluation fails.
 pub fn propagate_prescribed_orbit<B, P, L>(
     initial_motion: &OrbitState<Geocentric, ICRS>,
     end: Time<TT>,
@@ -1034,29 +1089,38 @@ pub fn propagate_prescribed_orbit<B, P, L>(
 ) -> Result<PrescribedOrbitTrajectory<B, P, L>, AttitudeError>
 where
     B: ReferenceFrame,
-    P: Provider<B, ICRS, TT>,
+    P: AttitudeTrajectory<B, ICRS, TT>,
     L: Fn(
         &OrbitState<Geocentric, ICRS>,
         &State<B, ICRS, TT>,
     ) -> Result<Loads<B, ICRS>, PrincipiaError>,
 {
-    let record = |motion: &_| {
-        let motion: &OrbitState<Geocentric, ICRS> = motion;
-        let attitude = evaluate(&provider, motion.epoch)?;
+    let record = |motion: &OrbitState<Geocentric, ICRS>| {
+        let attitude = provider.attitude_at(motion.epoch, EventSide::Right)?;
         CoupledSample::new(
             AttitudeKind::Prescribed,
             EventSide::Right,
             motion,
-            &attitude,
+            attitude.state(),
         )
     };
+    let start = initial_motion.epoch;
+    require_coverage(provider.validity(), start)?;
+    require_coverage(provider.validity(), end)?;
+    let mut boundaries = provider.attitude_boundaries();
+    if boundaries
+        .iter()
+        .any(|epoch| !crate::trajectory::is_finite(*epoch))
+        || boundaries.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(AttitudeError::InvalidBoundaries);
+    }
+    boundaries.retain(|epoch| start < *epoch && *epoch < end);
     let mut samples = Vec::new();
     samples.push(record(initial_motion)?);
     let mut motion = *initial_motion;
-    let validity = march(initial_motion.epoch, end, policy, |dt| {
-        motion = Vehicle::<B>::prescribed(mass, &motion, &provider, dt, |state, attitude| {
-            loads(state, attitude)
-        })?;
+    let validity = march(start, end, policy, &boundaries, |_, target| {
+        motion = prescribed_step(mass, &motion, &provider, target, &loads)?;
         samples.push(record(&motion)?);
         Ok(motion.epoch)
     })?;
@@ -1065,9 +1129,83 @@ where
         policy,
         samples,
         validity,
+        boundaries,
         provider,
         loads,
     })
+}
+
+/// Keep Principia's stage attitude and integration endpoint on the same
+/// side of a transition. Preserve any typed provider failure across the
+/// Principia error boundary.
+fn prescribed_step<B, P, L>(
+    mass: Mass,
+    motion: &OrbitState<Geocentric, ICRS>,
+    provider: &P,
+    end: Time<TT>,
+    loads: L,
+) -> Result<OrbitState<Geocentric, ICRS>, AttitudeError>
+where
+    B: ReferenceFrame,
+    P: AttitudeTrajectory<B, ICRS, TT>,
+    L: Fn(
+        &OrbitState<Geocentric, ICRS>,
+        &State<B, ICRS, TT>,
+    ) -> Result<Loads<B, ICRS>, PrincipiaError>,
+{
+    use core::cell::RefCell;
+
+    struct StepAttitude<'a, P> {
+        provider: &'a P,
+        end: Time<TT>,
+        stage_end: Time<TT>,
+        failure: RefCell<Option<AttitudeError>>,
+    }
+
+    impl<B, P> Provider<B, ICRS, TT> for StepAttitude<'_, P>
+    where
+        B: ReferenceFrame,
+        P: AttitudeTrajectory<B, ICRS, TT>,
+    {
+        fn sample(&self, epoch: Time<TT>) -> Result<State<B, ICRS, TT>, PrincipiaError> {
+            let (at, side) = if epoch == self.stage_end {
+                (self.end, EventSide::Left)
+            } else {
+                (epoch, EventSide::Right)
+            };
+            let sample = self.provider.attitude_at(at, side).map_err(|error| {
+                self.failure.replace(Some(error));
+                PrincipiaError::InvalidParameter {
+                    reason: "prescribed attitude stage failed",
+                }
+            })?;
+            let state = sample.state();
+            if state.epoch() != at {
+                return Err(PrincipiaError::InvalidParameter {
+                    reason: "stale attitude",
+                });
+            }
+            // The interval is represented by an f64 duration inside Principia.
+            // If that duration rounds, evaluate the attitude at the exact
+            // boundary while keeping the stage's internally expected epoch.
+            State::new(epoch, state.basis(), state.rate(), state.acceleration())
+        }
+    }
+
+    let dt = end - motion.epoch;
+    let stage = StepAttitude {
+        provider,
+        end,
+        stage_end: motion.epoch + dt,
+        failure: RefCell::new(None),
+    };
+    let result = Vehicle::<B>::prescribed(mass, motion, &stage, dt, loads);
+    if let Some(error) = stage.failure.into_inner() {
+        return Err(error);
+    }
+    let mut motion = result?;
+    motion.epoch = end;
+    Ok(motion)
 }
 
 /// Two-body gravity plus a caller-supplied body wrench.
@@ -1229,7 +1367,8 @@ fn march<S: ContinuousScale>(
     start: Time<S>,
     end: Time<S>,
     policy: IntegrationPolicy,
-    mut advance: impl FnMut(Seconds) -> Result<Time<S>, AttitudeError>,
+    boundaries: &[Time<S>],
+    mut advance: impl FnMut(Seconds, Time<S>) -> Result<Time<S>, AttitudeError>,
 ) -> Result<Validity<S>, AttitudeError> {
     let validity = Validity::new(start, end).map_err(|error| match error {
         ValidityError::Reversed => AttitudeError::NotAdvancing,
@@ -1240,14 +1379,23 @@ fn march<S: ContinuousScale>(
     }
     let mut epoch = start;
     let mut steps = 0;
-    while epoch < end {
-        if steps == policy.max_steps {
-            return Err(AttitudeError::StepBudgetExhausted {
-                max_steps: policy.max_steps,
-            });
+    for limit in boundaries.iter().copied().chain(core::iter::once(end)) {
+        while epoch < limit {
+            if steps == policy.max_steps {
+                return Err(AttitudeError::StepBudgetExhausted {
+                    max_steps: policy.max_steps,
+                });
+            }
+            let remaining = limit - epoch;
+            let dt = remaining.min(policy.step);
+            let target = if dt == remaining { limit } else { epoch + dt };
+            let reached = advance(dt, target)?;
+            if reached <= epoch {
+                return Err(AttitudeError::NotAdvancing);
+            }
+            epoch = reached;
+            steps += 1;
         }
-        epoch = advance((end - epoch).min(policy.step))?;
-        steps += 1;
     }
     Ok(validity)
 }

@@ -6,11 +6,8 @@
 //! Every consumer of [`crate::trajectory`] accepts [`TlePropagator`] through
 //! these implementations, so no consumer depends on SGP4.
 //!
-//! The propagator is **not** an
-//! [`InstantaneousTrajectory`](crate::trajectory::InstantaneousTrajectory): it
-//! evaluates a theory fitted to two-line elements. It has no sharp validity
-//! limit either, so it does not implement
-//! [`FiniteTrajectory`](crate::trajectory::FiniteTrajectory).
+//! The Cartesian reconstruction follows the SGP4/TLE model. The propagator
+//! has no sharp coverage limit and accuracy degrades away from the TLE epoch.
 //!
 //! ## Time scales
 //!
@@ -28,11 +25,8 @@
 //! v_max = 1.02 · sqrt(μ (1 + e) / (a (1 − e)))
 //! ```
 //!
-//! The 1-2 % margins cover the difference between Kozai and Brouwer mean
-//! motion, short-period J2 oscillations and moderate drag decay.  They are a
-//! conservative engineering envelope, not a rigorous bound for arbitrarily
-//! decaying elements; the search verifies them against the sampled geometry
-//! and reports a violation as an error.
+//! The empirical margins approximate short-period and moderate decay
+//! effects. This estimate carries no interval-wide guarantee.
 
 use principia::DynamicsState;
 
@@ -41,10 +35,10 @@ use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
 use crate::coordinates::frames::TEME;
 use crate::qtty::unit::{Kilometer, Second};
-use crate::qtty::{Days, Kilometers, KmPerSecond, Quantity};
+use crate::qtty::{Days, Kilometers, KmPerSecond, Quantity, Seconds};
 use crate::time::{Time, JD, TT, UTC};
 use crate::trajectory::{
-    BoundedTrajectory, GeocentricTrajectory, OrbitMotionBounds, StateTrajectory,
+    GeocentricTrajectory, MotionBoundsEstimate, OrbitMotionBoundsError, StateTrajectory,
 };
 
 #[cfg(not(feature = "std"))]
@@ -70,18 +64,31 @@ impl GeocentricTrajectory for TlePropagator {
 }
 
 impl StateTrajectory for TlePropagator {
+    /// Evaluate the kinematic state using a centered 0.5 s TT stencil of the
+    /// SGP4 position. The derivative is second-order in the stencil width
+    /// on smooth arcs. It requires coverage of the entire stencil. Use
+    /// [`Self::propagate_at`] to obtain the conventional SGP4 velocity output.
     fn state_at(&self, epoch: Time<TT>) -> Result<DynamicsState<TT, Geocentric, TEME>, Sgp4Error> {
-        let state = teme_state(self, epoch)?;
+        let h = Seconds::new(0.25);
+        let before = self.position_at(epoch - h)?;
+        let position = self.position_at(epoch)?;
+        let after = self.position_at(epoch + h)?;
         Ok(DynamicsState::new(
             epoch,
-            *state.position(),
-            *state.velocity(),
+            position,
+            (after - before).div_quantity(h * 2.0),
         ))
     }
 }
 
-impl BoundedTrajectory for TlePropagator {
-    fn motion_bounds(&self) -> OrbitMotionBounds {
+impl TlePropagator {
+    /// Estimate geocentric radius and speed from the TLE mean elements.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OrbitMotionBoundsError`] if the estimate cannot be represented
+    /// as finite positive values.
+    pub fn motion_bounds_estimate(&self) -> Result<MotionBoundsEstimate, OrbitMotionBoundsError> {
         let e = self.eccentricity().value().clamp(0.0, 0.999_9);
         let period = Days::new(1.0 / self.mean_motion().value());
         let n = core::f64::consts::TAU / period.to::<Second>().value();
@@ -89,12 +96,10 @@ impl BoundedTrajectory for TlePropagator {
         let r_min = 0.99 * a * (1.0 - e);
         let r_max = 1.01 * a * (1.0 + e);
         let v_max = 1.02 * (MU_KM3_S2 * (1.0 + e) / (a * (1.0 - e))).sqrt();
-        OrbitMotionBounds::new(
-            period,
+        MotionBoundsEstimate::new(
             Kilometers::new(r_min),
             Kilometers::new(r_max),
             Quantity::<KmPerSecond>::new(v_max),
         )
-        .expect("TLE mean elements validated at propagator construction")
     }
 }

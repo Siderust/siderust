@@ -39,6 +39,7 @@ use crate::ephemeris::EphemerisError;
 use crate::qtty::*;
 use crate::time::{JulianDate, TDB};
 use affn::{Displacement, Velocity};
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -431,7 +432,7 @@ impl DynSegmentDescriptor {
 struct StackedSegment {
     start_et: f64,
     end_et: f64,
-    descriptor: DynSegmentDescriptor,
+    descriptor: Arc<DynSegmentDescriptor>,
 }
 
 /// All SPK segments for one target/center pair, with later segments preferred.
@@ -454,7 +455,7 @@ impl DynSegmentStack {
             segments: vec![StackedSegment {
                 start_et,
                 end_et,
-                descriptor,
+                descriptor: Arc::new(descriptor),
             }],
         }
     }
@@ -465,22 +466,18 @@ impl DynSegmentStack {
         Self::single(DynSegmentDescriptor::from_spk(seg), start_et, end_et)
     }
 
-    /// Collect every indexed segment for a NAIF target/center pair.
-    pub(crate) fn for_indexed_pair(
-        indexed: &[crate::formats::spice::spk::IndexedSegmentData],
-        target_id: i32,
-        center_id: i32,
+    pub(crate) fn from_descriptors(
+        descriptors: impl Iterator<Item = (f64, f64, Arc<DynSegmentDescriptor>)>,
     ) -> Self {
-        let segments = indexed
-            .iter()
-            .filter(|s| s.target_id == target_id && s.center_id == center_id)
-            .map(|s| StackedSegment {
-                start_et: s.start_et,
-                end_et: s.end_et,
-                descriptor: DynSegmentDescriptor::from_spk(&s.data),
-            })
-            .collect();
-        Self { segments }
+        Self {
+            segments: descriptors
+                .map(|(start_et, end_et, descriptor)| StackedSegment {
+                    start_et,
+                    end_et,
+                    descriptor,
+                })
+                .collect(),
+        }
     }
 
     #[inline]
@@ -643,7 +640,8 @@ mod tests {
                 data: seg(900.0),
             },
         ];
-        let stack = DynSegmentStack::for_indexed_pair(&indexed, 10, 0);
+        let kernel = crate::formats::spice::SpkKernelSet::from_indexed_segments(indexed);
+        let stack = kernel.segment_stack(10, 0);
         let et = 250.0 * SECONDS_PER_DAY;
         let pos = stack.try_position_et(et).unwrap();
         assert!((pos.x().value() - 900.0).abs() < 1.0e-6);

@@ -149,7 +149,9 @@ pub use provider::AltitudeProvider;
 // Re-exports: Fallible providers and orbital targets
 // ---------------------------------------------------------------------------
 
-pub use orbital::{LookAngles, OrbitalAltitudeError, OrbitalAltitudeTarget};
+pub use orbital::{
+    InvalidOrbitalSearchStep, LookAngles, OrbitalAltitudeError, OrbitalAltitudeTarget,
+};
 pub use try_provider::{
     try_above_threshold, try_altitude_ranges, try_below_threshold, try_crossings, try_culminations,
     TryAltitudeEventsExt, TryAltitudeProvider,

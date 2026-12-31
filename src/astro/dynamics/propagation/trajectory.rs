@@ -14,11 +14,11 @@ use crate::astro::dynamics::errors::DynamicsError;
 use crate::astro::dynamics::state::OrbitState;
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
-use crate::coordinates::frames::{ReferenceFrame, GCRS};
+use crate::coordinates::frames::GCRS;
 use crate::qtty::{unit::Kilometer, Second};
 use crate::time::{Time, TT};
 use crate::trajectory::{
-    FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory, StateTrajectory, Validity,
+    FiniteTrajectory, GeocentricTrajectory, NonRotatingFrame, StateTrajectory, Validity,
     ValidityError,
 };
 
@@ -29,8 +29,8 @@ pub enum NumericalTrajectoryError {
     /// The initial epoch or the requested duration does not form an interval.
     #[error("numerical trajectory span: {0}")]
     Span(#[from] ValidityError),
-    /// The node spacing is not finite and strictly positive.
-    #[error("numerical trajectory node spacing {spacing} must be finite and > 0")]
+    /// The node spacing is invalid or cannot advance the epoch.
+    #[error("numerical trajectory node spacing {spacing} must be finite, positive, and advance the epoch")]
     NodeSpacing {
         /// Rejected spacing.
         spacing: Second,
@@ -57,14 +57,12 @@ pub enum NumericalTrajectoryError {
 /// spacing, which only trades memory against evaluation cost.
 ///
 /// The trajectory borrows its propagator. It provides no motion bounds,
-/// because arbitrary force models do not have them: pass explicit
-/// [`OrbitMotionBounds`](crate::trajectory::OrbitMotionBounds), for example
-/// from [`OrbitMotionBounds::from_states`](crate::trajectory::OrbitMotionBounds::from_states)
-/// on [`nodes`](Self::nodes), to search for events.
+/// because arbitrary force models do not have them. Use a caller-justified
+/// envelope or an explicitly heuristic search for events.
 pub struct NumericalTrajectory<'p, I, F = GCRS, FM = principia::TwoBody>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     propagator: &'p Propagator<I, Geocentric, F, FM>,
@@ -75,7 +73,7 @@ where
 impl<I, F, FM> fmt::Debug for NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -89,7 +87,7 @@ where
 impl<I, F, FM> Propagator<I, Geocentric, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     /// Integrate `state` over `duration` and keep the result as a trajectory
@@ -150,6 +148,11 @@ where
         let mut index = 1.0;
         while node.epoch < validity.end() {
             let target = (state.epoch + node_spacing * index).min(validity.end());
+            if target <= node.epoch {
+                return Err(NumericalTrajectoryError::NodeSpacing {
+                    spacing: node_spacing,
+                });
+            }
             node = self.propagate(node, target - node.epoch)?;
             node.epoch = target;
             nodes.push(node);
@@ -166,7 +169,7 @@ where
 impl<I, F, FM> NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     /// Integrated states in time order. The first is the initial state and
@@ -180,7 +183,7 @@ where
 impl<I, F, FM> GeocentricTrajectory for NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     type Frame = F;
@@ -197,7 +200,7 @@ where
 impl<I, F, FM> StateTrajectory for NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     fn state_at(&self, epoch: Time<TT>) -> Result<OrbitState<Geocentric, F>, Self::Error> {
@@ -221,20 +224,12 @@ where
 impl<I, F, FM> FiniteTrajectory for NumericalTrajectory<'_, I, F, FM>
 where
     I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
+    F: NonRotatingFrame,
     FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
 {
     fn validity(&self) -> Validity<TT> {
         self.validity
     }
-}
-
-impl<I, F, FM> InstantaneousTrajectory for NumericalTrajectory<'_, I, F, FM>
-where
-    I: AdaptiveStepper<DynamicsContext, TT, Geocentric, F>,
-    F: ReferenceFrame,
-    FM: AccelerationModel<DynamicsContext, TT, Geocentric, F>,
-{
 }
 
 #[cfg(test)]

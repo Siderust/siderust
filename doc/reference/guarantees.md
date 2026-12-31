@@ -31,17 +31,23 @@ provider can deliver. Consumers require only the traits that they use.
 
 - `GeocentricTrajectory` gives a position at a TT epoch, or an error. A
   product with a coverage interval does not extrapolate. SGP4 has no fixed
-  limit and loses accuracy away from the TLE epoch.
+  limit and loses accuracy away from the TLE epoch. Providers that report
+  position jumps expose both limits for interval searches.
 - `StateTrajectory` adds the derivative of the position in the same frame.
-  `InFrame` and `KeplerTrajectory` accept only quasi-inertial axes, because
-  an Earth-fixed velocity needs the frame-rate term.
+  `InFrame` includes the frame-rate transport for supported date-dependent
+  celestial rotations and preserves the center. `KeplerTrajectory` and the
+  numerical propagation facade require non-rotating axes.
 - `FiniteTrajectory` reports its closed validity interval.
-  `PiecewiseTrajectory` also reports its segments, and `state_on` selects a
-  side at a maneuver or switching boundary.
-- `InstantaneousTrajectory` marks a state for which a physical load can be
-  evaluated. SGP4 and DSST products do not implement it.
-- `BoundedTrajectory` supplies the speed and acceleration limits that event
-  searches need to avoid missed roots.
+  `PiecewiseTrajectory` exposes its continuous segments. `state_on` selects a
+  side at a maneuver or switching boundary, and `boundaries` reports epochs
+  at which a state or its derivatives may jump.
+- Pointwise physical loads use the supplied Cartesian state. Its fidelity
+  depends on the trajectory model. Propagator-specific feedback models
+  govern whether a load can participate in integration.
+- `BoundedTrajectory` supplies a conservative radius and speed envelope.
+  Search completeness also depends on the observable, rotation model and
+  numerical resolution. A `MotionBoundsEstimate` can only select a
+  heuristic search.
 
 ## Runtime kernel selection
 

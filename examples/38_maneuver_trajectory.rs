@@ -19,7 +19,7 @@ use siderust::{
     },
     qtty::{Kilograms, Second},
     tempoch::{Time, TT},
-    trajectory::{EventSide, FiniteTrajectory, PiecewiseTrajectory},
+    trajectory::{EventSide, FiniteTrajectory, PiecewiseTrajectory, StateTrajectory},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

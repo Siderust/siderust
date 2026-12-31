@@ -17,7 +17,6 @@ use siderust::{
         AltitudeModel, AtmosphereRotation, DynamicsError, ProviderKind,
     },
     astro::eop::NullEop,
-    astro::sgp4::TlePropagator,
     coordinates::centers::Geocentric,
     ephemeris::Vsop87Ephemeris,
     mission::environment::{
@@ -40,16 +39,13 @@ use siderust::{
         DynamicsState,
     },
     qtty::{
-        unit::{Kilogram, Meter},
+        unit::{Kilogram, Kilometer, Meter},
         DragCoefficient, KilogramsPerCubicMeter, Kilometers, MetersPerSecondSquared, Pascals,
         Quantity, Seconds, SquareMeters, SrpCoefficient,
     },
     tempoch::{Time, TT},
-    trajectory::{InstantaneousTrajectory, StateTrajectory},
+    trajectory::GeocentricTrajectory,
 };
-
-mod support;
-use support::implements;
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
 struct Bus;
@@ -66,6 +62,20 @@ fn leo() -> Motion {
         Position::new(7_000.0, 0.0, 0.0),
         siderust::principia::state::Velocity::new(0.0, 7.5, 0.0),
     )
+}
+
+struct FixedPosition(Position<Geocentric, ICRS, Kilometer>);
+
+impl GeocentricTrajectory for FixedPosition {
+    type Frame = ICRS;
+    type Error = core::convert::Infallible;
+
+    fn position_at(
+        &self,
+        _: Time<TT>,
+    ) -> Result<Position<Geocentric, ICRS, Kilometer>, Self::Error> {
+        Ok(self.0)
+    }
 }
 
 fn identity() -> Fixed<Bus, ICRS> {
@@ -132,21 +142,70 @@ fn missing_atmosphere_is_rejected() {
         err,
         EnvironmentError::Dynamics(DynamicsError::MissingProvider(ProviderKind::Atmosphere))
     ));
+    let err = drag_wrench(
+        &state,
+        &identity(),
+        epoch(),
+        &inputs,
+        DragCoefficient::new(2.2),
+        &[],
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        EnvironmentError::Dynamics(DynamicsError::MissingProvider(ProviderKind::Atmosphere))
+    ));
 }
 
 #[test]
-fn dsst_and_sgp4_are_rejected() {
-    // Facet loads require `InstantaneousTrajectory`. SGP4 and DSST provide
-    // position and velocity, but from a mean theory, so they lack it.
-    assert!(implements!(Motion: InstantaneousTrajectory));
-    assert!(implements!(TlePropagator: StateTrajectory));
-    assert!(!implements!(TlePropagator: InstantaneousTrajectory));
-    #[cfg(feature = "dsst")]
-    {
-        use siderust::astro::dsst::DsstTrajectory;
-        assert!(implements!(DsstTrajectory<'static>: StateTrajectory));
-        assert!(!implements!(DsstTrajectory<'static>: InstantaneousTrajectory));
-    }
+#[cfg(feature = "dsst")]
+fn dsst_reconstruction_and_extracted_state_give_same_pointwise_drag_load() {
+    use siderust::apside::{conversion::Tolerance, dsst::Integration};
+    use siderust::astro::dsst::{DsstTrajectory, DsstTrajectoryPolicy};
+    use siderust::qtty::Radians;
+    use siderust::trajectory::StateTrajectory;
+
+    let tolerance = Tolerance {
+        axis: Kilometers::new(1.0e-8),
+        eccentricity: 1.0e-12,
+        inclination: 1.0e-12,
+        longitude: Radians::new(1.0e-12),
+    };
+    let policy = DsstTrajectoryPolicy::new(
+        Integration {
+            tolerance,
+            minimum: Seconds::new(1.0e-6),
+            maximum: Seconds::new(60.0),
+            steps: 100,
+            rejections: 10,
+        },
+        tolerance,
+        12,
+    );
+    let atmosphere = ConstantDensity {
+        rho: KilogramsPerCubicMeter::new(1.0e-12),
+    };
+    let gravity = TwoBodyEarth;
+    let magnetic = EarthTiltedDipole::delta_t();
+    let ephemeris = Vsop87Ephemeris;
+    let inputs = inputs(&atmosphere, &gravity, &magnetic, &ephemeris);
+    let trajectory = DsstTrajectory::from_osculating(&[], &leo(), gravity.mu(), policy).unwrap();
+    let at = epoch() + Seconds::new(30.0);
+    let state = trajectory.state_at(at).unwrap();
+    let attitude = identity();
+    let cd = DragCoefficient::new(2.2);
+    let facets = [panel(Direction::new(0.0, 1.0, 0.0).unwrap(), 1.0)];
+    let from_trajectory = drag_wrench(&trajectory, &attitude, at, &inputs, cd, &facets).unwrap();
+    let from_state = drag_wrench(&state, &attitude, at, &inputs, cd, &facets).unwrap();
+    assert_eq!(
+        from_trajectory.force.as_array(),
+        from_state.force.as_array()
+    );
+    assert_eq!(
+        from_trajectory.torque.as_array(),
+        from_state.torque.as_array()
+    );
+    assert!(from_trajectory.force.y().value() < 0.0);
 }
 
 #[test]
@@ -272,8 +331,9 @@ fn radiation_wrench_is_zero_on_the_back_face() {
         .unwrap(),
         0.0,
     )];
+    let position = FixedPosition(leo().position);
     let lit = radiation_wrench::<Bus, NoEclipse>(
-        &leo(),
+        &position,
         &identity(),
         epoch(),
         &inputs,
@@ -282,7 +342,7 @@ fn radiation_wrench_is_zero_on_the_back_face() {
     )
     .unwrap();
     let dark = radiation_wrench::<Bus, NoEclipse>(
-        &leo(),
+        &position,
         &identity(),
         epoch(),
         &inputs,
@@ -365,7 +425,14 @@ fn magnetic_torque_follows_m_cross_b() {
     let ephemeris = Vsop87Ephemeris;
     let inputs = inputs(&atmosphere, &gravity, &magnetic, &ephemeris);
     let dipole = Dipole::<Bus>::new(Quantity::new(1.0), Quantity::new(0.0), Quantity::new(0.0));
-    let torque = magnetic_torque(&leo(), &identity(), epoch(), &inputs, dipole).unwrap();
+    let torque = magnetic_torque(
+        &FixedPosition(leo().position),
+        &identity(),
+        epoch(),
+        &inputs,
+        dipole,
+    )
+    .unwrap();
     let field = magnetic.field(epoch(), leo().position).unwrap();
     let expected_z = dipole.x().value() * field.y().value();
     assert!((torque.z().value() - expected_z).abs() < 1.0e-12);

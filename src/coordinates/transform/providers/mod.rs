@@ -53,7 +53,7 @@ use crate::coordinates::frames::{
     CIRS, ECEF, EME2000, FK4B1950, GCRS as GCRSFrame, ICRF, ICRS, ITRF, TEME, TIRS,
 };
 use crate::coordinates::transform::context::{AstroContext, TransformContext};
-use crate::ephemeris::Ephemeris;
+use crate::ephemeris::DynEphemeris;
 use crate::qtty::{CipCoordinates, Radians};
 use crate::time::JulianDate;
 use affn::Rotation3;
@@ -101,14 +101,14 @@ pub trait FrameRotationProvider<F1, F2> {
 /// canonical unit of the ephemeris providers.
 pub trait CenterShiftProvider<C1, C2, F> {
     /// Computes a translation, preserving unavailable-capability and evaluation errors.
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<[crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3], CenterShiftError>;
 
     /// Computes a translation, panicking if the selected backend cannot supply it.
     /// Use [`Self::try_shift`] to handle missing data or evaluation errors.
-    fn shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3] {
@@ -117,7 +117,7 @@ pub trait CenterShiftProvider<C1, C2, F> {
 }
 
 /// Failure to obtain a center translation from the selected ephemeris.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum CenterShiftError {
     /// A fundamental body state could not be evaluated.
@@ -189,7 +189,7 @@ where
     F: affn::ReferenceFrame,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
         _ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -248,7 +248,7 @@ fn add_shifts(lhs: AuShift, rhs: AuShift) -> AuShift {
 
 /// Returns `shift(C1→C2)` by negating `shift(C2→C1)`.
 #[inline]
-fn try_inverse_shift<C1, C2, F, Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+fn try_inverse_shift<C1, C2, F, Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
     jd: JulianDate,
     ctx: &AstroContext<Eph, Eop>,
 ) -> Result<AuShift, CenterShiftError>
@@ -262,7 +262,7 @@ where
 
 /// Composes two center shifts: `C1 → CM → C2`.
 #[inline]
-fn try_compose_shift<C1, CM, C2, F, Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+fn try_compose_shift<C1, CM, C2, F, Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
     jd: JulianDate,
     ctx: &AstroContext<Eph, Eop>,
 ) -> Result<AuShift, CenterShiftError>
@@ -393,7 +393,7 @@ macro_rules! impl_reverse_center_shifts {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -407,7 +407,7 @@ macro_rules! impl_reverse_center_shifts {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -421,7 +421,7 @@ macro_rules! impl_reverse_center_shifts {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -435,7 +435,7 @@ macro_rules! impl_reverse_center_shifts {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -449,7 +449,7 @@ macro_rules! impl_reverse_center_shifts {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -469,7 +469,7 @@ macro_rules! impl_reverse_center_shifts_without_geocentric {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -483,7 +483,7 @@ macro_rules! impl_reverse_center_shifts_without_geocentric {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -497,7 +497,7 @@ macro_rules! impl_reverse_center_shifts_without_geocentric {
             (): FrameRotationProvider<EclipticMeanJ2000, F>,
         {
             #[inline]
-            fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+            fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
                 jd: JulianDate,
                 ctx: &AstroContext<Eph, Eop>,
             ) -> Result<AuShift, CenterShiftError> {
@@ -551,7 +551,7 @@ pub fn center_shift_with<C1, C2, F, Ctx>(
 ) -> [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3]
 where
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
     (): CenterShiftProvider<C1, C2, F>,
 {
     <() as CenterShiftProvider<C1, C2, F>>::shift::<Ctx::Eph, Ctx::Eop, Ctx::Nut>(
@@ -569,7 +569,7 @@ pub fn center_shift_as<C1, C2, F, Nut, Eph, Eop>(
 ) -> [crate::qtty::Quantity<crate::qtty::AstronomicalUnit>; 3]
 where
     Nut: NutationModel,
-    Eph: Ephemeris,
+    Eph: DynEphemeris,
     Eop: EopProvider,
     (): CenterShiftProvider<C1, C2, F>,
 {

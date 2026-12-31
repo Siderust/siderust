@@ -117,7 +117,7 @@ reproduction pin, independent of the project's minimum compiler policy.
 | `thumbv7em-none-eabihf` (Cortex-M) | Compact only, full pair, full pair plus serde and atmosphere | All three library checks passed. CI additionally checks the full pair with each option separately. |
 | `riscv32imac-unknown-none-elf` | Compact only | Library checked locally. The offline firmware also runs in QEMU. |
 | `riscv32imc-unknown-none-elf` (ESP32-C3) | Core firmware | Linked with the ESP32-C3 runtime and linker layout. Board execution is unverified. Compact Siderust remains unsupported with this lockfile because `spin 0.12.3` needs atomic compare-and-swap. |
-| `xtensa-esp32-none-elf` | [Compact ESP32 harness](../../scripts/compact-esp32) | Experimental. Needs Espressif Rust with build-std for core and alloc. No verified toolchain or run in this snapshot. Its null global allocator still supplies an allocator. |
+| `xtensa-esp32-none-elf` | [Compact ESP32 harness](../../scripts/compact-esp32) | Requires Espressif Rust with build-std for core and alloc. Build and execution are unverified in this snapshot. Its null global allocator still supplies an allocator. |
 
 Here “full pair” means `full-ephemeris,full-nutation`. Every explicit
 selection in this table disables defaults. The library checks stop before

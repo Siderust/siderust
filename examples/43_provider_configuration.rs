@@ -8,11 +8,14 @@
 //! and the same Earth-orientation provider serves the ground-station view.
 //! A provider that was not configured is reported by name.
 //!
-//! Every model is offline: VSOP87/ELP2000, an exponential atmosphere, a
-//! degree-4 gravity field and zero Earth-orientation corrections, which is an
-//! explicit choice here (`NullEop`) and never a fallback.
+//! The default ephemeris is offline VSOP87/ELP2000. This example also uses
+//! an exponential atmosphere, a degree-4 gravity field and explicit zero
+//! Earth-orientation corrections (`NullEop`).
 //!
-//! Run with: `cargo run --example 43_provider_configuration`
+//! Run with `cargo run --example 43_provider_configuration`.
+//! Add `-- /path/to/de440.bsp` to use an existing ICRF-realized BSP with
+//! coverage over JD 2461048.5 TT and the next 90 minutes. The included
+//! `tests/fixtures/lunar_de440/excerpt.bsp` covers this demonstration.
 
 #![allow(clippy::print_stdout)]
 
@@ -30,13 +33,16 @@ use siderust::astro::dynamics::propagation::{Dop853Propagator, PropagatorConfig}
 use siderust::astro::dynamics::state::{Position, Velocity};
 use siderust::astro::dynamics::{
     AltitudeModel, AtmosphereRotation, DynamicsContext, DynamicsError, OrbitState, ProviderKind,
-    GM_EARTH, OMEGA_EARTH_RAD_S,
+    SharedEphemeris, OMEGA_EARTH_RAD_S,
 };
 use siderust::astro::eop::{EopProvider, NullEop};
 use siderust::coordinates::centers::Geodetic;
 use siderust::coordinates::frames::{ECEF, GCRS, ICRS};
-use siderust::coordinates::transform::context::DefaultEphemeris;
-use siderust::ephemeris::Vsop87Ephemeris;
+use siderust::coordinates::observation::{
+    observe_solar_system, ObservationCenter, ObservationClass, ObservationRequest,
+    SolarSystemTarget,
+};
+use siderust::ephemeris::{RuntimeEphemeris, Vsop87Ephemeris};
 use siderust::event::altitude::OrbitalAltitudeTarget;
 use siderust::mission::environment::{
     drag_wrench, radiation_wrench, EarthRotation, EnvironmentInputs, GravityFrame,
@@ -48,7 +54,7 @@ use siderust::principia::Dop853;
 use siderust::qtty::{
     AreaToMass, Degrees, DragCoefficient, Kilometers, Meters, Second, SquareMeters, SrpCoefficient,
 };
-use siderust::trajectory::{InFrame, OrbitMotionBounds};
+use siderust::trajectory::InFrame;
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
 struct Bus;
@@ -56,8 +62,13 @@ struct Bus;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Configure every provider once.
     let eop: Arc<dyn EopProvider + Send + Sync> = Arc::new(NullEop);
+    let ephemeris: SharedEphemeris = match std::env::args_os().nth(1) {
+        Some(path) => Arc::new(RuntimeEphemeris::from_bsp(path)?),
+        None => Arc::new(Vsop87Ephemeris),
+    };
+    let transforms = AstroContext::from_providers(ephemeris.clone(), eop.clone());
     let context = DynamicsContext::builder()
-        .with_ephemeris(Arc::new(Vsop87Ephemeris))
+        .with_ephemeris(ephemeris)
         .with_atmosphere(Arc::new(ExponentialAtmosphere::LEO_500KM))
         .with_gravity(Arc::new(LowDegreeEarth))
         .with_eop(eop.clone())
@@ -78,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.clone(),
         context.clone(),
     );
-    let epoch: Time<TT> = JulianDate::new(2_460_310.5).into();
+    let epoch: Time<TT> = JulianDate::new(2_461_048.5).into();
     let state = OrbitState::new(
         epoch,
         Position::new(6_778.0, 0.0, 0.0),
@@ -101,7 +112,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Kilometers::new(AU_IN_KM),
     )
     .with_context(&context);
-    let transforms = AstroContext::<DefaultEphemeris, _>::from_eop(eop.clone());
     let icrs = InFrame::<ICRS, _, _>::new(&orbit, &transforms);
     let attitude = Fixed::<Bus, ICRS>(BasisChange::new(Rotation3::try_from_matrix([
         [1., 0., 0.],
@@ -136,8 +146,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 4. View it from the ground with the same Earth orientation.
-    let bounds = OrbitMotionBounds::from_states(orbit.nodes(), GM_EARTH, 1.05)?;
-    let target = OrbitalAltitudeTarget::from_parts(&orbit, bounds, eop);
+    let target = OrbitalAltitudeTarget::heuristic(&orbit, eop, Second::new(30.0))?;
     let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.))?;
     let look = target.try_look_angles_at(&station, epoch.to::<MJD>())?;
     println!(
@@ -146,7 +155,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         look.range.to::<siderust::qtty::unit::Kilometer>(),
     );
 
-    // 5. A missing provider is an error that names it, never a zero force.
+    // 5. Observe the Sun with the same ephemeris used by the forces and loads.
+    let observation = observe_solar_system(
+        SolarSystemTarget::Sun,
+        &ObservationRequest::new(
+            epoch.to::<JD>(),
+            ObservationCenter::Topocentric(station),
+            ObservationClass::Geometric,
+            &transforms,
+        ),
+    )?;
+    if let Some(horizon) = observation.horizontal {
+        println!("Solar altitude from Barcelona: {:.1}", horizon.alt());
+    }
+
+    // 6. A missing provider is an error that names it, never a zero force.
     let incomplete = DynamicsContext::builder()
         .with_gravity(Arc::new(LowDegreeEarth))
         .build();

@@ -76,7 +76,7 @@ use crate::ephemeris::DynEphemeris;
 use crate::qtty::{
     unit::Kilometer, GravitationalParameter, KilogramsPerCubicMeter, Kilometers, Pascals,
 };
-use crate::time::{JulianDate, Time, JD, TT, UTC};
+use crate::time::{JulianDate, Time, JD, TT};
 
 mod trajectory;
 pub use trajectory::{DsstTrajectory, DsstTrajectoryError, DsstTrajectoryPolicy};
@@ -317,7 +317,7 @@ pub fn tesseral_spin<E: EopProvider>(
     if !speed.is_finite() || speed.value() == 0.0 || !band.is_finite() || band.value() <= 0.0 {
         return Err(ContextError::InvalidSpin { speed, band });
     }
-    let values = eop.try_eop_at(jd.to::<UTC>())?;
+    let values = crate::astro::eop::strict_eop_at_tt(eop, jd)?;
     let era = earth_rotation_angle(jd_ut1_from_tt_eop(jd, &values));
     Ok(Spin {
         epoch,

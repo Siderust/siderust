@@ -33,11 +33,19 @@ samples use geocentric ICRS axes and TT.
 
 ## Event sides
 
-Apside switching programs can jump at a dated or orbital event. At that
-epoch [`EventSide::Left`](../../src/trajectory/validity.rs) selects the
-incoming law and [`EventSide::Right`](../../src/trajectory/validity.rs)
-selects the outgoing law. Continuous prescribed and dynamic arcs report
-the same sample on both sides. Interpolation never crosses a switch.
+Apside switching programs can jump at a dated or orbital event.
+[`EventSide::Left`](../../src/trajectory/validity.rs) selects the incoming
+law and orbital state. [`EventSide::Right`](../../src/trajectory/validity.rs)
+selects the outgoing law and state. A continuous attitude has the same limit
+on both sides. Use the resulting one-epoch attitude sample as the provider
+for a sensor or load query that requires a particular side.
+
+Prescribed-orbit integration takes an `AttitudeTrajectory` and restarts at
+each of its `attitude_boundaries()`. Its last integration stage on the
+incoming arc uses the left attitude. The first stage on the outgoing arc
+uses the right attitude. `sample_at` accepts either side at the same
+boundary. Wrap a continuous Principia law in `PrescribedTrajectory` with its
+declared validity; bind planned changes with `SwitchingTrajectory`.
 
 ## Shared consumers
 

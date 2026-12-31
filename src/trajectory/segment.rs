@@ -9,8 +9,8 @@ use core::fmt;
 use principia::DynamicsState;
 
 use super::{
-    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory,
-    OrbitMotionBounds, PiecewiseTrajectory, StateTrajectory, Validity,
+    BoundedTrajectory, EventSide, FiniteTrajectory, GeocentricTrajectory, OrbitMotionBounds,
+    PiecewiseTrajectory, StateTrajectory, Validity,
 };
 use crate::coordinates::cartesian::Position;
 use crate::coordinates::centers::Geocentric;
@@ -181,5 +181,3 @@ impl<T: PiecewiseTrajectory + BoundedTrajectory> BoundedTrajectory for Segment<'
         self.trajectory.motion_bounds()
     }
 }
-
-impl<T: PiecewiseTrajectory + InstantaneousTrajectory> InstantaneousTrajectory for Segment<'_, T> {}

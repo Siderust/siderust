@@ -9,7 +9,7 @@
 //! Propagators differ in what they can state honestly: an interpolated
 //! ephemeris may know only positions, SGP4 knows TEME position and velocity,
 //! a maneuver plan has velocity jumps, and a mean-element theory reconstructs
-//! a state that must not drive attitude-dependent loads. The contracts below
+//! an osculating state for downstream analysis. The contracts below
 //! separate those capabilities so that a provider implements exactly what it
 //! can support and a consumer requires exactly what it needs.
 //!
@@ -19,21 +19,20 @@
 //! |-------|---------|------------------|
 //! | [`GeocentricTrajectory`] | Position at an epoch | Visibility, overflight, coverage |
 //! | [`StateTrajectory`] | Position **and** velocity at an epoch | Pointing, switching laws |
-//! | [`BoundedTrajectory`] | Conservative [`OrbitMotionBounds`] | Certified event search |
+//! | [`BoundedTrajectory`] | Conservative [`OrbitMotionBounds`] | Motion-bounded interval pruning |
 //! | [`FiniteTrajectory`] | Closed [`Validity`] interval | Planning windows |
 //! | [`PiecewiseTrajectory`] | Discontinuities and one-sided states | Maneuver analysis |
-//! | [`InstantaneousTrajectory`] | The state is an instantaneous Cartesian solution | Attitude-dependent loads |
 //!
-//! | Provider | Frame | Position | State | Bounds | Finite | Piecewise | Instantaneous |
-//! |----------|-------|:--:|:--:|:--:|:--:|:--:|:--:|
-//! | [`DynamicsState`](principia::DynamicsState) (its own epoch only) | any | ✓ | ✓ | | | | ✓ |
-//! | [`KeplerTrajectory`] | quasi-inertial | ✓ | ✓ | ✓ | | | ✓ |
-//! | [`TlePropagator`](crate::astro::sgp4::TlePropagator) (SGP4) | TEME | ✓ | ✓ | ✓ | | | |
-//! | `DsstTrajectory` (feature `dsst`) | ICRS | ✓ | ✓ | ✓ | | | |
-//! | [`NumericalTrajectory`](crate::astro::dynamics::propagation::NumericalTrajectory) | any | ✓ | ✓ | | ✓ | | ✓ |
-//! | [`ManeuverTrajectory`](crate::mission::maneuver::ManeuverTrajectory) | inertial | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-//! | [`CoupledTrajectory`](crate::mission::attitude::CoupledTrajectory) | ICRS | ✓ | ✓ | | ✓ | | ✓ |
-//! | [`PrescribedOrbitTrajectory`](crate::mission::attitude::PrescribedOrbitTrajectory) | ICRS | ✓ | ✓ | | ✓ | | ✓ |
+//! | Provider | Frame | Position | State | Bounds | Finite | Piecewise |
+//! |----------|-------|:--:|:--:|:--:|:--:|:--:|
+//! | [`DynamicsState`](principia::DynamicsState) (its own epoch only) | any | ✓ | ✓ | | | |
+//! | [`KeplerTrajectory`] | non-rotating | ✓ | ✓ | ✓ | | |
+//! | [`TlePropagator`](crate::astro::sgp4::TlePropagator) (SGP4) | TEME | ✓ | ✓ | | | |
+//! | `DsstTrajectory` (feature `dsst`) | ICRS | ✓ | ✓ | | | |
+//! | [`NumericalTrajectory`](crate::astro::dynamics::propagation::NumericalTrajectory) | non-rotating | ✓ | ✓ | | ✓ | |
+//! | [`ManeuverTrajectory`](crate::mission::maneuver::ManeuverTrajectory) | inertial | ✓ | ✓ | | ✓ | ✓ |
+//! | [`CoupledTrajectory`](crate::mission::attitude::CoupledTrajectory) | ICRS | ✓ | ✓ | | ✓ | |
+//! | [`PrescribedOrbitTrajectory`](crate::mission::attitude::PrescribedOrbitTrajectory) | ICRS | ✓ | ✓ | | ✓ | ✓ |
 //!
 //! Attitude keeps its own contract,
 //! [`AttitudeTrajectory`](crate::mission::attitude::AttitudeTrajectory). An
@@ -113,13 +112,15 @@ mod kepler;
 mod segment;
 mod validity;
 
-pub use bounds::{OrbitMotionBounds, OrbitMotionBoundsError};
+pub use bounds::{MotionBoundsEstimate, OrbitMotionBounds, OrbitMotionBoundsError};
 pub use contracts::{
-    BoundedTrajectory, FiniteTrajectory, GeocentricTrajectory, InstantaneousTrajectory,
-    PiecewiseTrajectory, SingleEpochError, StateTrajectory,
+    BoundedTrajectory, FiniteTrajectory, GeocentricTrajectory, PiecewiseTrajectory,
+    SingleEpochError, StateTrajectory,
 };
 pub use erased::{ErasedTrajectory, TrajectoryError};
-pub use frame::{gcrs_to_icrs_axes, icrs_to_gcrs_axes, InFrame, QuasiInertialFrame};
+pub use frame::{
+    gcrs_to_icrs_axes, icrs_to_gcrs_axes, InFrame, NonRotatingFrame, QuasiInertialFrame,
+};
 pub use kepler::{KeplerTrajectory, KeplerTrajectoryError};
 pub use segment::{Segment, SegmentError};
 pub(crate) use validity::is_finite;

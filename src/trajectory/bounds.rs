@@ -9,12 +9,11 @@ use affn::ReferenceFrame;
 use principia::DynamicsState;
 
 use crate::coordinates::centers::Geocentric;
-use crate::qtty::unit::{Day, Second};
-use crate::qtty::{Days, GravitationalParameter, Kilometers, KmPerSecond, Quantity};
+use crate::qtty::{Kilometers, KmPerSecond, Quantity};
 use crate::time::TT;
 
 #[cfg(not(feature = "std"))]
-use crate::qtty::{Real, Scalar, Transcendental};
+use crate::qtty::{Real, Scalar};
 
 /// Error raised when an [`OrbitMotionBounds`] cannot be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,32 +52,27 @@ impl core::error::Error for OrbitMotionBoundsError {}
 /// trajectory evaluations.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OrbitMotionBounds {
-    period: Days,
     min_radius: Kilometers,
     max_radius: Kilometers,
     max_speed: Quantity<KmPerSecond>,
 }
 
 impl OrbitMotionBounds {
-    /// Build bounds from the orbital period, the geocentric radius range and
-    /// the maximum inertial speed.
+    /// Declare a geocentric radius range and a maximum speed in the
+    /// trajectory's native frame. This checks only the numeric invariants.
+    /// The caller is responsible for establishing the envelope over the
+    /// domain where it is used.
     ///
     /// # Errors
     ///
     /// [`OrbitMotionBoundsError`] when a value is non-finite, non-positive, or
     /// the radii are inverted.
     pub fn new(
-        period: Days,
         min_radius: Kilometers,
         max_radius: Kilometers,
         max_speed: Quantity<KmPerSecond>,
     ) -> Result<Self, OrbitMotionBoundsError> {
-        for v in [
-            period.value(),
-            min_radius.value(),
-            max_radius.value(),
-            max_speed.value(),
-        ] {
+        for v in [min_radius.value(), max_radius.value(), max_speed.value()] {
             if !v.is_finite() || v <= 0.0 {
                 return Err(OrbitMotionBoundsError::NotPositiveFinite);
             }
@@ -87,31 +81,61 @@ impl OrbitMotionBounds {
             return Err(OrbitMotionBoundsError::InvertedRadii);
         }
         Ok(Self {
-            period,
             min_radius,
             max_radius,
             max_speed,
         })
     }
 
-    /// Build bounds that enclose sampled states, widened by `margin`.
-    ///
-    /// Radii are divided and multiplied by `margin` and the speed is
-    /// multiplied by it. The period is that of a circular orbit at the largest
-    /// sampled radius. **Samples do not prove a bound between them**: choose a
-    /// margin that covers the sample spacing. For a near-circular orbit
-    /// sampled at least a few dozen times per revolution, 1.05 is ample.
+    /// Lower bound of the geocentric distance.
+    pub fn min_radius(&self) -> Kilometers {
+        self.min_radius
+    }
+
+    /// Upper bound of the geocentric distance.
+    pub fn max_radius(&self) -> Kilometers {
+        self.max_radius
+    }
+
+    /// Upper bound of the speed in the trajectory frame.
+    pub fn max_speed(&self) -> Quantity<KmPerSecond> {
+        self.max_speed
+    }
+}
+
+/// Estimated geocentric radius and speed envelope, usable in explicitly
+/// heuristic searches. Samples and empirical margins provide no guarantee
+/// between evaluations.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionBoundsEstimate(OrbitMotionBounds);
+
+impl MotionBoundsEstimate {
+    /// Build an estimate with finite positive radii and speed.
     ///
     /// # Errors
     ///
-    /// [`OrbitMotionBoundsError`] when no usable state is supplied, `mu` or
-    /// `margin` is not finite and positive, or `margin < 1`.
+    /// Returns [`OrbitMotionBoundsError`] for invalid values.
+    pub fn new(
+        min_radius: Kilometers,
+        max_radius: Kilometers,
+        max_speed: Quantity<KmPerSecond>,
+    ) -> Result<Self, OrbitMotionBoundsError> {
+        OrbitMotionBounds::new(min_radius, max_radius, max_speed).map(Self)
+    }
+
+    /// Estimate an envelope from sampled states, widened by `margin`.
+    ///
+    /// Radii are divided and multiplied by `margin` and the speed is
+    /// multiplied by it. The result gives no guarantee between samples.
+    ///
+    /// # Errors
+    ///
+    /// [`OrbitMotionBoundsError`] when the sample or margin is invalid.
     pub fn from_states<'a, F: ReferenceFrame + 'a>(
         states: impl IntoIterator<Item = &'a DynamicsState<TT, Geocentric, F>>,
-        mu: GravitationalParameter,
         margin: f64,
     ) -> Result<Self, OrbitMotionBoundsError> {
-        if !margin.is_finite() || !mu.value().is_finite() || mu.value() <= 0.0 {
+        if !margin.is_finite() {
             return Err(OrbitMotionBoundsError::NotPositiveFinite);
         }
         if margin < 1.0 {
@@ -127,35 +151,26 @@ impl OrbitMotionBounds {
             max_radius = max_radius.max(radius);
             max_speed = max_speed.max(state.velocity_norm());
         }
-        let period = Quantity::<Second>::new(
-            core::f64::consts::TAU * (max_radius * max_radius * max_radius / mu.value()).sqrt(),
-        );
         Self::new(
-            period.to::<Day>(),
             Kilometers::new(min_radius / margin),
             Kilometers::new(max_radius * margin),
             Quantity::<KmPerSecond>::new(max_speed * margin),
         )
     }
 
-    /// Orbital (or characteristic revisit) period.
-    pub fn period(&self) -> Days {
-        self.period
-    }
-
-    /// Lower bound of the geocentric distance.
+    /// Estimated minimum geocentric radius.
     pub fn min_radius(&self) -> Kilometers {
-        self.min_radius
+        self.0.min_radius()
     }
 
-    /// Upper bound of the geocentric distance.
+    /// Estimated maximum geocentric radius.
     pub fn max_radius(&self) -> Kilometers {
-        self.max_radius
+        self.0.max_radius()
     }
 
-    /// Upper bound of the inertial speed.
+    /// Estimated maximum speed in the trajectory frame.
     pub fn max_speed(&self) -> Quantity<KmPerSecond> {
-        self.max_speed
+        self.0.max_speed()
     }
 }
 
@@ -171,14 +186,12 @@ mod tests {
     #[test]
     fn invalid_bounds_are_rejected() {
         let e = OrbitMotionBounds::new(
-            Days::new(0.0),
-            Kilometers::new(7000.0),
+            Kilometers::new(0.0),
             Kilometers::new(7000.0),
             Quantity::<KmPerSecond>::new(7.5),
         );
         assert_eq!(e.unwrap_err(), OrbitMotionBoundsError::NotPositiveFinite);
         let e = OrbitMotionBounds::new(
-            Days::new(0.06),
             Kilometers::new(8000.0),
             Kilometers::new(7000.0),
             Quantity::<KmPerSecond>::new(7.5),
@@ -195,19 +208,18 @@ mod tests {
                 Velocity::new(0.0, v, 0.0),
             )
         };
-        let mu = GravitationalParameter::new(398_600.441_8);
         let states = [state(7_000.0, 7.6), state(8_000.0, 6.9)];
-        let bounds = OrbitMotionBounds::from_states(&states, mu, 1.1).unwrap();
+        let bounds = MotionBoundsEstimate::from_states(&states, 1.1).unwrap();
         assert!((bounds.min_radius().value() - 7_000.0 / 1.1).abs() < 1e-9);
         assert!((bounds.max_radius().value() - 8_800.0).abs() < 1e-9);
         assert!((bounds.max_speed().value() - 7.6 * 1.1).abs() < 1e-12);
 
         assert_eq!(
-            OrbitMotionBounds::from_states(&states, mu, 0.9),
+            MotionBoundsEstimate::from_states(&states, 0.9),
             Err(OrbitMotionBoundsError::MarginBelowUnity)
         );
         assert_eq!(
-            OrbitMotionBounds::from_states(&states[..0], mu, 1.1),
+            MotionBoundsEstimate::from_states(&states[..0], 1.1),
             Err(OrbitMotionBoundsError::NotPositiveFinite)
         );
     }

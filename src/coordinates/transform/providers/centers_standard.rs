@@ -30,12 +30,12 @@ where
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
         Ok(rotate_shift_from_ecliptic::<_, F, Eph, Eop, Nut>(
-            Eph::try_sun_barycentric(jd)?,
+            ctx.ephemeris().try_sun_barycentric(jd)?,
             jd,
             ctx,
         ))
@@ -48,7 +48,7 @@ where
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -70,12 +70,12 @@ where
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
         Ok(rotate_shift_from_ecliptic::<_, F, Eph, Eop, Nut>(
-            Eph::try_earth_barycentric(jd)?,
+            ctx.ephemeris().try_earth_barycentric(jd)?,
             jd,
             ctx,
         ))
@@ -88,7 +88,7 @@ where
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -106,7 +106,7 @@ where
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {
@@ -120,7 +120,7 @@ where
     (): FrameRotationProvider<EclipticMeanJ2000, F>,
 {
     #[inline]
-    fn try_shift<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn try_shift<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Result<AuShift, CenterShiftError> {

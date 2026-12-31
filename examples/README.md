@@ -29,11 +29,13 @@ Feature-gated examples list the required feature in the command.
 | Use one consumer with several propagators | [`44_trajectory_composition`](44_trajectory_composition.rs) | |
 | Run offline without `std` | [`25_embedded_compact`](25_embedded_compact.rs) | `embedded-compact` |
 
-[`43_provider_configuration`](43_provider_configuration.rs) builds one
-`DynamicsContext` and uses it for propagation and for attitude loads. It also
-shows the error for a missing provider.
+[`43_provider_configuration`](43_provider_configuration.rs) reuses the
+same ephemeris and EOP in propagation, observations and attitude loads.
+Run without arguments for the analytical model or pass a BSP file for
+runtime kernel data. The example also shows the error for a missing provider.
 [`44_trajectory_composition`](44_trajectory_composition.rs) passes SGP4,
-Kepler, numerical and maneuver trajectories to the same visibility function.
+Kepler, numerical and maneuver trajectories to the same visibility function
+with search policies appropriate to each trajectory.
 
 ```bash
 cargo run --example 43_provider_configuration
@@ -327,8 +329,8 @@ selects zero Earth-orientation corrections and geometric Sun directions.
 `cargo run --locked --example 39_attitude_environment` evaluates drag, solar
 radiation, gravity-gradient, magnetic and propulsion loads for a circular LEO
 state in ICRS axes at J2000 TT. The example selects a constant density, the
-two-body Earth field, the 2020 tilted dipole and VSOP87. DSST and SGP4
-sources are outside this instantaneous load path.
+two-body Earth field, the 2020 tilted dipole and VSOP87. Pointwise loads
+use the available position or kinematic state on the required axes.
 [Example source](39_attitude_environment.rs). See the
 [attitude environment guide](../doc/guides/attitude-environment.md).
 
