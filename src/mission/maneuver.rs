@@ -163,7 +163,7 @@ impl SamplingPolicy {
     /// - `finite_step`: fixed step used only while a finite burn is active.
     /// - `tolerances`, `max_steps`: numerical coast controls.
     /// - `reset_side`: side that [`StateTrajectory::state_at`] and
-    ///   [`GeocentricTrajectory::position_at`] return exactly at an impulse.
+    ///   [`GeocentricTrajectory::position_at`](crate::trajectory::GeocentricTrajectory::position_at) return exactly at an impulse.
     ///
     /// # Errors
     /// Returns [`ManeuverError::InvalidPolicy`] when a duration is not finite
