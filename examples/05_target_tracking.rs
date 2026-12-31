@@ -10,7 +10,7 @@
 //! - target frame+center conversion through `From<&CoordinateWithPM<_>>`
 //!
 //! Run with:
-//! `cargo run --example 08_target`
+//! `cargo run --example 05_target_tracking`
 #![allow(clippy::print_stdout)]
 
 use siderust::astro::orbit::KeplerianOrbit;

@@ -57,7 +57,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 
 ## Documentation map
 
-- [Migrate Rust code to affn 0.13](doc/guides/affn-013-migration.md)
+- **Upgrading:** [Migrate from Siderust 0.19](doc/guides/migrating-from-0.19.md) · [Migrate to affn 0.13](doc/guides/affn-013-migration.md) · [API stability](doc/reference/stability.md)
 - **Getting started:** [Installation](#installation) · [Examples](#examples) · [Supported feature flags](#supported-feature-flags)
 - **Core concepts:** [Features](#features) · [Coordinate systems](#coordinate-systems) · [Units and physical quantities](#units--physical-quantities)
 - **Data and internals:** [Scientific archive](#scientific-archive) · [Crate layout](#crate-layout) · [Benchmarks](benches/README.md)
@@ -104,6 +104,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 | **Celestial Mechanics** | VSOP87 & ELP2000 theories, Pluto (Meeus/Williams), light‑time & aberration, nutation & precession, apparent Sun & Moon, culmination searches, full Vallado/AFSPC SGP4/SDP4 from TLE. |
 | **Planetary / lunar orientation** | Generic `body_orientation` over IAU body, ephemeris, geocentric/topocentric center, and equatorial sky frame; Mars/Saturn conveniences; lunar bright-limb position angle. |
 | **Ephemeris Backends**  | Pluggable `Ephemeris` / `DynEphemeris` traits: `Vsop87Ephemeris` (default), `CompactEphemeris` (opt-in) and [`RuntimeEphemeris`](https://docs.rs/siderust/latest/siderust/ephemeris/struct.RuntimeEphemeris.html) for JPL DE4xx BSP files at runtime. |
+| **Trajectories**        | SGP4, Kepler, numerical, maneuver and DSST trajectories share the contracts in `trajectory`, so one visibility or coverage call works with any of them. |
 | **Altitude API**        | Unified `AltitudeProvider` trait for Sun, Moon, stars, and arbitrary ICRS directions; find crossings, culminations, `altitude_ranges`, `above_threshold`, and `below_threshold` periods.|
 | **Catalogs & Bodies**   | Built‑in Sun→Neptune, asteroids (Ceres, Bennu, Apophis), comets (Halley, Encke, Hale-Bopp), a starter star catalog, typed Gaia DR3 raw/domain ingestion, + helpers for custom datasets. |
 | **Starlight & Photometry** | HEALPix stellar surface-brightness maps, S10 diagnostics, passband-aware Gaia XP sampled-spectrum photon-flux integration, and typed passband-integrated stellar source records. |
@@ -356,44 +357,33 @@ the downstream crate's responsibility.
 
 ## Crate Layout
 
-```
-├─ astro/         # Aberration, nutation, precession, sidereal time
-├─ bodies/        # Planet, Star, Satellite, Asteroid, Comet + built-in catalogs
-├─ calculus/
-│   ├─ altitude/     # Unified altitude API (`AltitudeProvider` trait)
-│   ├─ ephemeris/    # Ephemeris trait + VSOP87 + runtime JPL backends
-│   ├─ jpl/          # Shared JPL DE4xx infrastructure (Chebyshev evaluation)
-│   ├─ math_core/    # Root-finding (Brent/bisection), extrema, interval assembly
-│   ├─ solar/        # Sun altitude, night/day/twilight periods
-│   ├─ lunar/        # Moon altitude with topocentric parallax
-│   ├─ stellar/      # Analytical star altitude engine
-│   ├─ vsop87/       # VSOP87 planetary theory
-│   ├─ elp2000/      # ELP2000-82B lunar theory
-│   ├─ conic_equations.rs # Siderust wrappers over apside solvers
-│   └─ pluto         # Meeus/Williams Pluto ephemeris
-├─ coordinates/   # Cartesian/Spherical types, frames, centers, transforms
-├─ mission/       # Mission-analysis building blocks
-│   ├─ geometry/     # AzElRange, Fov, PointedCone, TerrainMask, eclipse, orbit-relative geometry
-│   ├─ context.rs    # MissionContext — runtime aggregation of instruments and sites
-│   ├─ environment.rs # Attitude-dependent atmosphere, radiation, gravity and magnetic loads
-│   └─ site.rs       # Location — ground-station / observing-site metadata
-├─ catalogs/      # Star catalogs and TOML-backed observatory catalog
-├─ targets/       # Target<T> with time & ProperMotion
-└─ time           # Re-export of tempoch: JulianDate, MJD, Period<S>, time scales
-```
+| Module | Contents |
+| --- | --- |
+| `coordinates` | Cartesian and spherical types, frames, centers, transforms and observation corrections |
+| `time`, `qtty` | Time scales from `tempoch` and quantities from `qtty` |
+| `ephemeris` | `Ephemeris` and `DynEphemeris` with analytical, compact and JPL backends |
+| `bodies`, `targets`, `catalogs` | Solar System bodies, stars, tracked targets, observatories and Gaia records |
+| `event` | Altitude, azimuth, twilight, lunar phase, planetary orientation and occultation searches |
+| `astro` | Earth orientation, precession, nutation, aberration, orbits, SGP4, numerical dynamics and DSST |
+| `trajectory` | Contracts shared by propagators, searches, pointing, maneuvers and attitude |
+| `mission` | Sites, sensors, coverage, pointing, maneuvers, attitude and environment loads |
+| `formats` | TLE, SPICE, CCSDS, RINEX and other file formats |
+| `healpix`, `starlight`, `atmosphere`, `photometry` | Sky maps and optical models |
+| `pod`, `spice` | Orbit determination and SPICE kernel contexts |
+| `prelude` | Traits needed by most programs |
+
+Import each item from the module that owns it. The
+[stability policy](doc/reference/stability.md) states what downstream code can
+rely on.
 
 ---
 
 ## Roadmap
 
-* [x] Custom dynamic reference centers (topocentric, bodycentric)
-* [x] DE440/DE441 JPL ephemerides
-* [x] Unified altitude API (`AltitudeProvider` trait)
-* [x] Serde serialization support
-* [x] Gaia DR3 star ingestion & cone search
-* [ ] Relativistic light‑time & gravitational deflection
-* [ ] Batch orbit determination helpers (LSQ & EKF)
 * [ ] GPU acceleration via `wgpu` (experiment)
+
+Scientific validation and planned features are tracked in the
+[issues](https://github.com/Siderust/siderust/issues).
 
 ---
 

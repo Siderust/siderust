@@ -3,9 +3,10 @@
 Use [`observe_star`](https://docs.rs/siderust/latest/siderust/coordinates/observation/fn.observe_star.html),
 [`observe_direction`](https://docs.rs/siderust/latest/siderust/coordinates/observation/fn.observe_direction.html),
 and [`observe_solar_system`](https://docs.rs/siderust/latest/siderust/coordinates/observation/fn.observe_solar_system.html)
-when a calculation needs one explicit observation class. The request carries
-the TT reception epoch, observer center, class, optional refraction, and the
-same [`AstroContext`](https://docs.rs/siderust/latest/siderust/coordinates/transform/struct.AstroContext.html)
+when a calculation needs one explicit observation class. Create the request
+with `ObservationRequest::new(epoch, center, class, &context)` and add
+refraction with `with_refraction`. `at` returns the same request for another
+epoch. The context is the same [`AstroContext`](https://docs.rs/siderust/latest/siderust/coordinates/transform/struct.AstroContext.html)
 for ephemeris, Earth orientation, and nutation.
 
 ```bash
@@ -37,7 +38,7 @@ Every result carries [`AppliedCorrections`](https://docs.rs/siderust/latest/side
 `applied` lists the stages that actually ran. A catalogue star without proper
 motion does not report `PROPER_MOTION` as applied. A solar target does not
 report solar light deflection as applied. Refraction requested for a
-geocentric observer returns an error.
+geocentric observer returns `ObservationError::RefractionWithoutSite`.
 
 ## Existing paths and their current fidelity
 

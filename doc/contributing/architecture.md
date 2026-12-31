@@ -46,6 +46,24 @@ coordinates at an epoch. A trackable fixed direction and a propagating
 body use different physical models. Altitude and azimuth provider traits
 supply observation-specific behavior independently.
 
+## Trajectories and providers
+
+[`trajectory`](../../src/trajectory/contracts.rs) owns the contracts between
+code that produces motion and code that uses it. A propagator implements the
+traits for the capabilities that it has. A search, sensor or load function
+is generic over the traits that it needs and does not name a propagator.
+Add a trait for a new capability instead of an optional method that some
+providers cannot answer.
+
+`AstroContext` holds what a frame or center transform needs: ephemeris, Earth
+orientation and nutation model. `DynamicsContext` holds what a force model
+needs. Both take the same `EopProvider` and `DynEphemeris` traits. A missing
+provider is an error. Do not replace it with a default model or a zero.
+
+Export each public item from the module that owns the concept, not from the
+crate root. The [stability policy](../reference/stability.md) lists
+the traits that downstream code implements.
+
 ## Binding boundaries
 
 The [C ABI](../../siderust-ffi/README.md) owns astronomy handles, coordinate

@@ -5,7 +5,8 @@ observation geometry for astronomy and satellite mechanics. This manual explains
 how to run a calculation, choose the physical models and data it needs, and
 interpret the result.
 
-- [Migrate Rust code to affn 0.13](guides/affn-013-migration.md)
+- **Upgrade.** [Migrate from Siderust 0.19](guides/migrating-from-0.19.md)
+  and [migrate Rust code to affn 0.13](guides/affn-013-migration.md).
 - **Start here.** [Compute the Earth–Mars separation](getting-started/quickstart.md)
   with the default build and a fixed epoch.
 - **Do a calculation.** [Transform coordinates](guides/coordinate-transformations.md),
@@ -25,7 +26,8 @@ interpret the result.
   [time and Earth orientation](concepts/time-and-earth-orientation.md), and
   [model accuracy and reproducibility](concepts/accuracy-and-models.md).
 - **Look up a contract.** See the [portability matrix](reference/portability.md), [features and data](reference/features-and-data.md),
-  [coordinate and evaluation guarantees](reference/guarantees.md), and
+  [coordinate and evaluation guarantees](reference/guarantees.md),
+  [API stability policy](reference/stability.md), and
   [Rust API documentation](https://docs.rs/siderust).
 - **Contribute.** Start with the [crate boundaries and transform invariants](contributing/architecture.md)
   and the [documentation maintenance guide](contributing/documentation.md).

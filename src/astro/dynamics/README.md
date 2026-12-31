@@ -16,7 +16,7 @@ astro/dynamics
 ├── errors.rs             — `DynamicsError`, `LocalFrameError`
 ├── context.rs            — `DynamicsContext` provider registry
 ├── units.rs              — typed aliases such as `GravitationalParameter`
-├── atmosphere.rs         — density-provider models
+├── density.rs            — density contract, models, altitude and rotation policies
 ├── forces/               — astronomy-specific perturbations + principia model re-exports
 │   ├── mod.rs            — `AccelerationModel`, `CompositeModel`, `TwoBody`, `J2`
 │   ├── drag.rs           — atmospheric drag
@@ -28,53 +28,56 @@ astro/dynamics
 ├── gravity/              — Earth gravity providers and low-degree models
 │   ├── mod.rs            — provider/kernel re-exports from principia
 │   └── egm_low_degree.rs — `TwoBodyEarth`, `LowDegreeEarth`
-├── integrators/          — principia integrator re-exports
 ├── propagation/
 │   ├── mod.rs            — propagation re-exports
-│   └── propagator.rs     — astronomy-facing `Propagator` facade
-└── variational/          — principia STM/variational re-exports
+│   ├── propagator.rs     — astronomy-facing `Propagator` facade
+│   └── trajectory.rs     — sampled `NumericalTrajectory`
+└── covariance.rs         — state covariance and local-frame transport
 ```
 
 ## Typical workflow
 
 ```rust
 use siderust::astro::dynamics::{
-    dopri5_propagate, CompositeModel, DynamicsContext, IntegratorTolerances,
-    OrbitState, Position, Velocity,
+    forces::{TwoBody, J2},
+    propagation::{Propagator, PropagatorConfig},
+    state::{Position, Velocity},
+    DynamicsContext, OrbitState, EARTH_J2, GM_EARTH, R_EARTH,
 };
-use siderust::astro::dynamics::forces::{EARTH_J2, J2, TwoBody, GM_EARTH, R_EARTH};
-use siderust::coordinates::frames::GCRS;
+use siderust::principia::{CompositeModel, Dop853};
 use siderust::qtty::Second;
-use siderust::time::JulianDate;
+use siderust::trajectory::StateTrajectory;
+use siderust::J2000;
 
-let state = OrbitState::new(
-    JulianDate::new(2_451_545.0).to_j2000s(),
-    Position::<GCRS>::new(7000.0, 0.0, 0.0),
-    Velocity::<GCRS>::new(0.0, 7.5, 0.0),
+let state: OrbitState = OrbitState::new(
+    J2000.into(),
+    Position::new(7_000.0, 0.0, 0.0),
+    Velocity::new(0.0, 7.5, 0.0),
 );
 let model = CompositeModel::empty()
     .push(Box::new(TwoBody::new(GM_EARTH)))
     .push(Box::new(J2::new(GM_EARTH, R_EARTH, EARTH_J2)));
-let ctx = DynamicsContext::empty();
+let config = PropagatorConfig::default();
+let propagator = Propagator::new(
+    Dop853::new(config.tolerances),
+    model,
+    config,
+    DynamicsContext::empty(),
+);
 
-let propagated = dopri5_propagate(
-    &model,
-    state,
-    Second::new(60.0),
-    IntegratorTolerances::uniform(1e-9, 1e-6, 1e-9),
-    &ctx,
-)?;
-
-assert!(propagated.epoch.value() > state.epoch.value());
-# Ok::<(), siderust::astro::dynamics::PrincipiaError>(())
+let orbit = propagator.trajectory(state, Second::new(5_400.0), Second::new(300.0))?;
+let later = orbit.state_at(state.epoch + Second::new(60.0))?;
+assert!(later.epoch > state.epoch);
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Technical scope
 
 - Public propagated states are `principia::DynamicsState<TT, C, F>` through the
   `OrbitState<C, F>` alias.
-- Generic propagators, integrators, covariance helpers, local-trajectory
-  frames, and variational kernels are re-exported from `principia`.
+- Force models that need no astronomy data, covariance helpers and
+  local-trajectory frames are re-exported from `principia`. Take integrators,
+  composite models and variational kernels from `siderust::principia`.
 - Astronomy-specific runtime dependencies stay in `DynamicsContext`; generic
   `principia` models do not own atmosphere, ephemeris, or EOP state.
 - Earth low-degree gravity providers remain in `astro/dynamics/gravity`.

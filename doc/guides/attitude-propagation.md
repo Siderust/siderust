@@ -34,12 +34,18 @@ samples use geocentric ICRS axes and TT.
 ## Event sides
 
 Apside switching programs can jump at a dated or orbital event. At that
-epoch [`EventSide::Left`](../../src/mission/maneuver.rs) selects the
-incoming law and [`EventSide::Right`](../../src/mission/maneuver.rs)
+epoch [`EventSide::Left`](../../src/trajectory/validity.rs) selects the
+incoming law and [`EventSide::Right`](../../src/trajectory/validity.rs)
 selects the outgoing law. Continuous prescribed and dynamic arcs report
 the same sample on both sides. Interpolation never crosses a switch.
 
 ## Shared consumers
+
+Every attitude product implements `AttitudeTrajectory`, with `attitude_at`
+and `validity`. Coupled and prescribed-orbit products are also
+[state trajectories](../../src/trajectory/contracts.rs), so `state_at` gives
+the motion and the same value can be passed to a visibility search or a load
+function. `sample_at` returns motion and attitude together.
 
 A circular sensor, a body-mounted communication beam and a body force all
 evaluate the same provider at the same epoch. Coverage and force direction

@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Bundled analytical positions | `Vsop87Ephemeris`, using VSOP87A/E and ELP2000-82B | Default Cargo features. No kernels. |
 | A small offline build with a bounded observing interval | `CompactEphemeris` | Enable [`embedded-compact`](embedded.md). Check the epoch before computing dependent quantities. |
-| Numerical JPL Sun, Earth, and Moon states | `RuntimeEphemeris` through `DynEphemeris` | Load a compatible BSP file or its bytes. Use `DynAstroContext` where accepted. |
+| Numerical JPL Sun, Earth, and Moon states | `RuntimeEphemeris` through `DynEphemeris` | Load a compatible BSP file or its bytes. Share it through `DynamicsContext`, or pass it where `&dyn DynEphemeris` is accepted. |
 | Planet-center chains or kernel-defined lunar orientation | `SpkKernelSet` for compatible SPK chains, or `SpiceContext` for [lunar observation](spice-kernels.md) | Supply the required target, center, and orientation kernels. |
 
 `AstroContext` selects the static `Ephemeris` backend through a type

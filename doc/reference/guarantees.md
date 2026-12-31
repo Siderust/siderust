@@ -24,6 +24,25 @@ coordinate velocity between rotating axes, include the frame-rate term
 `Rdot · r`. Changes between moving origins also require the relative origin
 velocity. A block-diagonal rotation of a state supplies neither term.
 
+## Trajectories
+
+The traits in [`trajectory`](../../src/trajectory/mod.rs) describe what a
+provider can deliver. Consumers require only the traits that they use.
+
+- `GeocentricTrajectory` gives a position at a TT epoch, or an error. A
+  product with a coverage interval does not extrapolate. SGP4 has no fixed
+  limit and loses accuracy away from the TLE epoch.
+- `StateTrajectory` adds the derivative of the position in the same frame.
+  `InFrame` and `KeplerTrajectory` accept only quasi-inertial axes, because
+  an Earth-fixed velocity needs the frame-rate term.
+- `FiniteTrajectory` reports its closed validity interval.
+  `PiecewiseTrajectory` also reports its segments, and `state_on` selects a
+  side at a maneuver or switching boundary.
+- `InstantaneousTrajectory` marks a state for which a physical load can be
+  evaluated. SGP4 and DSST products do not implement it.
+- `BoundedTrajectory` supplies the speed and acceleration limits that event
+  searches need to avoid missed roots.
+
 ## Runtime kernel selection
 
 The ICRF-oriented loaders (`RuntimeEphemeris`, `SpkKernelSet`, and the

@@ -5,14 +5,15 @@ sample at each requested TT epoch. Mean equinoctial coordinates and
 osculating Cartesian coordinates are different types. Event and visibility
 consumers receive the osculating position.
 
-Run the [two-body example](../../examples/38_dsst_trajectory.rs) with
-`cargo run --locked --features dsst --example 38_dsst_trajectory`.
+Run the [two-body example](../../examples/42_dsst_trajectory.rs) with
+`cargo run --locked --features dsst --example 42_dsst_trajectory`.
 
 ## Required inputs
 
 Supply the osculating geocentric state, gravitational parameter, ordered
 Apside models, integration limits, conversion tolerances, anomaly-solver
-settings and motion bounds. An empty model list is two-body motion. Build
+settings and motion bounds. `DsstTrajectoryPolicy::new` takes the integration
+and conversion limits, and `with_anomaly` changes the solver settings. An empty model list is two-body motion. Build
 force models from the [environment adapters](../../src/astro/dsst/mod.rs);
 those adapters still install no gravity, atmosphere or spacecraft default.
 
@@ -26,9 +27,10 @@ the requested epoch and maps the result to Cartesian position and velocity.
 Native samples use geocentric ICRS axes and TT. A GCRS sample is accepted by
 copying components onto ICRS, following the IAU directional alignment used
 by the adapters. [`DsstTrajectory`](../../src/astro/dsst/trajectory.rs)
-implements [`GeocentricTrajectory`](../../src/event/altitude/orbital.rs), so
-visibility searches can rotate the ICRS position to ECEF with the selected
-Earth-orientation provider.
+implements the [state and bounds contracts](../../src/trajectory/contracts.rs), so
+visibility searches and pointing accept it directly. It does not claim an
+instantaneous Cartesian state, so attitude-dependent loads reject it when the
+program is compiled.
 
 Apside DSST currently accepts prograde ellipses with eccentricity at most
 0.8 and inclination at most 90°. Retrograde states fail at initialization.

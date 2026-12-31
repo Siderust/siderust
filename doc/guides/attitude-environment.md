@@ -14,9 +14,15 @@ Supply the geocentric ICRS state, TT epoch, attitude law or propagated
 sample, and every environment source the selected load needs. Empty
 provider slots stay empty. Solar pressure at 1 AU, the astronomical unit,
 altitude model, atmosphere rotation, gravity frame and Earth-rotation
-policy are caller-selected.
+policy are caller-selected. `EnvironmentInputs::with_context` takes the
+providers of a [`DynamicsContext`](../../src/astro/dynamics/context.rs), so a
+propagator and the loads can share one configuration. A load whose provider
+is missing returns `EnvironmentError::Dynamics` with
+`DynamicsError::MissingProvider`. See
+[provider configuration](../../examples/43_provider_configuration.rs).
 
-GCRS samples can be copied onto ICRS under the IAU directional alignment.
+Use `trajectory::gcrs_to_icrs_axes` for a GCRS state. The two frames have the
+same axes by IAU definition, and the conversion keeps the geocentric origin.
 Prescribed laws such as `Fixed` and propagated `attitude::State` samples
 both satisfy the attitude contract.
 
@@ -37,9 +43,10 @@ both satisfy the attitude contract.
 
 ## Unsupported sources
 
-DSST mean elements, DSST osculating reconstructions and SGP4/TLE states are
-rejected. Those products do not carry an independent osculating geometry
-for facet loads.
+Load functions accept an `InstantaneousTrajectory`. DSST and SGP4/TLE
+trajectories do not implement it, because their states do not carry an
+independent osculating geometry for facet loads, so passing one is a compile
+error.
 
 ## Limits
 

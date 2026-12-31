@@ -23,8 +23,8 @@ let tle = parse_tle(
     "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
     "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
 )?;
-let sat = OrbitalAltitudeTarget::<_, NullEop>::with_eop(TlePropagator::from_tle(&tle)?);
-let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0));
+let sat = OrbitalAltitudeTarget::with_eop(TlePropagator::from_tle(&tle)?, NullEop);
+let station = Geodetic::<ECEF>::new(Degrees::new(2.17), Degrees::new(41.39), Meters::new(12.0))?;
 // Windows are MJD on the TT axis; convert the TLE UTC epoch with tempoch.
 let start: ModifiedJulianDate = tle.epoch.to::<TT>().to::<MJD>();
 let window = Interval::new(start, start + Days::new(1.0));
@@ -41,6 +41,10 @@ return: `try_above_threshold`, `try_below_threshold`, `try_altitude_ranges`,
 with the existing visibility constraints through the interval algebra in
 `siderust::time`.
 
+`try_look_angles_at` returns azimuth, elevation and slant range at one epoch,
+for example to point an antenna during a pass. An event search on the azimuth
+of an orbiting target is not available.
+
 ## Conventions
 
 | Item | Convention |
@@ -51,7 +55,7 @@ with the existing visibility constraints through the interval algebra in
 | Elevation | **Geometric**: no refraction, aberration, light time, antenna or terrain effects. The constant threshold is a geometric elevation mask. |
 | AOS / LOS | Rising / setting `CrossingDirection` of the threshold. The start of a pass that is already in progress at the window start is the window start, not an AOS; likewise for LOS. |
 | Maximum elevation | `CulminationKind::Max` events from `try_culminations`; a maximum on the window edge is not an interior culmination. |
-| Earth orientation | `OrbitalAltitudeTarget::new` uses `IersEop`: an epoch outside the active IERS table is an `OrbitalAltitudeError::EarthOrientation`. `with_eop` selects another provider, e.g. `NullEop` (UT1 ≡ UTC, zero polar motion). |
+| Earth orientation | `OrbitalAltitudeTarget::new` uses `IersEop`: an epoch outside the active IERS table is an `OrbitalAltitudeError::EarthOrientation`. `with_eop(trajectory, provider)` selects another provider, e.g. `NullEop` (UT1 ≡ UTC, zero polar motion). |
 
 `NullEop` is a deliberate model choice with an inherent Earth-rotation error of
 up to |UT1−UTC| < 0.9 s, which moves a LEO pass boundary by tens of
@@ -144,11 +148,19 @@ thresholds.
 
 ## Plug in another trajectory
 
-Implement `GeocentricTrajectory` for any source of geocentric positions: choose
-the native `Frame`, return a position at a TT epoch (fallible), and supply
-`OrbitMotionBounds` (period, minimum and maximum geocentric radius, maximum
-inertial speed). `OrbitalAltitudeTarget` and the event search do not depend on
-SGP4. The SGP4 adapter is in `src/event/altitude/tle.rs`.
+`OrbitalAltitudeTarget` accepts any
+[`BoundedTrajectory`](../../src/trajectory/contracts.rs). SGP4, Kepler, DSST
+and maneuver trajectories have bounds already. A numerical trajectory does
+not, because an arbitrary force model has no known envelope. Pass one with
+`from_parts(trajectory, bounds, eop)`, for example from
+`OrbitMotionBounds::from_states` with an explicit margin.
+
+For your own source, implement `GeocentricTrajectory`: choose the native
+`Frame` and return a position at a TT epoch, or your own error. Implement
+`BoundedTrajectory` if the source knows its period, radius range and maximum
+inertial speed. A maneuver plan has velocity jumps, so search each of its
+`segments()` separately. See
+[trajectory composition](../../examples/44_trajectory_composition.rs).
 
 ## Out of scope
 
