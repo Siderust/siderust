@@ -57,7 +57,7 @@ No external JPL kernel is required for these VSOP87 examples. For more workflows
 
 ## Documentation map
 
-- [Migrate Rust code to affn 0.13](doc/guides/affn-013-migration.md)
+- **Upgrading:** [Migrate from Siderust 0.19](doc/guides/migrating-from-0.19.md) · [Migrate to affn 0.13](doc/guides/affn-013-migration.md)
 - **Getting started:** [Installation](#installation) · [Examples](#examples) · [Supported feature flags](#supported-feature-flags)
 - **Core concepts:** [Features](#features) · [Coordinate systems](#coordinate-systems) · [Units and physical quantities](#units--physical-quantities)
 - **Data and internals:** [Scientific archive](#scientific-archive) · [Crate layout](#crate-layout) · [Benchmarks](benches/README.md)
