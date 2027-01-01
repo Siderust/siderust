@@ -53,7 +53,15 @@ derives DUT1 from modeled ΔT (TT minus UT1) and sets polar motion and
 celestial pole offsets to zero. Infallible lookup can panic if the time model cannot evaluate
 the epoch. For measured or predicted daily EOP, check
 `AstroContext::try_eop_at_tt`, table provenance, and field completeness.
-Missing optional pole fields can become zero even on successful lookup.
+
+The checked lookup requires UT1 − UTC and polar motion. `dX`, `dY` and LOD
+are optional and stay `None` where the source has no value. IERS
+`finals2000A.all` has no LOD on prediction rows, and its `dX` and `dY`
+predictions end months before its UT1 predictions. No Siderust rotation reads
+LOD. Where `dX` or `dY` is missing, the GCRS to CIRS rotation applies the IAU
+2006/2000A model without that correction. The omitted offset is typically
+about 0.3 mas, about 1 cm at the Earth's surface. Wrap the provider in
+`astro::eop::RequireCipOffsets` to make checked calculations fail instead.
 `NullEop` explicitly uses UT1 ≈ UTC and zero pole corrections. DUT1 alone
 can matter at arcsecond scales because Earth rotates approximately 15 arcseconds
 per second of UT1.
