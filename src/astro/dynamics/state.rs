@@ -16,11 +16,7 @@ use crate::qtty::{
     AreaToMass, DragCoefficient, Kilograms, KmPerSecond, KmPerSecondSquared, SquareMeters,
     SrpCoefficient,
 };
-#[cfg(not(feature = "std"))]
-use crate::qtty::{Real, Scalar};
 use crate::time::TT;
-use alloc::format;
-use alloc::string::String;
 use principia::DynamicsState;
 
 /// Geocentric inertial position alias used by most spacecraft APIs.
@@ -39,141 +35,155 @@ pub type AccelerationUnit = KmPerSecondSquared;
 /// Astronomy-facing alias for the propagated Cartesian state.
 pub type OrbitState<C = Geocentric, F = GCRS> = DynamicsState<TT, C, F>;
 
+/// Rejected [`SpacecraftProperties`].
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SpacecraftPropertiesError {
+    /// The mass is not finite and positive.
+    #[error("spacecraft mass must be finite and positive, got {0}")]
+    Mass(Kilograms),
+    /// The drag area is not finite and non-negative.
+    #[error("drag area must be finite and non-negative, got {0}")]
+    DragArea(SquareMeters),
+    /// The radiation-pressure area is not finite and non-negative.
+    #[error("radiation-pressure area must be finite and non-negative, got {0}")]
+    SrpArea(SquareMeters),
+    /// The drag coefficient is not finite and non-negative.
+    #[error("drag coefficient must be finite and non-negative, got {}", .0.value())]
+    DragCoefficient(DragCoefficient),
+    /// The radiation-pressure coefficient is not finite and non-negative.
+    #[error("radiation-pressure coefficient must be finite and non-negative, got {}", .0.value())]
+    SrpCoefficient(SrpCoefficient),
+}
+
 /// Physical properties of a spacecraft, used by perturbation models.
+///
+/// The values are validated once and cannot change afterwards, so the
+/// area-to-mass ratios always agree with the areas and the mass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpacecraftProperties {
-    /// Total wet mass (kg).
-    pub mass: Kilograms,
-    /// Drag cross-section (m²).
-    pub drag_area: SquareMeters,
-    /// Drag coefficient C_D.
-    pub cd: DragCoefficient,
-    /// SRP cross-section (m²).
-    pub srp_area: SquareMeters,
-    /// SRP coefficient C_R.
-    pub cr: SrpCoefficient,
-    /// Precomputed drag area-to-mass ratio (m²/kg).
-    pub area_to_mass_drag: AreaToMass,
-    /// Precomputed SRP area-to-mass ratio (m²/kg).
-    pub area_to_mass_srp: AreaToMass,
+    mass: Kilograms,
+    drag_area: SquareMeters,
+    drag_coefficient: DragCoefficient,
+    srp_area: SquareMeters,
+    srp_coefficient: SrpCoefficient,
 }
 
 impl SpacecraftProperties {
-    /// Construct from all physical parameters.
-    ///
-    /// # Panics
-    ///
-    /// Panics if any parameter is invalid (non-finite, mass ≤ 0, negative
-    /// areas or coefficients). For a checked variant see [`Self::try_new`].
-    #[inline]
-    pub fn new(
-        mass: Kilograms,
-        drag_area: SquareMeters,
-        cd: DragCoefficient,
-        srp_area: SquareMeters,
-        cr: SrpCoefficient,
-    ) -> Self {
-        Self::try_new(mass, drag_area, cd, srp_area, cr)
-            .expect("SpacecraftProperties::new: invalid physical parameters")
-    }
-
-    /// Fallible constructor; returns an error string describing the first
-    /// violated invariant.
-    ///
-    /// Invariants:
-    /// - `mass.value()` finite and > 0
-    /// - `drag_area.value()` finite and ≥ 0
-    /// - `srp_area.value()` finite and ≥ 0
-    /// - `cd.value()` finite and ≥ 0
-    /// - `cr.value()` finite and ≥ 0
+    /// Validate and store the physical parameters.
     ///
     /// # Errors
     ///
-    /// Returns a descriptive [`String`] if any invariant is violated.
+    /// Returns the first [`SpacecraftPropertiesError`]: the mass must be
+    /// finite and positive; areas and coefficients must be finite and
+    /// non-negative.
     ///
     /// # Examples
     ///
     /// ```
-    /// use siderust::astro::dynamics::state::SpacecraftProperties;
+    /// use siderust::astro::dynamics::{SpacecraftProperties, SpacecraftPropertiesError};
     /// use siderust::qtty::{DragCoefficient, Kilograms, SquareMeters, SrpCoefficient};
     ///
-    /// assert!(SpacecraftProperties::try_new(
-    ///     Kilograms::new(500.0),
-    ///     SquareMeters::new(2.0),
-    ///     DragCoefficient::new(2.2),
-    ///     SquareMeters::new(2.0),
-    ///     SrpCoefficient::new(1.3),
-    /// ).is_ok());
-    ///
-    /// assert!(SpacecraftProperties::try_new(
-    ///     Kilograms::new(0.0),      // mass must be > 0
-    ///     SquareMeters::new(2.0),
-    ///     DragCoefficient::new(2.2),
-    ///     SquareMeters::new(2.0),
-    ///     SrpCoefficient::new(1.3),
-    /// ).is_err());
+    /// let build = |mass| {
+    ///     SpacecraftProperties::new(
+    ///         mass,
+    ///         SquareMeters::new(2.0),
+    ///         DragCoefficient::new(2.2),
+    ///         SquareMeters::new(2.0),
+    ///         SrpCoefficient::new(1.3),
+    ///     )
+    /// };
+    /// assert_eq!(build(Kilograms::new(500.0)).unwrap().drag_area_to_mass().value(), 0.004);
+    /// assert!(matches!(
+    ///     build(Kilograms::new(0.0)),
+    ///     Err(SpacecraftPropertiesError::Mass(_))
+    /// ));
     /// ```
-    pub fn try_new(
+    pub fn new(
         mass: Kilograms,
         drag_area: SquareMeters,
-        cd: DragCoefficient,
+        drag_coefficient: DragCoefficient,
         srp_area: SquareMeters,
-        cr: SrpCoefficient,
-    ) -> Result<Self, String> {
-        let m = mass.value();
-        if !m.is_finite() || m <= 0.0 {
-            return Err(format!("mass must be finite and > 0 (got {m})"));
+        srp_coefficient: SrpCoefficient,
+    ) -> Result<Self, SpacecraftPropertiesError> {
+        let non_negative = |value: f64| value.is_finite() && value >= 0.0;
+        if !mass.is_finite() || mass.value() <= 0.0 {
+            return Err(SpacecraftPropertiesError::Mass(mass));
         }
-        let da = drag_area.value();
-        if !da.is_finite() || da < 0.0 {
-            return Err(format!("drag_area must be finite and ≥ 0 (got {da})"));
+        if !non_negative(drag_area.value()) {
+            return Err(SpacecraftPropertiesError::DragArea(drag_area));
         }
-        let sa = srp_area.value();
-        if !sa.is_finite() || sa < 0.0 {
-            return Err(format!("srp_area must be finite and ≥ 0 (got {sa})"));
+        if !non_negative(srp_area.value()) {
+            return Err(SpacecraftPropertiesError::SrpArea(srp_area));
         }
-        let cd_v = cd.value();
-        if !cd_v.is_finite() || cd_v < 0.0 {
-            return Err(format!("cd must be finite and ≥ 0 (got {cd_v})"));
+        if !non_negative(drag_coefficient.value()) {
+            return Err(SpacecraftPropertiesError::DragCoefficient(drag_coefficient));
         }
-        let cr_v = cr.value();
-        if !cr_v.is_finite() || cr_v < 0.0 {
-            return Err(format!("cr must be finite and ≥ 0 (got {cr_v})"));
+        if !non_negative(srp_coefficient.value()) {
+            return Err(SpacecraftPropertiesError::SrpCoefficient(srp_coefficient));
         }
-        let area_to_mass_drag = AreaToMass::new(da / m);
-        let area_to_mass_srp = AreaToMass::new(sa / m);
         Ok(Self {
             mass,
             drag_area,
-            cd,
+            drag_coefficient,
             srp_area,
-            cr,
-            area_to_mass_drag,
-            area_to_mass_srp,
+            srp_coefficient,
         })
     }
 
-    /// Drag area-to-mass ratio: `drag_area / mass` (m²/kg).
-    #[inline]
+    /// Total wet mass.
+    #[must_use]
+    pub const fn mass(&self) -> Kilograms {
+        self.mass
+    }
+
+    /// Drag cross-section.
+    #[must_use]
+    pub const fn drag_area(&self) -> SquareMeters {
+        self.drag_area
+    }
+
+    /// Drag coefficient C_D.
+    #[must_use]
+    pub const fn drag_coefficient(&self) -> DragCoefficient {
+        self.drag_coefficient
+    }
+
+    /// Radiation-pressure cross-section.
+    #[must_use]
+    pub const fn srp_area(&self) -> SquareMeters {
+        self.srp_area
+    }
+
+    /// Radiation-pressure coefficient C_R.
+    #[must_use]
+    pub const fn srp_coefficient(&self) -> SrpCoefficient {
+        self.srp_coefficient
+    }
+
+    /// Drag area divided by mass.
+    #[must_use]
     pub fn drag_area_to_mass(&self) -> AreaToMass {
-        self.area_to_mass_drag
+        AreaToMass::new(self.drag_area.value() / self.mass.value())
     }
 
-    /// SRP area-to-mass ratio: `srp_area / mass` (m²/kg).
-    #[inline]
+    /// Radiation-pressure area divided by mass.
+    #[must_use]
     pub fn srp_area_to_mass(&self) -> AreaToMass {
-        self.area_to_mass_srp
+        AreaToMass::new(self.srp_area.value() / self.mass.value())
     }
 
-    /// Reasonable demo defaults for a small LEO platform.
+    /// Illustrative values for a small LEO platform: 500 kg, 2 m², C_D 2.2
+    /// and C_R 1.3. They describe no real spacecraft.
+    #[must_use]
     pub fn demo_leo() -> Self {
-        Self::new(
-            Kilograms::new(500.0),
-            SquareMeters::new(2.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(2.0),
-            SrpCoefficient::new(1.3),
-        )
+        Self {
+            mass: Kilograms::new(500.0),
+            drag_area: SquareMeters::new(2.0),
+            drag_coefficient: DragCoefficient::new(2.2),
+            srp_area: SquareMeters::new(2.0),
+            srp_coefficient: SrpCoefficient::new(1.3),
+        }
     }
 }
 
@@ -203,76 +213,55 @@ mod tests {
         assert!((state.epoch.to::<JD>().raw().value() - 2_451_545.0).abs() < 1e-9);
     }
 
+    fn build(
+        mass: f64,
+        drag_area: f64,
+        cd: f64,
+        srp_area: f64,
+        cr: f64,
+    ) -> Result<SpacecraftProperties, SpacecraftPropertiesError> {
+        SpacecraftProperties::new(
+            Kilograms::new(mass),
+            SquareMeters::new(drag_area),
+            DragCoefficient::new(cd),
+            SquareMeters::new(srp_area),
+            SrpCoefficient::new(cr),
+        )
+    }
+
     #[test]
-    fn spacecraft_properties_precompute_area_to_mass() {
-        let props = SpacecraftProperties::new(
-            Kilograms::new(500.0),
-            SquareMeters::new(2.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(3.0),
-            SrpCoefficient::new(1.3),
-        );
+    fn spacecraft_properties_derive_area_to_mass() {
+        let props = build(500.0, 2.0, 2.2, 3.0, 1.3).unwrap();
         assert_eq!(props.drag_area_to_mass(), AreaToMass::new(0.004));
         assert_eq!(props.srp_area_to_mass(), AreaToMass::new(0.006));
+        assert_eq!(
+            build(500.0, 2.0, 2.2, 2.0, 1.3).unwrap(),
+            SpacecraftProperties::demo_leo()
+        );
     }
 
     #[test]
-    fn try_new_rejects_zero_mass() {
-        assert!(SpacecraftProperties::try_new(
-            Kilograms::new(0.0),
-            SquareMeters::new(2.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(2.0),
-            SrpCoefficient::new(1.3),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn try_new_rejects_negative_mass() {
-        assert!(SpacecraftProperties::try_new(
-            Kilograms::new(-1.0),
-            SquareMeters::new(2.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(2.0),
-            SrpCoefficient::new(1.3),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn try_new_rejects_nan_mass() {
-        assert!(SpacecraftProperties::try_new(
-            Kilograms::new(f64::NAN),
-            SquareMeters::new(2.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(2.0),
-            SrpCoefficient::new(1.3),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn try_new_rejects_negative_drag_area() {
-        assert!(SpacecraftProperties::try_new(
-            Kilograms::new(500.0),
-            SquareMeters::new(-1.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(2.0),
-            SrpCoefficient::new(1.3),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn try_new_accepts_zero_drag_area() {
-        assert!(SpacecraftProperties::try_new(
-            Kilograms::new(500.0),
-            SquareMeters::new(0.0),
-            DragCoefficient::new(2.2),
-            SquareMeters::new(2.0),
-            SrpCoefficient::new(1.3),
-        )
-        .is_ok());
+    fn invalid_properties_are_classified() {
+        use SpacecraftPropertiesError as E;
+        for mass in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(matches!(build(mass, 2.0, 2.2, 2.0, 1.3), Err(E::Mass(_))));
+        }
+        assert!(matches!(
+            build(500.0, -1.0, 2.2, 2.0, 1.3),
+            Err(E::DragArea(_))
+        ));
+        assert!(matches!(
+            build(500.0, 2.0, 2.2, f64::NAN, 1.3),
+            Err(E::SrpArea(_))
+        ));
+        assert!(matches!(
+            build(500.0, 2.0, -0.1, 2.0, 1.3),
+            Err(E::DragCoefficient(_))
+        ));
+        assert!(matches!(
+            build(500.0, 2.0, 2.2, 2.0, f64::NAN),
+            Err(E::SrpCoefficient(_))
+        ));
+        assert!(build(500.0, 0.0, 0.0, 0.0, 0.0).is_ok());
     }
 }

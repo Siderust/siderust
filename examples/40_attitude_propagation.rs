@@ -18,11 +18,10 @@ use siderust::{
     mission::{
         attitude::{
             communication_coverage, diagnose, force_direction, propagate_coupled,
-            propagate_rigid_body, sensor_coverage, two_body_loads, IntegrationPolicy,
-            PrescribedTrajectory, Validity,
+            propagate_rigid_body, sensor_coverage, two_body_loads, AttitudeTrajectory,
+            IntegrationPolicy, PrescribedTrajectory,
         },
         geometry::CircularFov,
-        maneuver::EventSide,
     },
     principia::{
         attitude::{Provider, Rate, State},
@@ -37,6 +36,7 @@ use siderust::{
     },
     qtty::{Kilograms, Radians, Seconds},
     tempoch::{Time, TT},
+    trajectory::{EventSide, StateTrajectory, Validity},
 };
 
 #[derive(Debug, Clone, Copy, DeriveReferenceFrame)]
@@ -52,11 +52,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let law = Fixed(identity);
     let validity = Validity::new(start, Time::<TT>::new(1.0))?;
     let prescribed = PrescribedTrajectory::new(&law, validity);
-    let sample = prescribed.sample(start, EventSide::Right)?;
+    let sample = prescribed.attitude_at(start, EventSide::Right)?;
     let diagnostics = diagnose(&sample)?;
     println!(
-        "Prescribed {:?} sample, quaternion norm {:.12}",
-        diagnostics.content, diagnostics.quaternion_norm
+        "Prescribed {:?} sample, quaternion {:?}",
+        diagnostics.content,
+        diagnostics.quaternion.components()
     );
 
     let fov = CircularFov::new(Radians::new(0.2))?;
@@ -84,13 +85,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &spinning,
         Time::<TT>::new(0.2),
         Inertia::principal([Moment::new(10.0), Moment::new(20.0), Moment::new(30.0)])?,
-        IntegrationPolicy {
-            step: Seconds::new(0.05),
-            max_steps: 100,
-        },
+        IntegrationPolicy::new(Seconds::new(0.05), 100)?,
         |_| Ok(Torque::<Bus>::new(0.0, 0.0, 0.0)),
     )?;
-    let rigid_sample = rigid.sample(Time::<TT>::new(0.2), EventSide::Right)?;
+    let rigid_sample = rigid.attitude_at(Time::<TT>::new(0.2), EventSide::Right)?;
     println!(
         "Rigid-body {:?} rate: {:?}",
         rigid_sample.kind(),
@@ -116,14 +114,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mass: Mass::new(Kilograms::new(500.0), None)?,
             inertia: Inertia::principal([Moment::new(10.0), Moment::new(20.0), Moment::new(30.0)])?,
         },
-        IntegrationPolicy {
-            step: Seconds::new(0.05),
-            max_steps: 100,
-        },
+        IntegrationPolicy::new(Seconds::new(0.05), 100)?,
         |state, _| two_body_loads(&gravity, state, Wrench::<Bus>::zero()),
     )?;
-    let (coupled_motion, coupled_attitude) =
-        coupled.sample(Time::<TT>::new(0.2), EventSide::Right)?;
+    // The coupled product is both an orbital and an attitude trajectory.
+    let end = Time::<TT>::new(0.2);
+    let coupled_motion = coupled.state_at(end)?;
+    let coupled_attitude = coupled.attitude_at(end, EventSide::Right)?;
     println!(
         "Coupled {:?} position y = {:.6} km",
         coupled_attitude.kind(),

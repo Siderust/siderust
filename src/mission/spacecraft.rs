@@ -115,7 +115,7 @@ impl<'a, B: ReferenceFrame, F: InertialFrame, S: ContinuousScale> SpacecraftCont
             .ok_or(PrincipiaError::ContextDataUnavailable {
                 what: "spacecraft properties",
             })?;
-        let mass = Mass::new(source(motion.epoch)?.mass, dry_mass)?;
+        let mass = Mass::new(source(motion.epoch)?.mass(), dry_mass)?;
         Ok(MassiveState { motion, mass })
     }
 }

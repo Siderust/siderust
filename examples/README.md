@@ -8,6 +8,40 @@ cargo run --example <name>
 
 Feature-gated examples list the required feature in the command.
 
+## Find an example by task
+
+| Task | Example | Feature |
+| --- | --- | --- |
+| Build typed coordinates | [`01_basic_coordinates`](01_basic_coordinates.rs) | |
+| Transform frames and centers | [`02_coordinate_transformations`](02_coordinate_transformations.rs) | |
+| Query planetary and lunar ephemerides | [`08_solar_system`](08_solar_system.rs), [`07_moon_properties`](07_moon_properties.rs) | |
+| Observe from a site with explicit corrections | [`35_apparent_observation`](35_apparent_observation.rs) | |
+| Plan observations | [`09_star_observability`](09_star_observability.rs) | |
+| Propagate a TLE | [`17_sgp4_from_tle`](17_sgp4_from_tle.rs) | |
+| Find satellite passes | [`27_satellite_visibility`](27_satellite_visibility.rs) | |
+| Find surface coverage windows | [`33_surface_windows`](33_surface_windows.rs) | |
+| Propagate mean elements with DSST | [`42_dsst_trajectory`](42_dsst_trajectory.rs) | `dsst` |
+| Apply maneuvers | [`38_maneuver_trajectory`](38_maneuver_trajectory.rs) | |
+| Follow a prescribed attitude | [`37_target_pointing`](37_target_pointing.rs), [`40_attitude_propagation`](40_attitude_propagation.rs) | |
+| Propagate attitude dynamics | [`40_attitude_propagation`](40_attitude_propagation.rs) | |
+| Couple orbit and attitude | [`40_attitude_propagation`](40_attitude_propagation.rs) | |
+| Configure data and environment providers | [`43_provider_configuration`](43_provider_configuration.rs) | |
+| Use one consumer with several propagators | [`44_trajectory_composition`](44_trajectory_composition.rs) | |
+| Run offline without `std` | [`25_embedded_compact`](25_embedded_compact.rs) | `embedded-compact` |
+
+[`43_provider_configuration`](43_provider_configuration.rs) reuses the
+same ephemeris and EOP in propagation, observations and attitude loads.
+Run without arguments for the analytical model or pass a BSP file for
+runtime kernel data. The example also shows the error for a missing provider.
+[`44_trajectory_composition`](44_trajectory_composition.rs) passes SGP4,
+Kepler, numerical and maneuver trajectories to the same visibility function
+with search policies appropriate to each trajectory.
+
+```bash
+cargo run --example 43_provider_configuration
+cargo run --example 44_trajectory_composition
+```
+
 ## Body-surface Alt/Az (start here for Moon / Mars)
 
 Beginner path for geometric altitude/azimuth on celestial bodies:
@@ -238,7 +272,7 @@ and slant range for an explicitly radial lunar site. See
 
 ## DSST environment adapters
 
-`cargo run --locked --features dsst --example 36_dsst_context` translates the
+`cargo run --locked --features dsst --example 41_dsst_context` translates the
 bundled low-degree gravity field, VSOP87/ELP2000 ephemerides, a constant
 density and an explicit zero-correction EOP provider into Apside DSST inputs.
 The example prints the recovered J2, tesseral count, ERA, Sun distance and a
@@ -246,7 +280,7 @@ LEO density sample. It does not propagate a trajectory.
 
 ## DSST trajectory sampling
 
-`cargo run --locked --features dsst --example 38_dsst_trajectory` initializes a
+`cargo run --locked --features dsst --example 42_dsst_trajectory` initializes a
 circular LEO state, propagates the two-body mean state for one hour and prints
 the reconstructed osculating ICRS position. The example also reports the
 residual against two-body Kepler propagation. See the
@@ -295,8 +329,8 @@ selects zero Earth-orientation corrections and geometric Sun directions.
 `cargo run --locked --example 39_attitude_environment` evaluates drag, solar
 radiation, gravity-gradient, magnetic and propulsion loads for a circular LEO
 state in ICRS axes at J2000 TT. The example selects a constant density, the
-two-body Earth field, the 2020 tilted dipole and VSOP87. DSST and SGP4
-sources are outside this instantaneous load path.
+two-body Earth field, the 2020 tilted dipole and VSOP87. Pointwise loads
+use the available position or kinematic state on the required axes.
 [Example source](39_attitude_environment.rs). See the
 [attitude environment guide](../doc/guides/attitude-environment.md).
 

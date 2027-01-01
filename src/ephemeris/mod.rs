@@ -375,6 +375,34 @@ pub trait Ephemeris {
     fn moon_geocentric(jd: JulianDate) -> Position<Geocentric, EclipticMeanJ2000, Kilometer>;
 }
 
+/// Borrowed barycentric position of a planet center in J2000 ecliptic axes.
+/// The provider retains ownership of its kernel and selects its own coverage.
+pub struct PlanetTrajectory<'a, P: ?Sized> {
+    provider: &'a P,
+    planet: MajorPlanet,
+}
+
+impl<'a, P: DynEphemeris + ?Sized> PlanetTrajectory<'a, P> {
+    /// Select a physical planet center. Coverage and support are checked on evaluation.
+    pub fn new(provider: &'a P, planet: MajorPlanet) -> Self {
+        Self { provider, planet }
+    }
+}
+
+impl<P: DynEphemeris + ?Sized>
+    crate::trajectory::Trajectory<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>>
+    for PlanetTrajectory<'_, P>
+{
+    type Error = PlanetEphemerisError;
+    fn evaluate(
+        &self,
+        epoch: crate::time::Time<crate::time::TT>,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, Self::Error> {
+        self.provider
+            .try_planet_barycentric(self.planet, epoch.to::<crate::JD>())
+    }
+}
+
 /// Trait abstracting over ephemeris backends for fundamental body states
 /// (**runtime, dynamic dispatch**).
 ///
@@ -830,6 +858,21 @@ mod tests {
             end_jd: 3.0,
         });
         assert!(wrapped.source().is_some());
+    }
+
+    #[test]
+    fn planet_trajectory_preserves_provider_results() {
+        use crate::trajectory::Trajectory;
+        let provider: &dyn DynEphemeris =
+            &crate::coordinates::transform::context::DefaultEphemeris::default();
+        let trajectory = PlanetTrajectory::new(provider, MajorPlanet::Mars);
+        let actual = trajectory.evaluate(jd().into());
+        let expected = provider.try_planet_barycentric(MajorPlanet::Mars, jd());
+        match (actual, expected) {
+            (Ok(position), Ok(reference)) => assert_eq!(position, reference),
+            (Err(error), Err(reference)) => assert_eq!(error.to_string(), reference.to_string()),
+            _ => panic!("trajectory and provider disagree"),
+        }
     }
 
     #[test]

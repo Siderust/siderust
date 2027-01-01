@@ -3,7 +3,7 @@
 
 //! Propagate a two-body DSST trajectory and print the osculating sample.
 //!
-//! Run with: `cargo run --locked --features dsst --example 38_dsst_trajectory`
+//! Run with: `cargo run --locked --features dsst --example 42_dsst_trajectory`
 //!
 //! The example initializes a circular LEO state in ICRS at J2000 TT, keeps
 //! the mean and osculating outputs distinct, and compares the one-hour
@@ -13,19 +13,17 @@
 #![allow(clippy::print_stdout)]
 
 use siderust::apside::{
-    anomaly::AnomalyOptions, conversion::Tolerance, dsst::Integration, problem::KeplerProblem,
-    state::CartesianState,
+    conversion::Tolerance, dsst::Integration, problem::KeplerProblem, state::CartesianState,
 };
 use siderust::{
     astro::{
-        dsst::trajectory::{DsstTrajectory, DsstTrajectoryPolicy},
+        dsst::{DsstTrajectory, DsstTrajectoryPolicy},
         dynamics::gravity::TwoBodyEarth,
     },
     coordinates::centers::Geocentric,
     coordinates::frames::ICRS,
-    event::altitude::OrbitMotionBounds,
     principia::{DynamicsState, GravityFieldProvider},
-    qtty::{Days, Kilometers, Radians, Second},
+    qtty::{Kilometers, Radians, Second},
     time::{JulianDate, TT},
 };
 
@@ -45,8 +43,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         inclination: 1.0e-12,
         longitude: Radians::new(1.0e-12),
     };
-    let policy = DsstTrajectoryPolicy {
-        integration: Integration {
+    let policy = DsstTrajectoryPolicy::new(
+        Integration {
             tolerance: conversion,
             minimum: Second::new(1.0e-6),
             maximum: Second::new(600.0),
@@ -54,17 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             rejections: 100,
         },
         conversion,
-        conversion_updates: 12,
-        anomaly: AnomalyOptions::default(),
-    };
-    let period_s = std::f64::consts::TAU * (radius.powi(3) / mu.value()).sqrt();
-    let bounds = OrbitMotionBounds::new(
-        Days::new(period_s / 86_400.0),
-        Kilometers::new(6_900.0),
-        Kilometers::new(7_100.0),
-        siderust::qtty::KmPerSeconds::new(8.0),
-    )?;
-    let trajectory = DsstTrajectory::from_osculating(&[], &state, mu, policy, bounds)?;
+        12,
+    );
+    let trajectory = DsstTrajectory::from_osculating(&[], &state, mu, policy)?;
     let later = epoch + Second::new(3_600.0);
     let mean = trajectory.mean_at(later)?;
     let osculating = trajectory.osculating_at(later)?;

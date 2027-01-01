@@ -332,7 +332,7 @@ fn vega_apparent_of_date_matches_erfa_atci13_within_one_arcsecond() {
 
 #[test]
 fn runtime_kernel_composes_with_observations_centers_and_dynamics() {
-    use siderust::astro::dynamics::DynamicsContext;
+    use siderust::astro::dynamics::{DynamicsContext, SharedEphemeris};
     use siderust::astro::eop::NullEop;
     use siderust::coordinates::{
         cartesian::Position,
@@ -377,7 +377,7 @@ fn runtime_kernel_composes_with_observations_centers_and_dynamics() {
         segment(5, 0, 60_000.0),
     ])
     .unwrap();
-    let shared: Arc<dyn siderust::ephemeris::DynEphemeris + Send + Sync> = Arc::new(runtime);
+    let shared: SharedEphemeris = Arc::new(runtime);
     let dynamics = DynamicsContext::builder()
         .with_ephemeris(shared.clone())
         .build();

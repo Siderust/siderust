@@ -50,3 +50,22 @@ pub mod maneuver;
 pub mod pointing;
 pub mod site;
 pub mod spacecraft;
+
+/// Trajectory, attitude and pointing vocabulary of mission programs.
+///
+/// ```
+/// use siderust::mission::prelude::*;
+/// ```
+///
+/// Models, policies and force-specific inputs are named by their own path.
+pub mod prelude {
+    pub use super::attitude::{AttitudeHandle, AttitudeSample, AttitudeTrajectory};
+    pub use super::geometry::{CircularFov, PointedCone, WindowSearch};
+    pub use super::pointing::{PointingRequest, TargetPointing};
+    pub use super::spacecraft::SpacecraftContext;
+    pub use crate::prelude::*;
+    pub use crate::trajectory::{
+        ErasedTrajectory, EventSide, InFrame, KeplerTrajectory, Segment, TrajectoryError, Validity,
+    };
+    pub use principia::attitude::Provider as AttitudeProvider;
+}

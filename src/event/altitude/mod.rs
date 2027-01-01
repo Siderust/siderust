@@ -31,7 +31,7 @@
 //! - `events`, Event finding (crossings, culminations, ranges)
 //! - `provider`, Trait-based dispatch for bodies
 //! - `try_provider`, Fallible provider trait and event functions
-//! - `orbital`, Trajectory trait and orbital (satellite) target
+//! - `orbital`, Orbital (satellite) target over a [`crate::trajectory`] provider
 //!
 //! ## Public Functions
 //!
@@ -72,7 +72,8 @@
 //! [`try_above_threshold`], [`try_below_threshold`], [`try_altitude_ranges`],
 //! [`try_crossings`] and [`try_culminations`] (also available as methods through
 //! [`TryAltitudeEventsExt`]) return the first evaluation error instead of a
-//! result. [`OrbitalAltitudeTarget`] adapts any [`GeocentricTrajectory`], for
+//! result. [`OrbitalAltitudeTarget`] adapts any
+//! [`GeocentricTrajectory`](crate::trajectory::GeocentricTrajectory), for
 //! example a [`TlePropagator`](crate::astro::sgp4::TlePropagator), to
 //! ground-station geometric elevation and predicts AOS/LOS windows with a
 //! target-aware search. See the
@@ -109,7 +110,6 @@ mod events;
 mod orbital;
 mod provider;
 pub(crate) mod search;
-mod tle;
 mod try_provider;
 mod types;
 
@@ -150,7 +150,7 @@ pub use provider::AltitudeProvider;
 // ---------------------------------------------------------------------------
 
 pub use orbital::{
-    GeocentricTrajectory, OrbitMotionBounds, OrbitMotionBoundsError, OrbitalAltitudeError,
+    InvalidOrbitalSearchStep, LookAngles, LookWindowError, OrbitalAltitudeError,
     OrbitalAltitudeTarget,
 };
 pub use try_provider::{

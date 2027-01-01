@@ -13,7 +13,7 @@ use siderust::coordinates::observation::{
 use siderust::coordinates::transform::context::{AstroContext, DefaultEphemeris};
 use siderust::event::altitude::{OrbitalAltitudeTarget, SearchOpts, TryAltitudeEventsExt};
 use siderust::formats::tle::parse_tle;
-use siderust::qtty::Degrees;
+use siderust::qtty::{Degrees, Seconds};
 use siderust::time::{Interval, JulianDate, ModifiedJulianDate};
 use tempoch::UTC;
 
@@ -118,8 +118,12 @@ fn pass_search_succeeds_on_predicted_dates() {
         "2 25544  51.6461 221.2784 0001413  89.1723 280.4612 15.49507896236008",
     )
     .unwrap();
-    let target: OrbitalAltitudeTarget<_, IersEop> =
-        OrbitalAltitudeTarget::new(TlePropagator::from_tle(&tle).unwrap());
+    let target: OrbitalAltitudeTarget<_, IersEop> = OrbitalAltitudeTarget::heuristic(
+        TlePropagator::from_tle(&tle).unwrap(),
+        IersEop::new(),
+        Seconds::new(30.0),
+    )
+    .unwrap();
     for mjd in [NO_LOD, NO_CIP_OFFSETS] {
         let window = Interval::new(
             ModifiedJulianDate::new(mjd),
