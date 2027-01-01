@@ -24,6 +24,32 @@ coordinate velocity between rotating axes, include the frame-rate term
 `Rdot · r`. Changes between moving origins also require the relative origin
 velocity. A block-diagonal rotation of a state supplies neither term.
 
+## Trajectories
+
+The traits in [`trajectory`](../../src/trajectory/mod.rs) describe what a
+provider can deliver. Consumers require only the traits that they use.
+
+- `GeocentricTrajectory` gives a position at a TT epoch, or an error. A
+  product with a coverage interval does not extrapolate. SGP4 has no fixed
+  limit and loses accuracy away from the TLE epoch. Providers that report
+  position jumps expose both limits for interval searches.
+- `StateTrajectory<F>` supplies Cartesian motion in frame `F`. Velocity
+  is the derivative of position in that frame.
+  `InFrame` includes the frame-rate transport for supported date-dependent
+  celestial rotations and preserves the center. `KeplerTrajectory` and the
+  numerical propagation facade require non-rotating axes.
+- `FiniteTrajectory<S>` reports a closed validity interval.
+  `PiecewiseTrajectory<T, S>` exposes continuous segments of sample `T`. `state_on` selects a
+  side at a maneuver or switching boundary, and `boundaries` reports epochs
+  at which a state or its derivatives may jump.
+- Pointwise physical loads use the supplied Cartesian state. Its fidelity
+  depends on the trajectory model. Propagator-specific feedback models
+  govern whether a load can participate in integration.
+- `BoundedTrajectory` supplies a conservative radius and speed envelope.
+  Search completeness also depends on the observable, rotation model and
+  numerical resolution. A `MotionBoundsEstimate` can only select a
+  heuristic search.
+
 ## Runtime kernel selection
 
 The ICRF-oriented loaders (`RuntimeEphemeris`, `SpkKernelSet`, and the

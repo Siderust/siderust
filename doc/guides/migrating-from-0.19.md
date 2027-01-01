@@ -1,18 +1,29 @@
 # Migrate from Siderust 0.19
 
 This guide covers the public Rust API changes since published 0.19.0.
-Most programs can start with the import table.
+Most programs can start with the import table. Trajectory and mission
+notes also cover users who adopted unpublished interfaces from `main`.
 
 Coordinate, quantity and time changes from dependency updates are covered
 in the [affn 0.13 guide](affn-013-migration.md). Apply that guide first.
+
+## Shared contracts
+
+The C declarations retain their names, layouts and status values.
+Valid coordinate and covariance data retain their existing Serde
+representations. The [portability matrix](../reference/portability.md)
+lists the supported Cargo profiles and checks.
 
 ## Checklist
 
 1. Update import paths that used the crate root.
 2. Add a wildcard arm to every `match` on a Siderust error enum.
 3. Build `SearchOpts` and `PhaseSearchOpts` with their methods.
-4. Implement `try_eop_at` in custom Earth-orientation providers.
-5. Treat `EopValues::dx`, `dy` and `lod` as optional.
+4. Handle the `Result` of `SpacecraftProperties::new`.
+5. Read `DynamicsContext` providers through its methods.
+6. Match missing providers with `DynamicsError::MissingProvider`.
+7. Implement `try_eop_at` in custom Earth-orientation providers.
+8. Treat `EopValues::dx`, `dy` and `lod` as optional.
 
 ## Import paths
 
@@ -45,7 +56,13 @@ use siderust::event::altitude::{above_threshold, AltitudeProvider, SearchOpts};
 use siderust::J2000;
 ```
 
-`coordinates::prelude` is unchanged.
+`siderust::prelude` brings the extension traits, the transform context and
+the epoch types into scope. `coordinates::prelude` is unchanged.
+`mission::prelude` adds trajectory, attitude and pointing vocabulary.
+
+```rust
+use siderust::prelude::*;
+```
 
 ## Search options
 
@@ -69,6 +86,88 @@ Public error enums and the format and model enums that can grow are
 
 Causes are available from `Error::source`. Format an error with `{}` and
 follow `source()` instead of searching its text.
+
+| 0.19.0 | Now |
+| --- | --- |
+| `DynamicsError::GravityFieldUnavailable` | `DynamicsError::MissingProvider(ProviderKind::Gravity)` |
+| `EphemerisUnavailable { body: "(any)", source: None }` when no ephemeris was configured | `MissingProvider(ProviderKind::Ephemeris)` |
+| `AtmosphereProviderError(_)` when no atmosphere was configured | `MissingProvider(ProviderKind::Atmosphere)` |
+| `AltitudeBelowSurface { altitude_km }`, an `f64` | `AltitudeBelowSurface { altitude }`, in `Kilometers` |
+| `InvalidStepRequest` when a propagator reached its minimum step or its step limit | `Propagation(PropagationError)`, with the configured limit |
+| Other Principia failures reported as `Provider(_)` | `Principia(PrincipiaError)` |
+| `EopError::NoData { jd_utc, mjd_utc }`, two `f64` values | `NoData { epoch }`, a `JulianDate<UTC>` |
+
+`EphemerisUnavailable` and `AtmosphereProviderError` now mean that a
+configured provider failed. A program can react to each case without reading
+the message:
+
+```rust
+match propagator.propagate(state, duration) {
+    Ok(end) => println!("{end:?}"),
+    Err(DynamicsError::MissingProvider(kind)) => eprintln!("configure the {kind} provider"),
+    Err(error) => return Err(error.into()),
+}
+```
+
+## Dynamics context
+
+The fields of `DynamicsContext` are private. Configure providers with the
+builder and read them with the method of the same name, or with `require_*`
+when a missing provider is an error.
+
+```rust
+// 0.19.0
+if let Some(gravity) = &ctx.gravity { /* … */ }
+
+// Now
+if let Some(gravity) = ctx.gravity() { /* … */ }
+let gravity = ctx.require_gravity_field()?;
+```
+
+`DynamicsContext` is `Clone`, and a clone shares its providers.
+`into_builder` extends a finished context.
+
+The context takes the same `EopProvider` as `AstroContext`. The separate
+`EarthOrientationProvider` was removed, because no force model could tell a
+missing table from absent data through its `Option`.
+
+These items had no effect on any computation and were removed:
+
+| Removed | Use |
+| --- | --- |
+| `SolarActivityProvider`, `with_solar_activity` | Pass solar activity to the density model that needs it. |
+| `Conventions`, `PrecessionModel`, `TimeScaleHint`, `with_conventions` | Select the nutation and precession model with `AstroContext::with_model`. Epochs carry their time scale in the type. |
+| `AtmosphereProvider` type alias | `SharedAtmosphere`, or `dyn DensityProvider` |
+| `DynAstroContext` | `Arc<dyn DynEphemeris + Send + Sync>` with `DynamicsContext::builder().with_ephemeris`, or a direct `&dyn DynEphemeris` |
+
+### Atmospheric models
+
+For an altitude-only model, implement `astro::dynamics::AltitudeDensity`
+with `model_name` and the existing `density(Kilometers)` function. This
+also implements `DensityProvider`. Import `AltitudeDensity` for direct
+altitude queries. For a location-dependent model, implement
+`DensityProvider::density_at(&AtmosphereRequest)` and `name`.
+Use `AtmosphereRequest::new(&state, altitude_model)?.density(provider)`
+for a validated query. Use `AtmosphereRequest::from_position(epoch, position, model)`
+when only the position is available. The request keeps the TT epoch, GCRS position,
+derived height and datum together. The model owns any extra data it needs.
+Negative or nonfinite density now produces
+`DynamicsError::InvalidDensity { density }`, wrapped in `ContextError::Dynamics`
+in DSST. The C callback continues to receive altitude in kilometres.
+
+## Spacecraft properties
+
+`SpacecraftProperties::new` returns a `Result` and replaces `try_new`. Fields
+are read through methods, so a changed mass cannot leave a stale
+area-to-mass ratio.
+
+| 0.19.0 | Now |
+| --- | --- |
+| `SpacecraftProperties::new(..)`, which could panic | `SpacecraftProperties::new(..)?` |
+| `try_new(..)`, with a `String` error | `new(..)`, with `SpacecraftPropertiesError` |
+| `properties.mass` | `properties.mass()` |
+| `properties.cd`, `properties.cr` | `drag_coefficient()`, `srp_coefficient()` |
+| `properties.area_to_mass_drag`, `area_to_mass_srp` | `drag_area_to_mass()`, `srp_area_to_mass()` |
 
 ## Scientific providers
 
@@ -97,16 +196,16 @@ impl EopProvider for MyTable {
 
 Override `eop_at` when infallible callers need a different approximation
 from the default zero corrections. For topocentric `ObservationRequest`
-calls, a checked EOP sample is required by default. Choose
+calls, a complete EOP sample is required by default. Choose
 `with_approximate_eop()` to invoke the provider's approximation policy.
 `IersEop` reports a missing pole coordinate separately from epochs outside
-coverage. `EopError::NoData` now carries `epoch`, a `JulianDate<UTC>`, in
-place of the `jd_utc` and `mjd_utc` numbers.
+coverage. `EopError::NoData` carries `epoch`, a `JulianDate<UTC>`.
 
 An owned `tempoch::TimeContext::with_builtin_eop()` can serve as a fixed
 EOP snapshot. Share it through a reference or `Arc` when a computation
 must retain the same EOP data across runtime refreshes. See
-[ephemeris and provider configuration](ephemeris-backends.md).
+[ephemeris and provider configuration](ephemeris-backends.md) and
+[example 43](../../examples/43_provider_configuration.rs).
 
 ### Partial Earth-orientation samples
 
@@ -150,3 +249,98 @@ If you implement a rotation or center-shift provider for an external frame,
 declare whether the route needs Earth orientation in `REQUIRES_EOP`.
 Implement `try_shift_with_eop_policy` for translations. The default checked
 entry point supplies the validated sample before invoking that method.
+
+## Propagators
+
+`Propagator` accepts a compatible center and non-rotating axes.
+Geocentric GCRS code continues to use the default. For equations in
+rotating coordinates with explicit inertial forces, invoke Principia
+directly. `trajectory` returns a
+[trajectory](../../src/trajectory/mod.rs) that visibility, pointing and
+environment functions accept. See
+[trajectory composition](../../examples/44_trajectory_composition.rs).
+
+Construct the accepted-step, step-size and event-output policy with
+`PropagatorConfig::default()` and `with_max_steps`, `with_initial_step`,
+`with_step_bounds` or `with_event_dt` as needed. Pass tolerances directly to
+the adaptive stepper, for example `Dop853::new(tolerances)`. The dedicated
+state-transition method retains Principia's own variational solver.
+
+Use `PropagateTo::propagate_to(&initial, epoch)` on a Kepler problem or
+a numerical propagator for a restartable Cartesian step. SGP4 and DSST
+expose prepared trajectories because their initial conditions differ.
+For impulse-only schedules, pass a prepared `KeplerProblem` or numerical
+`Propagator` to `mission::maneuver::propagate_impulses_with`. A custom
+`Coast` must restart from the supplied post-impulse Cartesian state.
+The schedule controls interpolation cadence and reset side. A custom coast
+receives the current `MassiveState` and returns motion. Recompute any
+mass-dependent coefficients after a propellant-consuming reset. Use
+`propagate_schedule` with numerical propagation for finite thrust.
+
+## Trajectories
+
+All trajectory consumers use the traits in `siderust::trajectory`.
+`Trajectory<T, S>` selects a sample type and time scale. Use
+`evaluate_on(epoch, side)` for a one-sided sample. For an orbit, the
+position and state projections follow the existing geocentric contracts.
+For a maneuver, request `MassiveState` to include mass. For attitude, request
+`AttitudeSample`. `PlanetTrajectory::new(&provider, planet)` borrows a
+major-body ephemeris for barycentric TT evaluations. Tabulated Cartesian
+states keep their original center, frame and TDB epochs.
+
+Implement `Trajectory<Position<Geocentric, F, Kilometer>>` for a position
+provider and `Trajectory<DynamicsState<TT, Geocentric, F>>` for Cartesian
+motion. The corresponding `GeocentricTrajectory<F>` and `StateTrajectory<F>`
+methods are automatic. A provider with both projections can be used through
+either contract. A state-only trait object exposes the state projection.
+Use `BoundedTrajectory<F>` for a conservative envelope and
+`FiniteTrajectory<S>` for coverage. Implement `PiecewiseTrajectory<T, S>`
+for projections with continuous arcs. For prescribed attitude, implement
+Principia's `Provider`, `FiniteTrajectory<S>` and the typed attitude
+projection. The `AttitudeTrajectory` methods follow automatically.
+`InFrame::<Target, _, _, _>::new` infers the source frame from the
+position projection. For explicit target types, the final parameter of
+`OrbitalAltitudeTarget<T, Eop, F>` identifies the native frame.
+
+| Previous | Now |
+| --- | --- |
+| Unpublished `event::altitude::GeocentricTrajectory`, with `position(JulianDate)` and `motion_bounds` | `trajectory::GeocentricTrajectory::position_at(Time<TT>)`, and `BoundedTrajectory` if the provider can guarantee bounds |
+| Unpublished `mission::pointing::GeocentricTrajectory<F>` | `trajectory::StateTrajectory` |
+| `mission::maneuver::EventSide`, `mission::attitude::Validity` | `trajectory::EventSide`, `trajectory::Validity` |
+| Unpublished `event::altitude::OrbitMotionBounds` with a period | `trajectory::OrbitMotionBounds::new(min_radius, max_radius, max_speed)`. Use `MotionBoundsEstimate` for empirical envelopes. |
+| `maneuver::PiecewiseTrajectory<F>`, a struct | `maneuver::ManeuverTrajectory<F>`, which implements the `trajectory::PiecewiseTrajectory` trait |
+| `state_at(epoch, side)` returning a massive state | `state_on(epoch, side)` for motion, `massive_state_on` for motion and mass |
+| `continuous_segments`, `continuous_windows` | `segments()`, `Segment::validity`, `Segment::clip` |
+| Unpublished `OrbitalAltitudeTarget::new(tle_propagator)` or `with_eop` with a TLE | Obtain `tle_propagator.motion_bounds_estimate()?` and pass it to `OrbitalAltitudeTarget::with_estimated_bounds(tle_propagator, estimate, eop)`. Pass `IersEop` for strict Earth orientation. |
+| SGP4 velocity in a propagator result | Continue to use `TlePropagator::propagate_at` for the conventional SGP4 output. The new `StateTrajectory` adapter differentiates the modeled position. |
+| Radius and speed values from a trajectory adapter | Use `with_assumed_bounds(trajectory, bounds, eop)` for a caller-justified envelope or `heuristic(trajectory, eop, step)?` for uniform search without bounds. |
+| `prescribed.sample(epoch, side)` | `AttitudeTrajectory::attitude_at(epoch, side)` |
+| `coupled.sample(..)`, a tuple | `sample_at(..)`, or `state_at` and `attitude_at` |
+| Prescribed-orbit integration with a bare Principia law | Wrap the continuous law in `PrescribedTrajectory::new(&law, validity)`. An `AttitudeTrajectory` with declared boundaries restarts at each boundary. |
+| `icrs_from_gcrs` in two modules | `trajectory::gcrs_to_icrs_axes`. For supported celestial frames, `InFrame` transports the velocity of the trajectory and preserves the geocenter. |
+| `TrajectoryKind` and `require_instantaneous_cartesian` | Pointwise loads take a `GeocentricTrajectory` or `StateTrajectory` on ICRS axes, according to which quantities they use. Propagator configuration determines which feedback models can be integrated. |
+
+Pass a borrowed dynamic attitude law directly to a pointwise sensor or load
+function. To store a borrowed, boxed or shared attitude trajectory in
+`propagate_prescribed_orbit`, pass `AttitudeHandle::new(pointer)`. It
+forwards Principia's provider contract and the trajectory's coverage,
+boundaries and one-sided evaluations. A coupled sample rejects an attitude
+whose epoch differs from the orbit sample's epoch.
+
+### Requests and policies
+
+| Previous | Now |
+| --- | --- |
+| `ObservationRequest { .. }` | `ObservationRequest::new(epoch, center, class, &ctx)` and `with_refraction` |
+| `PointingRequest::new(epoch, ..)` | No epoch. The state or `TargetPointing::evaluate` supplies it. |
+| `SamplingPolicy { .. }`, `ImpulseCommand { .. }`, `IntegrationPolicy { .. }` | Their `new` constructors, which validate the values |
+| `DsstTrajectoryPolicy { .. }` | `new(integration, conversion, updates)` and `with_anomaly` |
+| `overflight_windows(.., step, tolerance)` with an EOP provider and `Interval<JulianDate>` | `overflight_windows(.., &ctx, window, WindowSearch::new(step, tolerance))` with `Interval<ModifiedJulianDate>`, like other events |
+| Altitude and wind policies of `mission::environment` and `astro::dsst` | One `astro::dynamics::AltitudeModel` and `AtmosphereRotation` |
+
+### Errors
+
+The variants `Missing`, `Coverage`, `Unsupported`, `Mismatch`, `Policy` and
+`Failed`, which carried static strings, were replaced by variants that name
+the failure and carry its values. `RunStatus::Partial` has a typed
+`StopCause` with the original error.

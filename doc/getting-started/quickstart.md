@@ -9,10 +9,11 @@ features enabled. To use this checkout, pass its path to
 use siderust::bodies::solar_system::{Earth, Mars};
 use siderust::time::J2000;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let earth = Earth::vsop87a(J2000);
     let mars = Mars::vsop87a(J2000);
-    println!("Earth–Mars separation: {}", earth.distance_to(&mars));
+    println!("Earth–Mars separation: {}", earth.try_distance_to(&mars)?);
+    Ok(())
 }
 ```
 
