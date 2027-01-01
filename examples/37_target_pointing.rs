@@ -38,7 +38,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let nadir = point(
         &state,
-        epoch,
         &PointingRequest::new(
             Pair(axes.0, axes.1),
             Target::<ICRS>::EarthCenter,
@@ -48,7 +47,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let sun = point(
         &state,
-        epoch,
         &PointingRequest::new(
             Pair(axes.0, axes.1),
             Target::<ICRS>::Sun,

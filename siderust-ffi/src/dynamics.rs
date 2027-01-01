@@ -48,9 +48,9 @@ use std::sync::Arc;
 use principia::integrators::dop853_propagate;
 use principia::PrincipiaError;
 use qtty::tolerances::IntegratorTolerances;
-use siderust::astro::dynamics::context::DynamicsContext;
-use siderust::astro::dynamics::density::DensityProvider;
-use siderust::astro::dynamics::errors::DynamicsError;
+use siderust::astro::dynamics::context::{DynamicsContext, DynamicsContextBuilder};
+use siderust::astro::dynamics::density::{AltitudeDensity, DensityProvider};
+use siderust::astro::dynamics::errors::{DynamicsError, ProviderKind};
 use siderust::astro::dynamics::forces::TwoBody;
 use siderust::astro::dynamics::gravity::GravityFieldProvider;
 use siderust::astro::dynamics::units::{GravitationalParameter, GM_EARTH};
@@ -145,10 +145,19 @@ impl SiderustDynamicsStatus {
             DynamicsError::InvalidStepRequest { .. } => Self::InvalidStepRequest,
             DynamicsError::AtmosphereProviderError(_) => Self::AtmosphereProviderError,
             DynamicsError::Provider(_) => Self::ProviderError,
-            DynamicsError::GravityFieldUnavailable => Self::GravityFieldUnavailable,
             DynamicsError::GeopotentialDegreeOutOfRange { .. } => {
                 Self::GeopotentialDegreeOutOfRange
             }
+            DynamicsError::MissingProvider(kind) => match kind {
+                ProviderKind::Ephemeris => Self::EphemerisUnavailable,
+                ProviderKind::EarthOrientation => Self::EopUnavailable,
+                ProviderKind::Gravity => Self::GravityFieldUnavailable,
+                ProviderKind::Atmosphere => Self::AtmosphereProviderError,
+                _ => Self::ProviderError,
+            },
+            DynamicsError::Propagation(_) => Self::InvalidStepRequest,
+            // Later Rust categories keep a defined C status.
+            _ => Self::ProviderError,
         }
     }
 }
@@ -221,8 +230,8 @@ struct FfiDensityProvider {
     vtable: SiderustAtmosphereVtable,
 }
 
-impl DensityProvider for FfiDensityProvider {
-    fn name(&self) -> &'static str {
+impl AltitudeDensity for FfiDensityProvider {
+    fn model_name(&self) -> &'static str {
         "ffi_atmosphere"
     }
 
@@ -235,9 +244,7 @@ impl DensityProvider for FfiDensityProvider {
             ));
         }
         if rho < 0.0 {
-            return Err(DynamicsError::AltitudeBelowSurface {
-                altitude_km: altitude.value(),
-            });
+            return Err(DynamicsError::AltitudeBelowSurface { altitude });
         }
         Ok(KilogramsPerCubicMeter::new(rho))
     }
@@ -346,6 +353,14 @@ pub unsafe extern "C" fn siderust_dynamics_context_free(handle: *mut SiderustDyn
     }
 }
 
+/// Replace one provider of the context behind a handle.
+fn configure(
+    ctx: &mut SiderustDynamicsContext,
+    set: impl FnOnce(DynamicsContextBuilder) -> DynamicsContextBuilder,
+) {
+    ctx.inner = set(ctx.inner.clone().into_builder()).build();
+}
+
 /// Attach a runtime ephemeris provider to the dynamics context.
 ///
 /// Clones the underlying `RuntimeEphemeris` so both the context and the
@@ -365,7 +380,7 @@ pub extern "C" fn siderust_dynamics_context_with_ephemeris(
         let eph_arc: Arc<dyn DynEphemeris + Send + Sync> =
             Arc::new(unsafe { (*eph).inner.clone() });
         // SAFETY: raw-pointer use follows this function's C ABI preconditions.
-        unsafe { (*ctx).inner.ephemeris = Some(eph_arc) };
+        unsafe { configure(&mut *ctx, |builder| builder.with_ephemeris(eph_arc)) };
         SiderustStatus::Ok
     }}
 }
@@ -394,7 +409,7 @@ pub extern "C" fn siderust_dynamics_context_with_atmosphere(
         let provider: Arc<dyn DensityProvider + Send + Sync> =
             Arc::new(FfiDensityProvider { vtable: vt });
         // SAFETY: raw-pointer use follows this function's C ABI preconditions.
-        unsafe { (*ctx).inner.atmosphere = Some(provider) };
+        unsafe { configure(&mut *ctx, |builder| builder.with_atmosphere(provider)) };
         SiderustStatus::Ok
     }}
 }
@@ -427,7 +442,7 @@ pub extern "C" fn siderust_dynamics_context_with_gravity_field(
         let provider: Arc<dyn GravityFieldProvider + Send + Sync> =
             Arc::new(FfiGravityProvider { vtable: vt });
         // SAFETY: raw-pointer use follows this function's C ABI preconditions.
-        unsafe { (*ctx).inner.gravity = Some(provider) };
+        unsafe { configure(&mut *ctx, |builder| builder.with_gravity(provider)) };
         SiderustStatus::Ok
     }}
 }
@@ -738,10 +753,37 @@ mod tests {
 
     #[test]
     fn dynamics_status_maps_gravity_field_unavailable() {
-        let e = DynamicsError::GravityFieldUnavailable;
+        let e = DynamicsError::MissingProvider(ProviderKind::Gravity);
         assert_eq!(
             SiderustDynamicsStatus::from_dynamics_error(&e),
             SiderustDynamicsStatus::GravityFieldUnavailable
         );
+    }
+
+    #[test]
+    fn missing_providers_keep_their_published_status() {
+        for (kind, status) in [
+            (
+                ProviderKind::Ephemeris,
+                SiderustDynamicsStatus::EphemerisUnavailable,
+            ),
+            (
+                ProviderKind::EarthOrientation,
+                SiderustDynamicsStatus::EopUnavailable,
+            ),
+            (
+                ProviderKind::Atmosphere,
+                SiderustDynamicsStatus::AtmosphereProviderError,
+            ),
+            (
+                ProviderKind::Gravity,
+                SiderustDynamicsStatus::GravityFieldUnavailable,
+            ),
+        ] {
+            assert_eq!(
+                SiderustDynamicsStatus::from_dynamics_error(&DynamicsError::MissingProvider(kind)),
+                status
+            );
+        }
     }
 }

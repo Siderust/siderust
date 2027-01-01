@@ -113,6 +113,7 @@ mod tests {
 
     use super::*;
     use crate::astro::dynamics::context::DynamicsContext;
+    use crate::astro::dynamics::errors::ProviderKind;
     use crate::astro::dynamics::forces::{TwoBody, EARTH_J2, GM_EARTH, J2, R_EARTH};
     use crate::astro::dynamics::gravity::LowDegreeEarth;
     use crate::astro::dynamics::{Position, Velocity};
@@ -152,10 +153,8 @@ mod tests {
         let err = Geopotential::new(2, 2)
             .acceleration(&make_state(7000.0, 0.0, 0.0), &DynamicsContext::empty());
         assert!(matches!(
-            err,
-            Err(PrincipiaError::ContextDataUnavailable {
-                what: "gravity field"
-            })
+            err.map_err(DynamicsError::from),
+            Err(DynamicsError::MissingProvider(ProviderKind::Gravity))
         ));
     }
     #[test]

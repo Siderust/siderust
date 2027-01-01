@@ -30,11 +30,10 @@
 //! ```
 //!
 //! Intervals whose envelope lies strictly on one side of the threshold are
-//! *certified* to contain no crossing and are discarded.  All other intervals
-//! are bisected, so effort concentrates on the neighbourhood of passes and
-//! grazing geometry, and short passes cannot hide between samples as long as
-//! the supplied motion bounds hold.  Bracketed crossings are refined with the
-//! shared Brent routine.
+//! excluded when the envelope is valid. Other intervals are divided until
+//! the configured resolution is reached. Root refinement and local extremum
+//! search at that resolution can miss multiple crossings in one interval.
+//! With an estimated envelope, pruning is itself heuristic.
 //!
 //! ## Technical scope
 //!
@@ -74,9 +73,6 @@ type MetresPerSecond = Velocity<Meter, Second>;
 
 /// Deduplicate crossings closer than this in TT.
 const CROSSING_DEDUPE: Days = Days::new(1e-10);
-/// Floor protecting `V/ρ` when a range sample collapses.
-const RANGE_GUARD: Meters = Meters::new(1.0);
-
 /// One evaluation of the target geometry.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OrbitalSample {
@@ -93,32 +89,29 @@ pub(crate) struct MotionBounds {
     pub(crate) max_relative_speed: MetresPerSecond,
     /// Lower bound of the slant range over the whole window.
     pub(crate) min_range: Meters,
-    /// Orbital period. Sets the coarse seeding resolution.
-    pub(crate) period: Days,
 }
 
 /// Tunable (crate-internal) numerical controls.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OrbitalSearchConfig {
+    /// Cadence for the first pass through the window.
+    pub(crate) step: Days,
     /// Root/extremum time tolerance.
     pub(crate) time_tolerance: Days,
-    /// Number of coarse seeding intervals per orbital period.
-    pub(crate) seeds_per_period: u32,
     /// Interval width below which an interval with endpoints on the same side
     /// is resolved by a local extremum search instead of bisection.
     pub(crate) resolution_floor: Seconds,
-    /// Interval width, as a fraction of the period, at which a bracketed
-    /// single crossing is handed to the root finder.
-    pub(crate) bracket_fraction_of_period: f64,
+    /// Width at which a sign-changing interval is handed to the root finder.
+    pub(crate) bracket_width: Seconds,
 }
 
 impl OrbitalSearchConfig {
-    pub(crate) fn new(time_tolerance: Days) -> Self {
+    pub(crate) fn new(step: Days, time_tolerance: Days) -> Self {
         Self {
+            step,
             time_tolerance,
-            seeds_per_period: 16,
             resolution_floor: Seconds::new(1.0),
-            bracket_fraction_of_period: 1.0 / 400.0,
+            bracket_width: Seconds::new(15.0),
         }
     }
 }
@@ -167,7 +160,7 @@ where
 {
     eval: &'a F,
     threshold: Radians,
-    bounds: MotionBounds,
+    bounds: Option<MotionBounds>,
     cfg: OrbitalSearchConfig,
     bracket: Seconds,
     out: Vec<LabeledCrossing>,
@@ -179,13 +172,13 @@ pub(crate) fn find_orbital_crossings<F, E>(
     window: Interval<Mjd>,
     threshold: Radians,
     eval: &F,
-    bounds: MotionBounds,
+    bounds: Option<MotionBounds>,
     cfg: OrbitalSearchConfig,
 ) -> Result<OrbitalCrossings, OrbitalSearchError<E>>
 where
     F: Fn(Mjd) -> Result<OrbitalSample, E>,
 {
-    let bracket = (bounds.period * cfg.bracket_fraction_of_period).to::<Second>();
+    let bracket = cfg.bracket_width;
     let bracket = if bracket > cfg.resolution_floor {
         bracket
     } else {
@@ -212,13 +205,7 @@ where
     }
 
     let span = window.end().raw() - window.start().raw();
-    let period_seed = bounds.period / f64::from(cfg.seeds_per_period);
-    let min_seed = Days::new(1e-6);
-    let seed = if period_seed > min_seed {
-        period_seed
-    } else {
-        min_seed
-    };
+    let seed = cfg.step;
     let n = (span.value() / seed.value()).ceil().max(1.0) as usize;
     let mut prev = first;
     for i in 1..=n {
@@ -259,12 +246,17 @@ where
     }
 
     /// Lipschitz constant of the elevation on `[a, b]`, rad/s.
-    fn rate_bound(&self, a: Sample, b: Sample, dt: Seconds) -> f64 {
-        let v = self.bounds.max_relative_speed.value();
+    fn rate_bound(bounds: MotionBounds, a: Sample, b: Sample, dt: Seconds) -> f64 {
+        let v = bounds.max_relative_speed.value();
         let dt_s = dt.value();
         let rho_lo =
-            ((a.rho.value() + b.rho.value() - v * dt_s) * 0.5).max(self.bounds.min_range.value());
-        v / rho_lo.max(RANGE_GUARD.value())
+            ((a.rho.value() + b.rho.value() - v * dt_s) * 0.5).max(bounds.min_range.value());
+        if rho_lo > 0.0 {
+            v / rho_lo
+        } else {
+            // With no positive range lower bound the envelope cannot prune.
+            f64::INFINITY
+        }
     }
 
     fn process(&mut self, a: Sample, b: Sample) -> Result<(), OrbitalSearchError<E>> {
@@ -272,7 +264,11 @@ where
         if dt.value() <= 0.0 {
             return Ok(());
         }
-        let l = self.rate_bound(a, b, dt);
+        let Some(bounds) = self.bounds else {
+            // A fixed-step scan only refines sign changes it has sampled.
+            return self.emit_bracketed(a, b);
+        };
+        let l = Self::rate_bound(bounds, a, b, dt);
 
         // Consistency of the declared bounds with the observed samples.
         let observed = (b.h.value() - a.h.value()).abs();
@@ -476,13 +472,12 @@ mod tests {
         }
     }
 
-    fn bounds(lipschitz_rad_per_s: f64, period: Days) -> MotionBounds {
+    fn bounds(lipschitz_rad_per_s: f64) -> MotionBounds {
         // Choose V and ρ such that V / ρ_min = L.
         let range = Meters::new(1.0e6);
         MotionBounds {
             max_relative_speed: MetresPerSecond::new(lipschitz_rad_per_s * range.value()),
             min_range: range,
-            period,
         }
     }
 
@@ -507,13 +502,13 @@ mod tests {
                 range: Meters::new(1.0e6),
             })
         };
-        let b = bounds(0.05, Minutes::new(90.0).to::<Day>());
+        let b = bounds(0.05);
         let out = find_orbital_crossings(
             window(0.0, 1.0),
             Radians::new(0.0),
             &eval,
-            b,
-            OrbitalSearchConfig::new(Days::new(1e-9)),
+            Some(b),
+            OrbitalSearchConfig::new(Minutes::new(90.0).to::<Day>() / 16.0, Days::new(1e-9)),
         )
         .unwrap();
         assert_eq!(out.crossings.len(), 2, "{:?}", out.crossings);
@@ -543,8 +538,8 @@ mod tests {
             window(0.0, 1.0),
             Radians::new(0.0),
             &eval,
-            bounds(0.02, Days::new(0.0625)),
-            OrbitalSearchConfig::new(Days::new(1e-9)),
+            Some(bounds(0.02)),
+            OrbitalSearchConfig::new(Days::new(0.0625) / 16.0, Days::new(1e-9)),
         )
         .unwrap();
         assert!(out.crossings.is_empty());
@@ -566,8 +561,8 @@ mod tests {
             window(0.0, 1.0),
             Radians::new(0.0),
             &eval,
-            bounds(0.02, Days::new(0.0625)),
-            OrbitalSearchConfig::new(Days::new(1e-9)),
+            Some(bounds(0.02)),
+            OrbitalSearchConfig::new(Days::new(0.0625) / 16.0, Days::new(1e-9)),
         )
         .unwrap_err();
         assert!(matches!(err, OrbitalSearchError::Evaluation("boom")));
@@ -587,8 +582,8 @@ mod tests {
             window(0.0, 0.1),
             Radians::new(2.0),
             &eval,
-            bounds(1e-6, Days::new(0.0625)),
-            OrbitalSearchConfig::new(Days::new(1e-9)),
+            Some(bounds(1e-6)),
+            OrbitalSearchConfig::new(Days::new(0.0625) / 16.0, Days::new(1e-9)),
         )
         .unwrap_err();
         assert!(matches!(err, OrbitalSearchError::BoundsViolated { .. }));
@@ -606,12 +601,11 @@ mod tests {
             window(0.0, 2.0),
             Radians::new(0.1),
             &eval,
-            MotionBounds {
+            Some(MotionBounds {
                 max_relative_speed: MetresPerSecond::new(3.0e3),
                 min_range: Meters::new(3.5e7),
-                period: Days::new(1.0),
-            },
-            OrbitalSearchConfig::new(Days::new(1e-9)),
+            }),
+            OrbitalSearchConfig::new(Days::new(1.0), Days::new(1e-9)),
         )
         .unwrap();
         assert!(out.crossings.is_empty());

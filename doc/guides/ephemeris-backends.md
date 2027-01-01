@@ -14,20 +14,20 @@ of context. Frame-only operations accept `AstroContext::from_providers((), eop)`
 
 ## Share loaded data across operations
 
-```rust,no_run
+```rust
 use std::sync::Arc;
-use siderust::astro::dynamics::DynamicsContext;
+use siderust::astro::dynamics::{DynamicsContext, SharedEphemeris};
 use siderust::coordinates::transform::AstroContext;
-use siderust::ephemeris::{DynEphemeris, RuntimeEphemeris};
+use siderust::ephemeris::RuntimeEphemeris;
 use siderust::time::TimeContext;
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-let ephemeris: Arc<dyn DynEphemeris + Send + Sync> =
-    Arc::new(RuntimeEphemeris::from_bsp("de440.bsp")?);
+let ephemeris: SharedEphemeris = Arc::new(RuntimeEphemeris::from_bsp("de440.bsp")?);
 let eop = Arc::new(TimeContext::with_builtin_eop());
-let astronomy = AstroContext::from_providers(ephemeris.clone(), eop);
+let astronomy = AstroContext::from_providers(ephemeris.clone(), eop.clone());
 let dynamics = DynamicsContext::builder()
     .with_ephemeris(ephemeris)
+    .with_eop(eop)
     .build();
 assert!(Arc::ptr_eq(astronomy.ephemeris(), dynamics.require_ephemeris()?));
 # Ok(())
@@ -37,7 +37,9 @@ assert!(Arc::ptr_eq(astronomy.ephemeris(), dynamics.require_ephemeris()?));
 The EOP snapshot captures the active Tempoch data at construction. Load the
 required IERS data before capturing it. Checked callers report missing or
 non-finite UT1 and polar motion. Infallible transform routines use the
-provider's documented approximation policy.
+provider's documented approximation policy. For an executable propagation,
+physical-load, visibility, and observation workflow, see
+[example 43](../../examples/43_provider_configuration.rs).
 
 ## Load a JPL kernel
 

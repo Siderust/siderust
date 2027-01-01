@@ -37,26 +37,18 @@ name = "siderust"
 
 [[example]]
 name = "16_lambert_earth_to_mars"
-path = "examples/16_lambert_earth_to_mars.rs"
 required-features = ["pod"]
-
-[[example]]
-name = "17_sgp4_from_tle"
-path = "examples/17_sgp4_from_tle.rs"
 
 [[example]]
 name = "18_lisa_pod"
-path = "examples/18_lisa_pod.rs"
 required-features = ["pod"]
 
 [[example]]
-name = "36_dsst_context"
-path = "examples/36_dsst_context.rs"
+name = "41_dsst_context"
 required-features = ["dsst"]
 
 [[example]]
-name = "38_dsst_trajectory"
-path = "examples/38_dsst_trajectory.rs"
+name = "42_dsst_trajectory"
 required-features = ["dsst"]
 
 [[test]]

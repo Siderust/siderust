@@ -3,10 +3,12 @@
 
 //! # Siderust
 //!
-//! Typed coordinates and ephemerides for observation planning and orbit analysis.
+//! Strongly typed astronomy, astrodynamics, and mission analysis.
 //!
-//! The [Siderust manual](https://github.com/Siderust/siderust/tree/main/doc)
-//! covers usage, model selection, and scientific conventions.
+//! Compose typed scientific providers, trajectories, and analysis workflows
+//! on stable public contracts. The
+//! [Siderust manual](https://github.com/Siderust/siderust/tree/main/doc)
+//! covers usage, model selection, scientific conventions, and validation evidence.
 //!
 //! ## Scientific scope
 //!
@@ -26,7 +28,8 @@
 //! - **Transforms**: frame rotations + center shifts with compile-time guarantees.
 //! - **Altitude API**: `AltitudeProvider` plus `above_threshold`, `below_threshold`,
 //!   and `altitude_ranges` for crossings, culminations, and altitude periods.
-//! - **Ephemeris backends**: `Ephemeris` trait with VSOP87/ELP2000 and optional DE440/DE441.
+//! - **Ephemeris backends**: static [`ephemeris::Ephemeris`] models and
+//!   borrowed [`ephemeris::DynEphemeris`] providers, including runtime JPL DE4xx.
 //! - **Serde**: optional `serde` feature for public types.
 //!
 //! ## Import paths
@@ -36,10 +39,9 @@
 //! modules, the public dependencies and the epoch names [`J2000`],
 //! [`JulianDate`] and [`ModifiedJulianDate`] with their format markers.
 //!
+//! - [`prelude`] brings the extension and provider traits into scope.
 //! - [`coordinates::prelude`] adds the coordinate type aliases.
-//!
-//! The [stability policy](https://github.com/Siderust/siderust/blob/main/doc/reference/stability.md)
-//! states which items downstream code can rely on.
+//! - [`mission::prelude`] adds the trajectory, attitude and pointing types.
 //!
 //! ## Crate composition
 //!
@@ -70,7 +72,9 @@
 //! - [`event`]                   : Altitude/azimuth/lunar/solar/stellar event-search APIs
 //! - [`bodies`]                  : Planets, stars, satellites, asteroids, comets, and built-in catalogs
 //! - [`mission`]                 : Mission geometry, runtime context, site metadata, spacecraft attitude, target pointing, maneuver trajectories, attitude environment loads, and attitude or coupled spacecraft trajectories
+//! - [`trajectory`]              : Trajectory contracts shared by propagators, event searches, pointing, maneuvers, and attitude
 //! - [`catalogs`]`::observatories` : Predefined observatory locations (Roque, Paranal, Mauna Kea, La Silla)
+//! - [`prelude`]                 : Traits needed by most programs
 //! - [`qtty`]                    : Re-exports of typed quantity newtypes from the `qtty` crate
 //! - [`formats`]                 : Low-level binary file-format parsers (e.g. SPICE DAF/SPK)
 //! - `atmosphere` *(optional)* : Atmospheric refraction, extinction, airmass, and optical-depth models (`atmosphere` feature)
@@ -167,17 +171,19 @@ pub mod mission;
 pub mod photometry;
 #[cfg(feature = "pod")]
 pub mod pod;
+pub mod prelude;
 pub mod qtty;
 #[cfg(feature = "spice")]
 pub mod spice;
 pub mod starlight;
 pub mod targets;
 pub mod time;
+pub mod trajectory;
 
 pub(crate) use siderust_archive as archive;
 
-// The epoch types every API takes. Everything else is named through its
-// module.
+// The epoch types every API takes. Everything else is named through its module
+// or through `prelude`.
 pub use time::{JulianDate, ModifiedJulianDate, J2000, JD, MJD};
 
 pub(crate) mod macros;
@@ -186,3 +192,24 @@ pub(crate) mod macros;
 #[doc(hidden)]
 #[path = "../benches/support/internals.rs"]
 pub mod bench_internals;
+
+// Compile the Rust blocks of the manual with the documentation tests, so the
+// published snippets follow the API. The migration guide is not listed because
+// its blocks are fragments.
+#[cfg(all(doctest, feature = "full-ephemeris", feature = "full-nutation"))]
+mod manual {
+    #[doc = include_str!("../README.md")]
+    mod readme {}
+    #[doc = include_str!("../doc/getting-started/quickstart.md")]
+    mod quickstart {}
+    #[doc = include_str!("../doc/guides/coordinate-transformations.md")]
+    mod coordinate_transformations {}
+    #[doc = include_str!("../doc/guides/satellite-visibility.md")]
+    mod satellite_visibility {}
+    #[doc = include_str!("astro/dynamics/README.md")]
+    mod dynamics {}
+    #[doc = include_str!("astro/sgp4/README.md")]
+    mod sgp4 {}
+    #[doc = include_str!("event/solar/README.md")]
+    mod solar {}
+}

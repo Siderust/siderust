@@ -12,17 +12,18 @@ engine in `src/event/search/`.
 
 ```rust
 use siderust::bodies::Sun;
+use siderust::coordinates::{centers::Geodetic, frames::ECEF};
 use siderust::event::altitude::{below_threshold, SearchOpts};
 use siderust::event::solar::twilight;
-use siderust::coordinates::centers::ObserverSite;
-use siderust::time::{ModifiedJulianDate, Interval};
-use qtty::{Degrees, Meter, Quantity};
+use siderust::qtty::{Degrees, Meters};
+use siderust::time::{Interval, ModifiedJulianDate};
 
-let site = ObserverSite::new(
+let site = Geodetic::<ECEF>::new(
     Degrees::new(0.0),       // lon
     Degrees::new(51.4769),   // lat
-    Quantity::<Meter>::new(0.0),
-);
+    Meters::new(0.0),
+)
+.expect("finite coordinates");
 
 let period = Interval::new(ModifiedJulianDate::new(60000.0), ModifiedJulianDate::new(60007.0));
 let nights = below_threshold(&Sun, &site, period, twilight::ASTRONOMICAL, SearchOpts::default());
@@ -44,7 +45,7 @@ Night, day, and twilight windows use the unified altitude period functions in
 | [`above_threshold`] | Periods where altitude is **above** a threshold (e.g. daylight above the horizon). |
 | [`altitude_ranges`] | Periods where altitude lies **between** `(min, max)` (e.g. nautical twilight −18° to −12°). |
 
-[`SearchOpts`] exposes a single public field:
+[`SearchOpts`] has one setting, changed with `with_time_tolerance`:
 
 - `time_tolerance` — root-refinement tolerance in days (default ~86 µs).
 

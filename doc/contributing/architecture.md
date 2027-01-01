@@ -46,6 +46,57 @@ coordinates at an epoch. A trackable fixed direction and a propagating
 body use different physical models. Altitude and azimuth provider traits
 supply observation-specific behavior independently.
 
+## Trajectories and providers
+
+[`trajectory`](../../src/trajectory/contracts.rs) owns the contracts between
+code that produces typed samples and code that uses them.
+`Trajectory<T, S>` selects a physical projection at an absolute epoch.
+The position and Cartesian motion projections supply their geocentric
+methods automatically. An attitude projection with coverage and a
+Principia provider supplies the attitude contract. A coupled product can return
+motion and attitude in one evaluation. Coverage, continuity and bounds
+remain separate promises.
+
+`PropagateTo` advances a Cartesian state to a TT epoch. A restartable
+`Coast` additionally receives the current mass between impulses. The
+prepared model owns integration controls. SGP4 and DSST retain their
+model-specific initial conditions and participate through their output
+trajectories.
+
+The major-planet adapter borrows a `DynEphemeris` and queries the physical
+center in TT. Arbitrary NAIF targets use the TDB kernel contract. A position
+alone cannot supply a moving origin's velocity, so `InFrame` changes axes
+only. A state transformation between moving origins needs both the relative
+position and its derivative.
+
+A propagator implements the
+traits for the capabilities that it has. A search, sensor or load function
+is generic over the traits that it needs and does not name a propagator.
+Add a trait for a new capability instead of an optional method that some
+providers cannot answer.
+
+`AstroContext` owns or borrows the ephemeris and Earth-orientation providers
+used by coordinate transforms. The nutation model is selected at compile time.
+Frame-only operations can use an empty ephemeris field. `DynamicsContext`
+keeps the providers requested by the force model. Both accept the same
+configured `EopProvider` and `DynEphemeris`. Strict consumers validate and reuse
+the sample they evaluate, and report a missing provider or coverage failure.
+
+Trajectory transforms keep the center and include rotational transport for
+celestial axes that move. Search policies distinguish a justified motion
+envelope from heuristic estimates. Position and state contracts report
+their own discontinuities so that consumers split only where their inputs
+require it.
+
+Atmospheric models receive the epoch, geocentric position and selected
+height convention together. Resources such as solar indices belong to
+the model that requires them. POD observations bind residual and uncertainty
+to one unit. Heterogeneous batches standardize before erasing that unit.
+The low-level solver accepts scaled partials in the caller's parameter basis.
+
+Export each public item from the module that owns the concept, not from the
+crate root.
+
 ## Binding boundaries
 
 The [C ABI](../../siderust-ffi/README.md) owns astronomy handles, coordinate
