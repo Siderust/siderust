@@ -7,6 +7,11 @@ notes also cover users who adopted unpublished interfaces from `main`.
 Coordinate, quantity and time changes from dependency updates are covered
 in the [affn 0.13 guide](affn-013-migration.md). Apply that guide first.
 
+Siderust now requires `affn` 0.14, `tempoch` 0.13, `principia` 0.9, `optica` 0.7
+and `apside` 0.7. Depend on the same versions of the crates that you use
+directly. Their types are not interchangeable with those of earlier versions.
+Moving from `affn` 0.13 to 0.14 needed no source change in Siderust.
+
 ## Shared contracts
 
 The C declarations retain their names, layouts and status values.

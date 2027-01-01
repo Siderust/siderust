@@ -16,20 +16,21 @@ checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
 
 [[package]]
 name = "affn"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0834d0f1486e0dc118fe0703b772f472d6ab57d99749c6b7dbbca39f1497a21"
+checksum = "e717b59c61becc429876d5f4d1d8d52b64e5270c8cce5798579e30a8f8bcca53"
 dependencies = [
  "affn-derive",
+ "faer",
  "qtty",
  "serde",
 ]
 
 [[package]]
 name = "affn-derive"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59d3f651488657c7d159639cef349c9a2261765c7d430dceed6fe6ffe4791fe3"
+checksum = "8c169e1b0c5e1993de0eb77d2fe663f7dc9cd2e09d80663e6eb54944d64be8d2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -150,9 +151,9 @@ dependencies = [
 
 [[package]]
 name = "apside"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d1f69bb83fb5cfc9d94f191e2912fd0fefb44b6b22142b705edda2dc046a24d"
+checksum = "7a91ba2bfe5c683e23da9367430994a3761f44388e72e36a86b40539129768c2"
 dependencies = [
  "affn",
  "principia",
@@ -1209,9 +1210,9 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "optica"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb71c8b317d18fce9dd228c5edf16663f2d767b6fc9fc8601d09d71810b0b033"
+checksum = "3531d0dbced48a5dd2e55c19bc9ef322ae9da68ef1135c8811e031bff60c8b60"
 dependencies = [
  "affn",
  "qtty",
@@ -1301,9 +1302,9 @@ dependencies = [
 
 [[package]]
 name = "principia"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d36396d9176d736ff4e678e3763a5db848c68ca5d077d2b016559fb554a4eae4"
+checksum = "c8741dbbee18f993735e2874c41c7bacc3fac47f21fb1fc7cd568440b18375da"
 dependencies = [
  "affn",
  "qtty",
@@ -1906,18 +1907,18 @@ dependencies = [
 
 [[package]]
 name = "tempoch"
-version = "0.12.1"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57943b9b259706171f1747ea998144e58bd6b36384e5aca671ed9f7185c4c1fa"
+checksum = "d3c8681f20411e41e9a464c3ac490424abd31a4e2d90c4e1f2c199dd3c56359b"
 dependencies = [
  "tempoch-core",
 ]
 
 [[package]]
 name = "tempoch-core"
-version = "0.12.1"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32e0ca72d2c8a97e97aa0f93a1b147489f0154cdfd45388d288fff3726d3ef2f"
+checksum = "85dae445fc401daa491eeca8fd4f5c2da97c5525826bb6372097ed8b67d173f8"
 dependencies = [
  "affn",
  "chrono",
@@ -1927,9 +1928,9 @@ dependencies = [
 
 [[package]]
 name = "tempoch-ffi"
-version = "0.12.1"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd8f8cba0202d91515c4cee252c642b23194330ca8bf96ac6d7c5fc4aac2f7cb"
+checksum = "ef7a513667c3815c178bfe3e7a6f7d44259d4a7503ffb13d093e48d5ff6102fe"
 dependencies = [
  "cbindgen",
  "chrono",

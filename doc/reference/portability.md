@@ -65,7 +65,7 @@ only. A core claim requires a linked workload without a global allocator.
 | Dependency | Role and aggregate selection | Isolated check |
 | --- | --- | --- |
 | qtty 0.10.1 | Quantities, alloc, astronomy, density, frequency, radiometry and satellite units | Passed, see the linked range conversion below |
-| affn 0.13.0 | Frames, affine geometry and spherical regions with alloc and astro | Passed, core candidate |
+| affn 0.14.0 | Frames, affine geometry and spherical regions with alloc and astro | Passed, core candidate |
 | tempoch 0.12.1 | Time scales and offline tables with alloc | Passed, core candidate |
 | sinum 0.5.1 | Numerical kernels with alloc, approx and calculus | Passed, core candidate |
 | principia 0.8.0 | Dynamics and force models with alloc | Passed, core candidate |
@@ -96,7 +96,7 @@ cargo +1.99.0 tree "${args[@]}" -e normal,no-proc-macro --format '{p} {f}'
 cargo +1.99.0 check "${args[@]}" --locked
 ```
 
-Surface regions, trajectories and apside share affn 0.13.0 and qtty 0.10.1.
+Surface regions, trajectories and apside share affn 0.14.0 and qtty 0.10.1.
 ECEF positions use the same kilometre type across those APIs.
 The current lock uses apside for the role
 previously tracked under keplerian and sinum for numerical work including
