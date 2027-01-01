@@ -626,7 +626,7 @@ impl<E: EclipseModel> Environment<TT, Geocentric, ICRS> for RadiationEnvironment
 
 /// Evaluate an attitude-dependent drag wrench on borrowed facets.
 ///
-/// ```compile_fail,E0271
+/// ```compile_fail,E0277
 /// use siderust::affn::frames::ICRS;
 /// use siderust::astro::sgp4::TlePropagator;
 /// use siderust::mission::environment::{drag_wrench, EnvironmentInputs};

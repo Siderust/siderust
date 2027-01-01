@@ -46,7 +46,7 @@ where
 
 /// One body's tabulated Cartesian ephemeris.
 ///
-/// ```compile_fail,E0308
+/// ```compile_fail,E0277
 /// use siderust::coordinates::{centers::Barycentric, frames::ICRS};
 /// use siderust::ephemeris::tabulated::TabulatedEphemeris;
 /// use siderust::trajectory::Trajectory;
