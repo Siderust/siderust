@@ -11,6 +11,8 @@ in the [affn 0.13 guide](affn-013-migration.md). Apply that guide first.
 1. Update import paths that used the crate root.
 2. Add a wildcard arm to every `match` on a Siderust error enum.
 3. Build `SearchOpts` and `PhaseSearchOpts` with their methods.
+4. Implement `try_eop_at` in custom Earth-orientation providers.
+5. Treat `EopValues::dx`, `dy` and `lod` as optional.
 
 ## Import paths
 
@@ -67,3 +69,84 @@ Public error enums and the format and model enums that can grow are
 
 Causes are available from `Error::source`. Format an error with `{}` and
 follow `source()` instead of searching its text.
+
+## Scientific providers
+
+Bind a runtime ephemeris with `AstroContext::from_providers(ephemeris, eop)`.
+Use the same `Arc<dyn DynEphemeris + Send + Sync>` in
+`DynamicsContext::builder().with_ephemeris(ephemeris.clone())` to share a
+dataset across observations, origin shifts, pointing and physical loads.
+For a custom static backend, `AstroContext::default()` now also requires
+`Eph: Default`. Use `from_providers(MyEphemeris, eop)` to bind a value
+without that requirement.
+
+`EopProvider::try_eop_at` is the required method. The former default
+wrapped the infallible method and could return success outside coverage.
+Implement the lookup and report missing or incomplete data:
+
+```rust
+use siderust::astro::eop::{EopError, EopProvider, EopValues};
+use siderust::tempoch::{JulianDate, UTC};
+
+impl EopProvider for MyTable {
+    fn try_eop_at(&self, utc: JulianDate<UTC>) -> Result<EopValues, EopError> {
+        self.lookup(utc).ok_or(EopError::NoData { epoch: utc })
+    }
+}
+```
+
+Override `eop_at` when infallible callers need a different approximation
+from the default zero corrections. For topocentric `ObservationRequest`
+calls, a checked EOP sample is required by default. Choose
+`with_approximate_eop()` to invoke the provider's approximation policy.
+`IersEop` reports a missing pole coordinate separately from epochs outside
+coverage. `EopError::NoData` now carries `epoch`, a `JulianDate<UTC>`, in
+place of the `jd_utc` and `mjd_utc` numbers.
+
+An owned `tempoch::TimeContext::with_builtin_eop()` can serve as a fixed
+EOP snapshot. Share it through a reference or `Arc` when a computation
+must retain the same EOP data across runtime refreshes. See
+[ephemeris and provider configuration](ephemeris-backends.md).
+
+### Partial Earth-orientation samples
+
+`EopValues::dx`, `dy` and `lod` are `Option` values. UT1 − UTC and polar motion
+stay mandatory.
+
+```rust
+// 0.19.0
+let offset = sample.dx;
+
+// Now
+let offset: Option<MilliArcseconds> = sample.dx;
+```
+
+Wrap supplied values in `Some` when building a sample. Use `None` when the
+source does not publish them. Where `dX` or `dY` is `None`, the GCRS to CIRS
+rotation applies the IAU 2006/2000A model without that correction, which is
+typically about 1 cm at the Earth's surface. To fail instead, wrap the
+provider:
+
+```rust
+use siderust::astro::eop::{IersEop, RequireCipOffsets};
+
+let provider = RequireCipOffsets(IersEop::new());
+```
+
+### Checked coordinate transforms
+
+Use `position.try_to_with::<Center, Frame, _>(&jd, &context)?` with a
+runtime ephemeris. Its two stages share one validated Earth-orientation
+sample when the route needs it. Use `try_to_center_with` for standard-center
+translation or `try_frame_rotation_with` for the matrix alone. EOP failures
+are available through `FrameRotationError::EarthOrientation`; combined and
+center transforms wrap rotation errors in `CenterShiftError::Rotation`.
+
+The convenience `to_with` takes a static ephemeris and uses the configured
+provider's infallible Earth-orientation policy. `using(&context).try_to(...)`
+and `try_to_center(...)` offer the checked paths through the context wrapper.
+
+If you implement a rotation or center-shift provider for an external frame,
+declare whether the route needs Earth orientation in `REQUIRES_EOP`.
+Implement `try_shift_with_eop_policy` for translations. The default checked
+entry point supplies the validated sample before invoking that method.
