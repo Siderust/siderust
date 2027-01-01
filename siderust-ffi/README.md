@@ -40,7 +40,7 @@ of this unified surface instead.
 This crate is meant to be built from a workspace checkout where the Rust sources are available:
 
 - `siderust` (Rust implementation) at `..`
-- `affn` 0.13, `qtty` 0.10 and `tempoch` 0.12 from crates.io
+- `affn` 0.14, `qtty` 0.10 and `tempoch` 0.13 from crates.io
 - `tempoch-ffi` 0.12.1 for the shared C time ABI
 
 `tempoch-ffi` exposes JD/MJD carriers as raw `double`s, so `siderust-ffi`
