@@ -50,15 +50,14 @@
 //! compile time with no runtime overhead.
 //!
 //! For **parameterized centers**, the *center type* is still enforced at compile
-//! time (you cannot mix `Topocentric` and `Geocentric` positions), but operations
-//! that require *matching parameters*, such as `Position - Position` and
-//! `distance_to`, verify parameter equality at **runtime**:
+//! time (you cannot mix `Topocentric` and `Geocentric` positions), and operations
+//! that require *matching parameters* verify them at **runtime**:
 //!
-//! - **Panicking API**, the default operators (`Sub`, `distance_to`) `assert!`
-//!   in all build profiles.
-//! - **Checked API**, [`Position::checked_sub`](affn::Position::checked_sub) and
-//!   [`Position::try_distance_to`](affn::Position::try_distance_to) return
-//!   `Result<_, CenterParamsMismatchError>`.
+//! - `Position - Position` is available only for centers with `Params = ()`.
+//! - [`Position::checked_sub`](affn::Position::checked_sub) returns
+//!   `CenterParamsMismatchError` when the parameters differ.
+//! - [`Position::try_distance_to`](affn::Position::try_distance_to) returns
+//!   `PositionError` in that case.
 //!
 //! ### Validated Construction
 //!

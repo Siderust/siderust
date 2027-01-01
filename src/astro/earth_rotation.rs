@@ -43,7 +43,7 @@
 //! * SOFA routine `iauGmst06`
 //! * Stephenson & Houlden (1986); Meeus, *Astronomical Algorithms*, Ch. 10
 
-use crate::astro::eop::{EopError, EopProvider, EopValues, IersEop};
+use crate::astro::eop::{EopError, EopValues, IersEop};
 use crate::astro::sidereal::gmst_iau2006;
 use crate::qtty::*;
 use crate::time::{JulianDate, TimeContext, UT1};
@@ -118,10 +118,7 @@ pub fn gmst_from_tt_eop(jd_tt: JulianDate, eop: &EopValues) -> Radians {
 /// Returns [`EopError::NoData`] when no runtime EOP bundle covers the epoch.
 #[inline]
 pub fn try_gmst_with_eop(jd_tt: JulianDate) -> Result<Radians, EopError> {
-    let jd_utc = jd_tt
-        .to::<tempoch::UTC>()
-        .to_with::<tempoch::JD>(&TimeContext::new())?;
-    let eop = IersEop::new().try_eop_at(jd_utc)?;
+    let eop = crate::astro::eop::strict_eop_at_tt(&IersEop::new(), jd_tt)?;
     Ok(gmst_from_tt_eop(jd_tt, &eop))
 }
 

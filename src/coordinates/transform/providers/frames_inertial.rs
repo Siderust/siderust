@@ -26,6 +26,8 @@ macro_rules! impl_alias_frame_rotations {
     ($alias:ty, $base:ty; $($target:ty),+ $(,)?) => {
         $(
             impl FrameRotationProvider<$alias, $target> for () {
+                const REQUIRES_EOP: bool = false;
+
                 #[inline]
                 fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
                     jd: JulianDate,
@@ -36,6 +38,8 @@ macro_rules! impl_alias_frame_rotations {
             }
 
             impl FrameRotationProvider<$target, $alias> for () {
+                const REQUIRES_EOP: bool = false;
+
                 #[inline]
                 fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
                     jd: JulianDate,
@@ -50,6 +54,8 @@ macro_rules! impl_alias_frame_rotations {
 
 /// ICRS → EclipticMeanJ2000 rotation (J2000 mean ecliptic).
 impl FrameRotationProvider<ICRS, EclipticMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -60,6 +66,8 @@ impl FrameRotationProvider<ICRS, EclipticMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EclipticMeanJ2000, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -70,6 +78,8 @@ impl FrameRotationProvider<EclipticMeanJ2000, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, EquatorialMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -80,6 +90,8 @@ impl FrameRotationProvider<ICRS, EquatorialMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanJ2000, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -90,6 +102,8 @@ impl FrameRotationProvider<EquatorialMeanJ2000, ICRS> for () {
 }
 
 impl FrameRotationProvider<EME2000, EquatorialMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -100,6 +114,8 @@ impl FrameRotationProvider<EME2000, EquatorialMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanJ2000, EME2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -121,6 +137,8 @@ impl_alias_frame_rotations!(
 );
 
 impl FrameRotationProvider<EquatorialMeanJ2000, EclipticMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -131,6 +149,8 @@ impl FrameRotationProvider<EquatorialMeanJ2000, EclipticMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EclipticMeanJ2000, EquatorialMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -141,6 +161,8 @@ impl FrameRotationProvider<EclipticMeanJ2000, EquatorialMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanJ2000, EquatorialMeanOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -154,6 +176,8 @@ impl FrameRotationProvider<EquatorialMeanJ2000, EquatorialMeanOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanOfDate, EquatorialMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -164,6 +188,8 @@ impl FrameRotationProvider<EquatorialMeanOfDate, EquatorialMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanOfDate, EquatorialTrueOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -176,6 +202,8 @@ impl FrameRotationProvider<EquatorialMeanOfDate, EquatorialTrueOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialTrueOfDate, EquatorialMeanOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -186,6 +214,8 @@ impl FrameRotationProvider<EquatorialTrueOfDate, EquatorialMeanOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanJ2000, EquatorialTrueOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -198,6 +228,8 @@ impl FrameRotationProvider<EquatorialMeanJ2000, EquatorialTrueOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialTrueOfDate, EquatorialMeanJ2000> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -211,6 +243,8 @@ impl FrameRotationProvider<EquatorialTrueOfDate, EquatorialMeanJ2000> for () {
 }
 
 impl FrameRotationProvider<ICRS, EquatorialMeanOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -221,6 +255,8 @@ impl FrameRotationProvider<ICRS, EquatorialMeanOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialMeanOfDate, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -236,6 +272,8 @@ impl FrameRotationProvider<EquatorialMeanOfDate, ICRS> for () {
 /// celestial pole offsets belong to the GCRS → CIRS link of the terrestrial
 /// chain, so direct and ICRS-composed equinox rotations use the same axes.
 impl FrameRotationProvider<ICRS, EquatorialTrueOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -247,6 +285,8 @@ impl FrameRotationProvider<ICRS, EquatorialTrueOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialTrueOfDate, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -257,6 +297,8 @@ impl FrameRotationProvider<EquatorialTrueOfDate, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRF, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -267,6 +309,8 @@ impl FrameRotationProvider<ICRF, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, ICRF> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -286,6 +330,8 @@ impl_alias_frame_rotations!(
 );
 
 impl FrameRotationProvider<GCRSFrame, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,
@@ -296,6 +342,8 @@ impl FrameRotationProvider<GCRSFrame, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, GCRSFrame> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         _jd: JulianDate,

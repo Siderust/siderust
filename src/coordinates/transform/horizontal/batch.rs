@@ -44,13 +44,16 @@ use super::{
     frame_rotation_with, project_with_basis, EnuBasis, EquatorialTrueOfDate, Geodetic, Horizontal,
     JulianDate, Rotation3, TransformContext, ECEF,
 };
-use crate::astro::eop::{EopError, EopProvider, EopValues};
+use crate::astro::eop::EopError;
+#[cfg(test)]
+use crate::astro::eop::{EopProvider, EopValues};
 use crate::coordinates::{
     cartesian, frames::EquatorialMeanJ2000, spherical::Direction, transform::AstroContext,
 };
 
 /// Failure of one geometric horizon observation.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum ProjectionError {
     /// Non-finite site coordinates or latitude outside ±90 degrees.
     #[error("invalid geodetic observer")]
@@ -135,38 +138,14 @@ struct Epoch {
 
 impl Epoch {
     fn prepare<C: TransformContext>(tt: JulianDate, ctx: &C) -> Result<Self, ProjectionError> {
-        // Keep the fallible sample local to this epoch. The Earth rotation
-        // chain otherwise queries the infallible provider at each step.
-        struct Sample(EopValues);
-        impl EopProvider for Sample {
-            fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
-                self.0
-            }
-        }
         if !tt.raw().value().is_finite() {
             return Err(ProjectionError::InvalidEpoch);
         }
-        let utc = tt.try_to::<tempoch::UTC>().map_err(EopError::from)?;
-        let eop = ctx.astro_context().try_eop_at(utc)?;
-        // Check the civil offset required by jd_ut1_from_tt_eop before
-        // entering the infallible frame provider chain.
-        crate::time::TimeContext::new()
-            .allow_pre_definition_utc()
-            .tai_minus_utc(utc)
-            .map_err(EopError::from)?;
-        if ![
-            eop.dut1.value(),
-            eop.xp.value(),
-            eop.yp.value(),
-            eop.dx.value(),
-            eop.dy.value(),
-        ]
-        .into_iter()
-        .all(f64::is_finite)
-        {
-            return Err(ProjectionError::InvalidRotation);
-        }
-        let context = AstroContext::<C::Eph, _>::from_eop(Sample(eop));
+        let eop = match ctx.astro_context().try_eop_at_tt(tt) {
+            Err(EopError::NonFinite) => return Err(ProjectionError::InvalidRotation),
+            result => result?,
+        };
+        let context = AstroContext::from_providers((), crate::astro::eop::FixedEop(eop));
         let model = context.with_model::<C::Nut>();
         let epoch = Self {
             to_date: frame_rotation_with::<EquatorialMeanJ2000, EquatorialTrueOfDate, _>(
@@ -215,10 +194,7 @@ mod tests {
             self.0.set(self.0.get() + 1);
             let jd_utc = utc.try_raw_with(&crate::time::TimeContext::new())?.value();
             if jd_utc < 2451544.0 {
-                return Err(EopError::NoData {
-                    jd_utc,
-                    mjd_utc: jd_utc - 2400000.5,
-                });
+                return Err(EopError::NoData { epoch: utc });
             }
             Ok(EopValues {
                 dut1: crate::qtty::Seconds::new(0.3),
@@ -306,6 +282,13 @@ mod tests {
         #[derive(Default)]
         struct Invalid;
         impl EopProvider for Invalid {
+            fn try_eop_at(
+                &self,
+                utc: tempoch::JulianDate<tempoch::UTC>,
+            ) -> Result<EopValues, EopError> {
+                Ok(self.eop_at(utc))
+            }
+
             fn eop_at(&self, _: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
                 EopValues {
                     dut1: crate::qtty::Seconds::new(f64::NAN),

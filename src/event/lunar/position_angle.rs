@@ -98,7 +98,7 @@ impl LunarObservationCenter for Geocentric {
     type Input = JulianDate;
 
     fn bright_limb_position_angle<E: Ephemeris>(jd: Self::Input) -> Option<Radians> {
-        let ctx = AstroContext::<E>::default();
+        let ctx = AstroContext::new();
         let (moon, sun) = geocentric_equatorial::<E>(jd);
         let moon_true = moon.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
         let sun_true = sun.to_frame_with::<frames::EquatorialTrueOfDate, _>(&jd, &ctx);
@@ -117,7 +117,7 @@ impl LunarObservationCenter for Topocentric {
     type Input = (JulianDate, Geodetic<frames::ECEF>);
 
     fn bright_limb_position_angle<E: Ephemeris>((jd, site): Self::Input) -> Option<Radians> {
-        let ctx = AstroContext::<E>::default();
+        let ctx = AstroContext::new();
         let (moon, sun) = geocentric_equatorial::<E>(jd);
         let moon_topo = to_topocentric_with(&moon, site, jd, &ctx);
         let sun_topo = to_topocentric_with(&sun, site, jd, &ctx);

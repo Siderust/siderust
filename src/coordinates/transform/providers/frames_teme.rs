@@ -27,6 +27,8 @@ use super::*;
 use crate::qtty::{Scalar, Transcendental};
 
 impl FrameRotationProvider<TEME, EquatorialTrueOfDate> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -38,6 +40,8 @@ impl FrameRotationProvider<TEME, EquatorialTrueOfDate> for () {
 }
 
 impl FrameRotationProvider<EquatorialTrueOfDate, TEME> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -48,6 +52,8 @@ impl FrameRotationProvider<EquatorialTrueOfDate, TEME> for () {
 }
 
 impl FrameRotationProvider<TEME, ICRS> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -58,6 +64,8 @@ impl FrameRotationProvider<TEME, ICRS> for () {
 }
 
 impl FrameRotationProvider<ICRS, TEME> for () {
+    const REQUIRES_EOP: bool = false;
+
     #[inline]
     fn rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
         jd: JulianDate,
@@ -66,3 +74,7 @@ impl FrameRotationProvider<ICRS, TEME> for () {
         inverse_rotation::<ICRS, TEME, Eph, Eop, Nut>(jd, ctx)
     }
 }
+
+// GCRS axes are aligned with ICRS, so numerical propagation in GCRS can start
+// from an SGP4 state without naming the intermediate frame.
+impl_via_icrs_bidirectional!(TEME, GCRSFrame);

@@ -5,21 +5,16 @@
 //!
 //! ## Scientific scope
 //!
-//! Every time-dependent coordinate transformation in siderust needs access to
-//! three external providers: an *ephemeris* that supplies planetary positions,
-//! an *Earth Orientation Parameters* (EOP) table that supplies the observed
-//! offset between UT1 and UTC and the pole coordinates, and a *nutation /
-//! precession model* that determines which IAU series is used to orient the
-//! terrestrial frame in the celestial reference system. These three concerns
-//! are bundled in this module so that transform call sites carry no ambient
-//! state and the same transform path can be reused with any combination of
-//! backends.
+//! Coordinate transformations use Earth orientation and nutation when the
+//! chosen frames require them. Translations between ephemeris-defined origins
+//! also need positions from the selected ephemeris.
 //!
 //! ## Technical scope
 //!
-//! - [`AstroContext<Eph, Eop>`] — the primary runtime provider container.
-//!   - `Eph` selects the ephemeris backend (default: [`DefaultEphemeris`],
-//!     VSOP87/ELP2000). Runtime-loaded DE data use [`DynAstroContext`].
+//! - [`AstroContext<Eph, Eop>`] holds the selected provider values.
+//!   - `Eph` selects the backend. The default is a zero-sized analytical
+//!     provider. Use [`AstroContext::from_providers`] to supply a runtime-loaded
+//!     provider by value or through a shared or borrowed trait object.
 //!   - `Eop` selects the EOP source (default: [`DefaultEop`] = [`IersEop`],
 //!     backed by `tempoch`'s runtime-loaded IERS `finals2000A.all` bundle; substitute
 //!     [`NullEop`](crate::astro::eop::NullEop) for zero overhead).
@@ -34,8 +29,6 @@
 //! - [`ModelContext<Eph, Eop, Nut>`] — lightweight borrow wrapper that satisfies
 //!   [`TransformContext`] and exposes the chosen model to the transform
 //!   providers via a single trait.
-//! - [`DynAstroContext<Eop>`] — dynamic variant carrying a `Box<dyn DynEphemeris>`
-//!   for cases where the BSP file is loaded at runtime.
 //!
 //! ## Model-selection example
 //!
@@ -58,7 +51,6 @@
 //! - Wallace, P. T., & Capitaine, N. (2006). *A&A* 459, 981 (P03 correction).
 //! - SOFA software collection.
 
-use alloc::boxed::Box;
 use core::marker::PhantomData;
 
 use crate::astro::eop::{EopError, EopProvider, EopValues, IersEop};
@@ -126,15 +118,15 @@ pub type DefaultNutationModel = crate::astro::nutation::Iau2000B;
 /// ```
 #[derive(Debug, Clone)]
 pub struct AstroContext<Eph = DefaultEphemeris, Eop = DefaultEop> {
-    _ephemeris: PhantomData<Eph>,
+    ephemeris: Eph,
     /// Earth Orientation Parameters provider.
     eop: Eop,
 }
 
-impl<Eph, Eop: Default> Default for AstroContext<Eph, Eop> {
+impl<Eph: Default, Eop: Default> Default for AstroContext<Eph, Eop> {
     fn default() -> Self {
         Self {
-            _ephemeris: PhantomData,
+            ephemeris: Eph::default(),
             eop: Eop::default(),
         }
     }
@@ -151,7 +143,7 @@ impl AstroContext {
     }
 }
 
-impl<Eph, Eop: Default> AstroContext<Eph, Eop> {
+impl<Eph: Default, Eop: Default> AstroContext<Eph, Eop> {
     /// Creates a context with custom type parameters.
     ///
     /// Use this when you need to specify custom ephemeris or EOP types.
@@ -165,18 +157,27 @@ impl<Eph, Eop> AstroContext<Eph, Eop> {
     /// Bind an Earth orientation provider by value, without requiring `Default`.
     ///
     /// Select the ephemeris explicitly, e.g. `AstroContext::<CompactEphemeris, _>::from_eop(provider)`.
-    /// The provider owns its UTC coverage and fallback policy. For bounded
-    /// offline data, use [checked projections](super::horizontal::batch)
-    /// or [check coverage](Self::try_eop_at) before an infallible transform.
+    /// The provider owns its UTC coverage and fallback policy. Use
+    /// [checked projections](super::horizontal::batch) to require coverage
+    /// and perform each projection with the checked sample.
     /// Construction performs no lookup or validation.
     pub fn from_eop(eop: Eop) -> Self
     where
+        Eph: Default,
         Eop: EopProvider,
     {
-        Self {
-            _ephemeris: PhantomData,
-            eop,
-        }
+        Self::from_providers(Eph::default(), eop)
+    }
+
+    /// Bind provider values directly. A frame-only context may use `()`
+    /// as its ephemeris value.
+    pub const fn from_providers(ephemeris: Eph, eop: Eop) -> Self {
+        Self { ephemeris, eop }
+    }
+
+    /// Borrow the configured ephemeris.
+    pub const fn ephemeris(&self) -> &Eph {
+        &self.ephemeris
     }
 
     /// Binds a compile-time nutation model to this context.
@@ -208,8 +209,7 @@ impl<Eph, Eop: EopProvider> AstroContext<Eph, Eop> {
     /// EOP provider contract while keeping transform call sites ergonomic.
     #[inline]
     pub fn try_eop_at_tt(&self, jd_tt: JulianDate) -> Result<EopValues, EopError> {
-        let jd_utc = jd_tt.to::<tempoch::UTC>();
-        self.try_eop_at(jd_utc)
+        crate::astro::eop::strict_eop_at_tt(&self.eop, jd_tt)
     }
 
     /// Look up EOP values for a **TT** observation epoch.
@@ -307,112 +307,6 @@ impl<'a, Eph, Eop: EopProvider, Nut: NutationModel> TransformContext
     }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// DynAstroContext, runtime-selected ephemeris via DynEphemeris trait object
-// ═══════════════════════════════════════════════════════════════════════════
-
-use crate::ephemeris::DynEphemeris;
-
-/// Astronomical context with a runtime-selected ephemeris backend.
-///
-/// This is the dynamic counterpart to [`AstroContext`]. Instead of selecting
-/// an ephemeris backend at compile time via type parameters, it stores a
-/// `Box<dyn DynEphemeris>` and dispatches via virtual calls.
-///
-/// Use this when:
-/// - You load BSP files at runtime via [`RuntimeEphemeris`](crate::ephemeris::RuntimeEphemeris)
-/// - You need to switch between backends without recompiling
-/// - You want to override the default ephemeris at runtime
-///
-/// # Example
-///
-/// ```rust,ignore
-/// use siderust::ephemeris::{RuntimeEphemeris, DynEphemeris};
-/// use siderust::coordinates::transform::context::DynAstroContext;
-///
-/// let eph = RuntimeEphemeris::from_bsp("path/to/de441.bsp")?;
-/// let ctx = DynAstroContext::with_ephemeris(Box::new(eph));
-/// ```
-pub struct DynAstroContext<Eop = DefaultEop> {
-    ephemeris: Box<dyn DynEphemeris>,
-    eop: Eop,
-}
-
-impl DynAstroContext<DefaultEop> {
-    /// Create a dynamic context from a `DynEphemeris` implementor.
-    pub fn with_ephemeris(eph: Box<dyn DynEphemeris>) -> Self {
-        Self {
-            ephemeris: eph,
-            eop: DefaultEop::default(),
-        }
-    }
-}
-
-impl<Eop: Default> DynAstroContext<Eop> {
-    /// Create a dynamic context with a custom EOP provider.
-    pub fn with_ephemeris_and_eop(eph: Box<dyn DynEphemeris>, eop: Eop) -> Self {
-        Self {
-            ephemeris: eph,
-            eop,
-        }
-    }
-}
-
-impl<Eop: EopProvider> DynAstroContext<Eop> {
-    /// Reference to the runtime ephemeris backend.
-    #[inline]
-    pub fn ephemeris(&self) -> &dyn DynEphemeris {
-        &*self.ephemeris
-    }
-
-    /// Look up EOP values for the given **UTC** Julian Date.
-    #[inline]
-    pub fn eop_at(&self, jd_utc: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
-        self.eop.eop_at(jd_utc)
-    }
-
-    /// Fallibly look up EOP values for the given **UTC** Julian Date.
-    #[inline]
-    pub fn try_eop_at(
-        &self,
-        jd_utc: tempoch::JulianDate<tempoch::UTC>,
-    ) -> Result<EopValues, EopError> {
-        self.eop.try_eop_at(jd_utc)
-    }
-
-    /// Fallibly look up EOP values for a **TT** observation epoch.
-    #[inline]
-    pub fn try_eop_at_tt(&self, jd_tt: JulianDate) -> Result<EopValues, EopError> {
-        let jd_utc = jd_tt.to::<tempoch::UTC>();
-        self.try_eop_at(jd_utc)
-    }
-
-    /// Look up EOP values for a **TT** observation epoch.
-    #[inline]
-    pub fn eop_at_tt(&self, jd_tt: JulianDate) -> EopValues {
-        let jd_utc = jd_tt.to::<tempoch::UTC>();
-        self.eop_at(jd_utc)
-    }
-
-    /// Reference to the underlying EOP provider.
-    #[inline]
-    pub fn eop(&self) -> &Eop {
-        &self.eop
-    }
-}
-
-impl<Eop> core::fmt::Debug for DynAstroContext<Eop>
-where
-    Eop: core::fmt::Debug,
-{
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("DynAstroContext")
-            .field("ephemeris", &"<dyn DynEphemeris>")
-            .field("eop", &self.eop)
-            .finish()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,32 +349,5 @@ mod tests {
     fn test_eop_ref() {
         let ctx = AstroContext::new();
         let _eop = ctx.eop();
-    }
-
-    #[test]
-    fn test_dyn_context_creation() {
-        use super::DefaultEphemeris;
-
-        // Vsop87Ephemeris implements DynEphemeris via blanket impl
-        let dyn_ctx = DynAstroContext::with_ephemeris(Box::new(DefaultEphemeris::default()));
-        let _eph = dyn_ctx.ephemeris();
-        let _eop = dyn_ctx.eop_at_tt(crate::J2000);
-        let _eop_ref = dyn_ctx.eop();
-
-        // Debug should work
-        let debug_str = format!("{:?}", dyn_ctx);
-        assert!(debug_str.contains("DynAstroContext"));
-    }
-
-    #[test]
-    fn test_dyn_context_with_eop() {
-        use super::DefaultEphemeris;
-
-        let dyn_ctx = DynAstroContext::with_ephemeris_and_eop(
-            Box::new(DefaultEphemeris::default()),
-            DefaultEop::default(),
-        );
-        let eop = dyn_ctx.eop_at_tt(crate::J2000);
-        assert!(eop.dut1.is_finite());
     }
 }

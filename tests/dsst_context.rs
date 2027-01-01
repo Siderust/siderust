@@ -142,10 +142,7 @@ impl siderust::astro::eop::EopProvider for FailingEop {
         jd_utc: UtcJulianDate<UTC>,
     ) -> Result<siderust::astro::eop::EopValues, siderust::astro::eop::EopError> {
         let _ = jd_utc;
-        Err(siderust::astro::eop::EopError::NoData {
-            jd_utc: 2_451_545.0,
-            mjd_utc: 51_544.5,
-        })
+        Err(siderust::astro::eop::EopError::NoData { epoch: jd_utc })
     }
 
     fn eop_at(&self, jd_utc: UtcJulianDate<UTC>) -> siderust::astro::eop::EopValues {

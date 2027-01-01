@@ -95,7 +95,8 @@ pub use horizontal::{
 };
 pub use providers::{
     center_shift, center_shift_as, center_shift_with, frame_rotation, frame_rotation_as,
-    frame_rotation_with, CenterShiftError, CenterShiftProvider, FrameRotationProvider,
+    frame_rotation_with, try_frame_rotation_with, CenterShiftError, CenterShiftProvider,
+    FrameRotationError, FrameRotationProvider,
 };
 pub use surface_horizontal::{
     direction_to_horizontal, horizontal_observation_to_direction,

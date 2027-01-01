@@ -35,6 +35,16 @@
 //! work can use `tempoch` types directly; those types are identical to what
 //! `siderust::time::*` re-exports.
 //!
+//! An epoch in another scale is rejected until it is converted:
+//!
+//! ```compile_fail,E0308
+//! use siderust::time::{JulianDate, Time, UTC};
+//! fn epoch(_: JulianDate) {}
+//! fn mixed(utc: siderust::tempoch::JulianDate<UTC>) {
+//!     epoch(utc);
+//! }
+//! ```
+//!
 //! ## References
 //!
 //! - IAU SOFA Board (2021). *IAU SOFA Software Collection*. International

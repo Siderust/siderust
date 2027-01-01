@@ -53,11 +53,12 @@ use crate::coordinates::spherical;
 use crate::coordinates::surface::{
     BodySurfaceModel, SurfaceError, SurfaceObserver, SurfaceObserverParams, SurfaceSite,
 };
-use crate::coordinates::transform::centers::TransformCenter;
+
 use crate::coordinates::transform::context::TransformContext;
 use crate::coordinates::transform::ext::{DirectionAstroExt, PositionAstroExt};
 use crate::coordinates::transform::providers::{CenterShiftProvider, FrameRotationProvider};
-use crate::ephemeris::Ephemeris;
+use crate::coordinates::transform::try_to_center_with;
+use crate::ephemeris::DynEphemeris;
 use crate::qtty::{Degrees, LengthUnit, Meter, Quantity};
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar, Transcendental};
@@ -368,7 +369,7 @@ where
     U: LengthUnit,
     Quantity<U>: From<Quantity<Meter>> + Into<Quantity<Meter>>,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
+    Ctx::Eph: DynEphemeris,
     (): CenterShiftProvider<C, B::Center, F>,
     (): FrameRotationProvider<F, ICRS>,
     (): FrameRotationProvider<ICRS, B::FixedFrame>,
@@ -382,8 +383,7 @@ where
     // observer coordinates. Working in arbitrary U (especially AU) makes a
     // near-surface range depend on the unit's floating-point spacing.
     let target_m: Position<C, F, Meter> = target.to_unit::<Meter>();
-    let body_centred: Position<B::Center, F, Meter> =
-        TransformCenter::to_center_with(&target_m, (), *jd, ctx);
+    let body_centred: Position<B::Center, F, Meter> = try_to_center_with(&target_m, *jd, ctx)?;
     let body_icrs: Position<B::Center, ICRS, Meter> = body_centred.to_frame_with(jd, ctx);
     // Form the observer-relative vector in ICRS, then rotate only the unit
     // LOS into the body-fixed frame. Subtracting after a Fixed↔ICRS round-trip
@@ -566,7 +566,7 @@ pub trait SurfaceHorizontalExt<B: BodySurfaceModel> {
         U: LengthUnit,
         Quantity<U>: From<Quantity<Meter>> + Into<Quantity<Meter>>,
         Ctx: TransformContext,
-        Ctx::Eph: Ephemeris,
+        Ctx::Eph: DynEphemeris,
         (): CenterShiftProvider<C, B::Center, F>,
         (): FrameRotationProvider<F, ICRS>,
         (): FrameRotationProvider<ICRS, B::FixedFrame>,
@@ -599,7 +599,7 @@ impl<B: BodySurfaceModel> SurfaceHorizontalExt<B> for SurfaceSite<B> {
         U: LengthUnit,
         Quantity<U>: From<Quantity<Meter>> + Into<Quantity<Meter>>,
         Ctx: TransformContext,
-        Ctx::Eph: Ephemeris,
+        Ctx::Eph: DynEphemeris,
         (): CenterShiftProvider<C, B::Center, F>,
         (): FrameRotationProvider<F, ICRS>,
         (): FrameRotationProvider<ICRS, B::FixedFrame>,
