@@ -199,7 +199,7 @@ mod tests {
             Ok(EopValues {
                 dut1: crate::qtty::Seconds::new(0.3),
                 xp: crate::qtty::Arcseconds::new(0.2),
-                dy: crate::qtty::MilliArcseconds::new(-0.15),
+                dy: Some(crate::qtty::MilliArcseconds::new(-0.15)),
                 ..Default::default()
             })
         }

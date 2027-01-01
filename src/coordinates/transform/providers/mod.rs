@@ -352,7 +352,9 @@ where
 /// Direct GCRS → CIRS rotation from the IAU 2000/2006 CIO-based chain.
 ///
 /// Applies IERS celestial-pole corrections (dX, dY) from the EOP provider
-/// before computing the CIP/CIO-based rotation matrix.
+/// before computing the CIP/CIO-based rotation matrix. A missing offset leaves
+/// the IAU 2006/2000A direction uncorrected, as documented in
+/// [`crate::astro::eop`].
 #[inline]
 fn gcrs_to_cirs_rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
     jd: JulianDate,
@@ -362,8 +364,10 @@ fn gcrs_to_cirs_rotation<Eph, Eop: EopProvider, Nut: NutationModel>(
     let nut = Nut::nutation(jd);
     let (x, y) = cio::cip_xy(jd, nut.dpsi, nut.deps);
     // IERS offsets are corrections to the GCRS direction cosines of the CIP.
-    let x = x + CipCoordinates::new(Radians::from(eop.dx).value());
-    let y = y + CipCoordinates::new(Radians::from(eop.dy).value());
+    let dx = eop.dx.map_or(0.0, |v| Radians::from(v).value());
+    let dy = eop.dy.map_or(0.0, |v| Radians::from(v).value());
+    let x = x + CipCoordinates::new(dx);
+    let y = y + CipCoordinates::new(dy);
     cio::gcrs_to_cirs_matrix(x, y, cio::cio_locator_s(jd, x, y))
 }
 

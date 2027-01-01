@@ -237,8 +237,8 @@ impl EopProvider for OffsetEop {
 
     fn eop_at(&self, utc: tempoch::JulianDate<tempoch::UTC>) -> EopValues {
         EopValues {
-            dx: MilliArcseconds::new(300.0),
-            dy: MilliArcseconds::new(-200.0),
+            dx: Some(MilliArcseconds::new(300.0)),
+            dy: Some(MilliArcseconds::new(-200.0)),
             ..ParanalEop.eop_at(utc)
         }
     }

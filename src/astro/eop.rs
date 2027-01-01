@@ -32,6 +32,20 @@
 //! `MilliArcseconds`); converting to radians for computation goes through
 //! the standard `qtty` machinery.
 //!
+//! ## Partial samples
+//!
+//! UT1 − UTC and the pole coordinates are mandatory: a provider that cannot
+//! supply them returns an error. dX, dY and LOD are optional, because IERS
+//! publishes them over shorter spans than UT1. `finals2000A.all` has no LOD
+//! on prediction rows, and its dX/dY predictions end months before its UT1
+//! predictions. A missing value is `None` in [`EopValues`].
+//!
+//! No Siderust rotation reads LOD. The GCRS ↔ CIRS rotation uses dX and dY.
+//! When one is `None`, it applies the IAU 2006/2000A model without that
+//! correction. The omitted offset is typically about 0.3 mas, which is about
+//! 1 cm at the Earth's surface. Wrap the provider in [`RequireCipOffsets`]
+//! when a calculation must fail instead.
+//!
 //! **Time-scale contract:** all Julian Dates passed to EOP lookups are in
 //! **UTC**. IERS Bulletin A/B tables are indexed by UTC civil date; passing
 //! TT or UT1 would introduce ~70 s of error in the interpolation index and
@@ -63,12 +77,13 @@ pub struct EopValues {
     pub xp: Arcseconds,
     /// Pole y-coordinate.
     pub yp: Arcseconds,
-    /// Celestial pole offset dX.
-    pub dx: MilliArcseconds,
-    /// Celestial pole offset dY.
-    pub dy: MilliArcseconds,
-    /// Length-of-day excess (deviation from 86400 SI seconds).
-    pub lod: Seconds,
+    /// Celestial pole offset dX, or `None` when the source publishes none.
+    pub dx: Option<MilliArcseconds>,
+    /// Celestial pole offset dY, or `None` when the source publishes none.
+    pub dy: Option<MilliArcseconds>,
+    /// Length-of-day excess (deviation from 86400 SI seconds), or `None` when
+    /// the source publishes none.
+    pub lod: Option<Seconds>,
 }
 
 impl Default for EopValues {
@@ -77,9 +92,9 @@ impl Default for EopValues {
             dut1: Seconds::new(0.0),
             xp: Arcseconds::new(0.0),
             yp: Arcseconds::new(0.0),
-            dx: MilliArcseconds::new(0.0),
-            dy: MilliArcseconds::new(0.0),
-            lod: Seconds::new(0.0),
+            dx: Some(MilliArcseconds::new(0.0)),
+            dy: Some(MilliArcseconds::new(0.0)),
+            lod: Some(Seconds::new(0.0)),
         }
     }
 }
@@ -90,7 +105,7 @@ impl Default for EopValues {
 pub enum EopError {
     /// A time-format or scale conversion failed.
     TimeConversion(tempoch::ConversionError),
-    /// An EOP entry exists but lacks a parameter required for a full sample.
+    /// An EOP entry exists but lacks a parameter that the provider requires.
     Incomplete {
         /// Requested UTC epoch.
         epoch: JulianDate<UTC>,
@@ -175,8 +190,9 @@ impl From<tempoch::ConversionError> for EopError {
 ///
 /// # Implementing a provider
 ///
-/// Implement [`try_eop_at`](Self::try_eop_at) to return a complete sample or
-/// a structured failure. The separate infallible [`eop_at`](Self::eop_at)
+/// Implement [`try_eop_at`](Self::try_eop_at) to return a sample with UT1 and
+/// polar motion, or a structured failure. Leave dX, dY and LOD as `None` when
+/// the source does not publish them. The separate infallible [`eop_at`](Self::eop_at)
 /// convenience method uses zero corrections on failure by default. Override
 /// it only to provide a different approximation for infallible callers.
 ///
@@ -188,7 +204,8 @@ pub trait EopProvider {
     ///
     /// # Errors
     ///
-    /// [`EopError::NoData`] when the provider does not cover the epoch. A
+    /// [`EopError::NoData`] when the provider does not cover the epoch and
+    /// [`EopError::Incomplete`] when a parameter it requires is missing. A
     /// provider must not replace missing data with zero corrections here.
     fn try_eop_at(&self, jd_utc: JulianDate<UTC>) -> Result<EopValues, EopError>;
 
@@ -216,16 +233,12 @@ pub(crate) fn strict_eop_at_tt(
         .allow_pre_definition_utc()
         .tai_minus_utc(utc)?;
     let sample = provider.try_eop_at(utc)?;
-    if ![
-        sample.dut1.value(),
-        sample.xp.value(),
-        sample.yp.value(),
-        sample.dx.value(),
-        sample.dy.value(),
-        sample.lod.value(),
-    ]
-    .into_iter()
-    .all(f64::is_finite)
+    if ![sample.dut1.value(), sample.xp.value(), sample.yp.value()]
+        .into_iter()
+        .chain(sample.dx.map(|v| v.value()))
+        .chain(sample.dy.map(|v| v.value()))
+        .chain(sample.lod.map(|v| v.value()))
+        .all(f64::is_finite)
     {
         return Err(EopError::NonFinite);
     }
@@ -260,6 +273,44 @@ macro_rules! forward_eop_provider {
 }
 
 forward_eop_provider!(&T, Box<T>, Arc<T>);
+
+/// Provider that also requires the celestial pole offsets.
+///
+/// [`try_eop_at`](EopProvider::try_eop_at) returns [`EopError::Incomplete`]
+/// when the wrapped provider has no dX or dY, so checked routes do not fall
+/// back to the uncorrected IAU 2006/2000A model. It applies to every checked
+/// route that uses this provider, including routes that do not read the
+/// offsets. The infallible [`eop_at`](EopProvider::eop_at) keeps the policy of
+/// the wrapped provider. LOD stays optional.
+///
+/// ```
+/// use siderust::astro::eop::{IersEop, RequireCipOffsets};
+/// use siderust::coordinates::transform::context::{AstroContext, DefaultEphemeris};
+///
+/// let strict: AstroContext<DefaultEphemeris, _> =
+///     AstroContext::from_eop(RequireCipOffsets(IersEop::new()));
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RequireCipOffsets<P>(pub P);
+
+impl<P: EopProvider> EopProvider for RequireCipOffsets<P> {
+    fn try_eop_at(&self, jd_utc: JulianDate<UTC>) -> Result<EopValues, EopError> {
+        let sample = self.0.try_eop_at(jd_utc)?;
+        for (value, parameter) in [(sample.dx, "dX"), (sample.dy, "dY")] {
+            if value.is_none() {
+                return Err(EopError::Incomplete {
+                    epoch: jd_utc,
+                    parameter,
+                });
+            }
+        }
+        Ok(sample)
+    }
+
+    fn eop_at(&self, jd_utc: JulianDate<UTC>) -> EopValues {
+        self.0.eop_at(jd_utc)
+    }
+}
 
 /// Null EOP provider: returns zero for all parameters.
 ///
@@ -299,12 +350,15 @@ impl EopProvider for NullEop {
 /// context is unaffected by subsequent refreshes of the active bundle.
 ///
 /// The provider interpolates linearly between daily entries for any epoch
-/// within the bundle's MJD range. For epochs outside the range,
+/// within the bundle's MJD range. [`IersEop::try_eop_at`] requires UT1 and
+/// polar motion, and returns `None` for dX, dY or LOD where the series has no
+/// value. For epochs outside the range,
 /// [`IersEop::try_eop_at`] returns [`EopError::NoData`]. The infallible
 /// [`IersEop::eop_at`] convenience policy instead derives DUT1 from tempoch's
 /// monthly ΔT model, with zero polar-motion and celestial-pole corrections
 /// when no daily sample is available. If a day has a partial sample, available
-/// quantities are retained and only missing terms are set to zero.
+/// quantities are retained, missing pole coordinates are set to zero and
+/// missing dX, dY or LOD stay `None`.
 /// It therefore retains the model's limited accuracy rather than assuming
 /// that UT1 equals UTC when observations are unavailable.
 #[derive(Debug, Clone, Copy, Default)]
@@ -387,29 +441,9 @@ impl EopProvider for tempoch::TimeContext {
                     })?
                     .value(),
             ),
-            dx: MilliArcseconds::new(
-                e.dx.ok_or(EopError::Incomplete {
-                    epoch: jd_utc,
-                    parameter: "dX",
-                })?
-                .value(),
-            ),
-            dy: MilliArcseconds::new(
-                e.dy.ok_or(EopError::Incomplete {
-                    epoch: jd_utc,
-                    parameter: "dY",
-                })?
-                .value(),
-            ),
-            lod: Seconds::new(
-                e.lod
-                    .ok_or(EopError::Incomplete {
-                        epoch: jd_utc,
-                        parameter: "LOD",
-                    })?
-                    .value()
-                    / 1_000.0,
-            ),
+            dx: e.dx,
+            dy: e.dy,
+            lod: e.lod.map(|v| Seconds::new(v.value() / 1_000.0)),
         })
     }
 
@@ -423,9 +457,9 @@ impl EopProvider for tempoch::TimeContext {
                     dut1: e.ut1_minus_utc,
                     xp: e.pm_xp.unwrap_or_else(Quantity::zero),
                     yp: e.pm_yp.unwrap_or_else(Quantity::zero),
-                    dx: e.dx.unwrap_or_else(Quantity::zero),
-                    dy: e.dy.unwrap_or_else(Quantity::zero),
-                    lod: Seconds::new(e.lod.unwrap_or_else(Quantity::zero).value() / 1_000.0),
+                    dx: e.dx,
+                    dy: e.dy,
+                    lod: e.lod.map(|v| Seconds::new(v.value() / 1_000.0)),
                 };
             }
         }
@@ -444,6 +478,9 @@ impl EopProvider for tempoch::TimeContext {
         let (tai_hi, tai_lo) = jd_utc.to::<tempoch::TAI>().raw_seconds_pair();
         EopValues {
             dut1: (model_hi - tai_hi) + (model_lo - tai_lo) + offset,
+            dx: None,
+            dy: None,
+            lod: None,
             ..EopValues::default()
         }
     }
@@ -460,8 +497,8 @@ mod tests {
         assert_eq!(vals.dut1.value(), 0.0);
         assert_eq!(vals.xp.value(), 0.0);
         assert_eq!(vals.yp.value(), 0.0);
-        assert_eq!(vals.dx.value(), 0.0);
-        assert_eq!(vals.dy.value(), 0.0);
+        assert_eq!(vals.dx, Some(MilliArcseconds::new(0.0)));
+        assert_eq!(vals.dy, Some(MilliArcseconds::new(0.0)));
     }
 
     #[test]
@@ -470,14 +507,14 @@ mod tests {
         let vals = EopValues {
             xp: Arcseconds::new(0.1),
             yp: Arcseconds::new(0.2),
-            dx: MilliArcseconds::new(0.3),
-            dy: MilliArcseconds::new(0.4),
+            dx: Some(MilliArcseconds::new(0.3)),
+            dy: Some(MilliArcseconds::new(0.4)),
             ..Default::default()
         };
         assert!((vals.xp.to::<Radian>().value() - 0.1 * as2rad).abs() < 1e-20);
         assert!((vals.yp.to::<Radian>().value() - 0.2 * as2rad).abs() < 1e-20);
-        assert!((vals.dx.to::<Radian>().value() - 0.3e-3 * as2rad).abs() < 1e-20);
-        assert!((vals.dy.to::<Radian>().value() - 0.4e-3 * as2rad).abs() < 1e-20);
+        assert!((vals.dx.unwrap().to::<Radian>().value() - 0.3e-3 * as2rad).abs() < 1e-20);
+        assert!((vals.dy.unwrap().to::<Radian>().value() - 0.4e-3 * as2rad).abs() < 1e-20);
     }
 
     #[test]
