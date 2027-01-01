@@ -25,14 +25,14 @@
 #![allow(unreachable_pub)]
 
 use crate::astro::earth_rotation_provider::itrs_to_equatorial_mean_j2000_rotation;
-use crate::astro::eop::EopProvider;
+use crate::astro::eop::{EopProvider, FixedEop};
 use crate::astro::nutation::NutationModel;
 use crate::coordinates::cartesian::Velocity;
 use crate::coordinates::centers::Geodetic;
 use crate::coordinates::frames::EquatorialMeanJ2000;
 use crate::coordinates::frames::ECEF;
 use crate::coordinates::transform::context::{AstroContext, DefaultEphemeris, TransformContext};
-use crate::ephemeris::Ephemeris;
+use crate::ephemeris::{DynEphemeris, Ephemeris};
 use crate::qtty::{AstronomicalUnit, Day};
 use crate::time::JulianDate;
 
@@ -51,7 +51,7 @@ pub type AuPerDay = crate::qtty::Per<AstronomicalUnit, Day>;
 ///
 /// For a ground-based observer, the velocity includes:
 /// - Earth's orbital velocity around the Sun
-/// - (Future) Diurnal velocity from Earth's rotation
+/// - Diurnal velocity from Earth's rotation
 ///
 /// # Example
 ///
@@ -77,7 +77,7 @@ impl ObserverState {
     /// Creates an observer state for an observer at Earth's center.
     ///
     /// This is the standard case for computing annual aberration. The velocity
-    /// is Earth's heliocentric orbital velocity.
+    /// is Earth's barycentric orbital velocity.
     ///
     /// # Arguments
     ///
@@ -95,7 +95,7 @@ impl ObserverState {
         use crate::coordinates::transform::TransformFrame;
 
         // Use SSB-referenced (barycentric) Earth velocity for annual aberration.
-        let vel_ecl = DefaultEphemeris::earth_barycentric_velocity(jd);
+        let vel_ecl = <DefaultEphemeris as Ephemeris>::earth_barycentric_velocity(jd);
 
         // Transform to equatorial frame
         let velocity: Velocity<EquatorialMeanJ2000, AuPerDay> = vel_ecl.to_frame();
@@ -121,67 +121,90 @@ impl ObserverState {
         Self::topocentric_with(site, jd, &ctx)
     }
 
-    /// Context-aware topocentric observer state.
-    pub fn topocentric_with_ctx<Eph, Eop: EopProvider, Nut: NutationModel>(
+    /// Compute the geocentric observer velocity using a selected ephemeris.
+    pub fn try_geocentric_with(
+        jd: JulianDate,
+        ephemeris: &(impl DynEphemeris + ?Sized),
+    ) -> Result<Self, crate::ephemeris::EphemerisError> {
+        use crate::coordinates::transform::TransformFrame;
+        Ok(Self {
+            velocity: ephemeris.try_earth_barycentric_velocity(jd)?.to_frame(),
+            jd,
+        })
+    }
+
+    /// Context-aware topocentric velocity with a single complete EOP sample.
+    ///
+    /// Reports ephemeris and EOP failures, applying the supplied nutation
+    /// model and the nominal IERS Earth rotation rate for diurnal velocity.
+    pub fn try_topocentric_with<Ctx>(
+        site: &Geodetic<ECEF>,
+        jd: JulianDate,
+        ctx: &Ctx,
+    ) -> Result<Self, super::ObservationError>
+    where
+        Ctx: TransformContext,
+        Ctx::Eph: DynEphemeris,
+    {
+        let astro = ctx.astro_context();
+        let data = AstroContext::from_providers((), FixedEop(astro.try_eop_at_tt(jd)?));
+        let annual = Self::try_geocentric_with(jd, astro.ephemeris())?;
+        let diurnal = Self::diurnal_velocity::<_, _, Ctx::Nut>(site, jd, &data)?;
+        Ok(Self::from_velocity(*annual.velocity() + diurnal, jd))
+    }
+
+    /// Context-aware topocentric observer velocity using the EOP provider's
+    /// infallible approximation policy. Panics on failure to obtain Earth
+    /// velocity from the configured ephemeris.
+    pub fn topocentric_with_ctx<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         site: &Geodetic<ECEF>,
         jd: JulianDate,
         ctx: &AstroContext<Eph, Eop>,
     ) -> Self {
-        use crate::coordinates::transform::TransformFrame;
-        use crate::qtty::{unit, Meter, Seconds};
-
-        // Annual (orbital) component: barycentric Earth velocity.
-        let vel_ecl = DefaultEphemeris::earth_barycentric_velocity(jd);
-
-        // Transform to equatorial frame
-        let mut velocity: Velocity<EquatorialMeanJ2000, AuPerDay> = vel_ecl.to_frame();
-
-        // Diurnal (rotational) component: v = ω × r, computed in ECEF then
-        // rotated through the same high-precision terrestrial->celestial chain
-        // used by topocentric position transforms.
-        // IERS Conventions 2010/2020: Earth rotation rate (rad/s), nominal.
-        const OMEGA_EARTH: f64 = 7.292_115_0e-5;
-
-        let site_itrf_m = site
-            .to_cartesian::<Meter>()
-            .expect("valid Cartesian projection");
-        type MetersPerSecond = crate::qtty::Per<Meter, unit::Second>;
-        let one_second = Seconds::new(1.0);
-
-        // ω = (0,0,OMEGA_EARTH) in ECEF => ω×r = (-ω*y, ω*x, 0)
-        let vx_ecef: crate::qtty::Quantity<MetersPerSecond> =
-            (-site_itrf_m.y() * OMEGA_EARTH) / one_second;
-        let vy_ecef: crate::qtty::Quantity<MetersPerSecond> =
-            (site_itrf_m.x() * OMEGA_EARTH) / one_second;
-        let vz_ecef: crate::qtty::Quantity<MetersPerSecond> = crate::qtty::Quantity::zero();
-
-        let rot = itrs_to_equatorial_mean_j2000_rotation::<Eph, Eop, Nut>(jd, ctx);
-        let [vx_eq, vy_eq, vz_eq] = rot
-            .apply_array([vx_ecef.value(), vy_ecef.value(), vz_ecef.value()])
-            .map(crate::qtty::Quantity::<MetersPerSecond>::new);
-
-        let v_diurnal = Velocity::<EquatorialMeanJ2000, AuPerDay>::new(
-            vx_eq.to::<AuPerDay>(),
-            vy_eq.to::<AuPerDay>(),
-            vz_eq.to::<AuPerDay>(),
-        );
-
-        velocity = Velocity::<EquatorialMeanJ2000, AuPerDay>::new(
-            velocity.x() + v_diurnal.x(),
-            velocity.y() + v_diurnal.y(),
-            velocity.z() + v_diurnal.z(),
-        );
-
-        Self { velocity, jd }
+        let annual =
+            Self::try_geocentric_with(jd, ctx.ephemeris()).expect("observer ephemeris unavailable");
+        let diurnal =
+            Self::diurnal_velocity::<_, _, Nut>(site, jd, ctx).expect("invalid observer site");
+        Self::from_velocity(*annual.velocity() + diurnal, jd)
     }
 
-    /// Context-aware topocentric observer state using a transform context wrapper.
+    /// Context-aware topocentric velocity under the EOP provider's
+    /// infallible approximation policy. For bounded data, use
+    /// [`Self::try_topocentric_with`].
     pub fn topocentric_with<Ctx>(site: &Geodetic<ECEF>, jd: JulianDate, ctx: &Ctx) -> Self
     where
         Ctx: TransformContext,
-        Ctx::Eph: crate::ephemeris::Ephemeris,
+        Ctx::Eph: DynEphemeris,
     {
         Self::topocentric_with_ctx::<Ctx::Eph, Ctx::Eop, Ctx::Nut>(site, jd, ctx.astro_context())
+    }
+
+    pub(super) fn diurnal_velocity<Eph, Eop: EopProvider, Nut: NutationModel>(
+        site: &Geodetic<ECEF>,
+        jd: JulianDate,
+        ctx: &AstroContext<Eph, Eop>,
+    ) -> Result<Velocity<EquatorialMeanJ2000, AuPerDay>, super::ObservationError> {
+        use crate::qtty::{unit, Meter, Seconds};
+
+        // Use nominal IERS rotation rate; EOP determines the axes of rotation.
+        const OMEGA_EARTH: f64 = 7.292_115_0e-5;
+        let site_itrf_m = site
+            .to_cartesian::<Meter>()
+            .map_err(|_| super::ObservationError::InvalidSite)?;
+        type MetersPerSecond = crate::qtty::Per<Meter, unit::Second>;
+        let one_second = Seconds::new(1.0);
+
+        let vx = (-site_itrf_m.y() * OMEGA_EARTH) / one_second;
+        let vy = (site_itrf_m.x() * OMEGA_EARTH) / one_second;
+        let vz = crate::qtty::Quantity::<MetersPerSecond>::zero();
+
+        let rot = itrs_to_equatorial_mean_j2000_rotation::<Eph, Eop, Nut>(jd, ctx);
+        let [x, y, z] = rot * [vx, vy, vz];
+        Ok(Velocity::new(
+            x.to::<AuPerDay>(),
+            y.to::<AuPerDay>(),
+            z.to::<AuPerDay>(),
+        ))
     }
 
     /// Creates an observer state from explicit velocity components.

@@ -192,8 +192,11 @@ fn runtime_de440s_matches_cspice_erfa_reference() {
 }
 
 // Synthetic optional capabilities distinguish dispatch from any built-in model.
+#[derive(Default)]
 struct TestEphemeris;
+#[derive(Default)]
 struct MissingEphemeris;
+#[derive(Default)]
 struct FailingEphemeris;
 macro_rules! impl_test_ephemeris {
     ($backend:ty; $($capability:item)*) => {

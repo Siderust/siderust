@@ -514,7 +514,7 @@ pub fn moon_phase_topocentric<E: Ephemeris>(
     jd: JulianDate,
     site: Geodetic<frames::ECEF>,
 ) -> MoonPhaseGeometry {
-    let ctx = AstroContext::<E>::default();
+    let ctx = AstroContext::new();
     let moon = E::moon_geocentric(jd);
     let earth = E::earth_heliocentric(jd);
     let sun = cartesian::Position::<Geocentric, frames::EclipticMeanJ2000, AstronomicalUnit>::new(

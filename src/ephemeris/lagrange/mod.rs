@@ -235,18 +235,6 @@ fn records_for(point: SunEarthLagrangePoint) -> &'static [f64] {
     }
 }
 
-pub(crate) fn try_fallback_or_solve<Eph: crate::ephemeris::Ephemeris>(
-    point: SunEarthLagrangePoint,
-    jd: JulianDate,
-) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, solver::SolverError> {
-    match try_sun_earth_lagrange_barycentric(point, jd) {
-        Ok(position) => Ok(position),
-        Err(_) => Ok(solver::solve_sun_earth_lagrange::<Eph>(point, jd)?
-            .position
-            .to_unit::<AstronomicalUnit>()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,8 +8,11 @@
 //! It implements [`DynEphemeris`](super::DynEphemeris) (instance-based,
 //! object-safe).
 
-use super::{AuPerDay, DynEphemeris, EphemerisError};
+use super::{
+    AuPerDay, DynEphemeris, EphemerisError, MajorPlanet, PlanetEphemerisError, PlanetPoint,
+};
 use crate::archive::ArchiveError;
+use crate::coordinates::transform::VectorAstroExt;
 use crate::coordinates::{
     cartesian::{Position, Velocity},
     centers::{Barycentric, Geocentric, Heliocentric},
@@ -17,7 +20,7 @@ use crate::coordinates::{
 };
 use crate::ephemeris::jpl::bodies;
 use crate::ephemeris::jpl::eval::DynSegmentStack;
-use crate::formats::spice::{self, spk};
+use crate::formats::spice::{self, spk, SpkKernelError, SpkKernelSet};
 use crate::qtty::{AstronomicalUnit, Kilometer};
 #[cfg(not(feature = "std"))]
 use crate::qtty::{Real, Scalar};
@@ -26,11 +29,11 @@ use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
-#[cfg(feature = "std")]
 use std::path::Path;
 
 /// Shared inner data for a runtime-loaded ephemeris.
 struct RuntimeEphemerisInner {
+    kernel: SpkKernelSet,
     sun: DynSegmentStack,
     emb: DynSegmentStack,
     moon: DynSegmentStack,
@@ -107,22 +110,15 @@ impl RuntimeEphemeris {
             spk::validate_de_body_center(segment.target_id, segment.center_id)
                 .map_err(spice_error_to_archive)?;
         }
+        let kernel =
+            SpkKernelSet::try_from_indexed_segments(indexed).map_err(spice_error_to_archive)?;
+        let earth = kernel.segment_stack(spk::EARTH_TARGET, spk::EARTH_CENTER);
         let inner = RuntimeEphemerisInner {
-            sun: DynSegmentStack::for_indexed_pair(&indexed, spk::SUN_TARGET, spk::SUN_CENTER),
-            emb: DynSegmentStack::for_indexed_pair(&indexed, spk::EMB_TARGET, spk::EMB_CENTER),
-            moon: DynSegmentStack::for_indexed_pair(&indexed, spk::MOON_TARGET, spk::MOON_CENTER),
-            earth: {
-                let stack = DynSegmentStack::for_indexed_pair(
-                    &indexed,
-                    spk::EARTH_TARGET,
-                    spk::EARTH_CENTER,
-                );
-                if stack.segment_count() > 0 {
-                    Some(stack)
-                } else {
-                    None
-                }
-            },
+            sun: kernel.segment_stack(spk::SUN_TARGET, spk::SUN_CENTER),
+            emb: kernel.segment_stack(spk::EMB_TARGET, spk::EMB_CENTER),
+            moon: kernel.segment_stack(spk::MOON_TARGET, spk::MOON_CENTER),
+            earth: (earth.segment_count() > 0).then_some(earth),
+            kernel,
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -154,6 +150,7 @@ impl RuntimeEphemeris {
                 .map_err(spice_error_to_archive)?;
         }
         let inner = RuntimeEphemerisInner {
+            kernel: SpkKernelSet::default(),
             sun: DynSegmentStack::from_spk_segment(&segments.sun),
             emb: DynSegmentStack::from_spk_segment(&segments.emb),
             moon: DynSegmentStack::from_spk_segment(&segments.moon),
@@ -165,6 +162,42 @@ impl RuntimeEphemeris {
         Ok(Self {
             inner: Arc::new(inner),
         })
+    }
+
+    /// Resolve a named planet center or system barycenter in the loaded
+    /// kernel. The point is barycentric, in canonical J2000 ecliptic axes
+    /// and AU. Coverage and missing chain errors are reported from the kernel.
+    pub fn try_major_planet_barycentric(
+        &self,
+        planet: MajorPlanet,
+        point: PlanetPoint,
+        jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        let target = planet.naif_id(point);
+        if !self.inner.kernel.has_target(target) {
+            return Err(PlanetEphemerisError::UnsupportedPoint { planet, point });
+        }
+        self.try_kernel_target(target, jd)
+    }
+
+    fn try_kernel_target(
+        &self,
+        target: i32,
+        jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        let offset = self
+            .inner
+            .kernel
+            .try_geometric_state(target, 0, jd)
+            .map_err(|error| match error {
+                SpkKernelError::Ephemeris(error) => PlanetEphemerisError::Ephemeris(error),
+                error => PlanetEphemerisError::Kernel(error),
+            })?
+            .to_frame::<EclipticMeanJ2000>(&crate::J2000)
+            .to_unit::<AstronomicalUnit>();
+        Ok(Position::new(offset.x(), offset.y(), offset.z()))
     }
 
     /// Load from a BSP file resolved by [`siderust_archive::jpl::DatasetManager`].
@@ -215,6 +248,27 @@ impl core::fmt::Debug for RuntimeEphemeris {
 }
 
 impl DynEphemeris for RuntimeEphemeris {
+    fn try_planet_barycentric(
+        &self,
+        planet: MajorPlanet,
+        jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        self.try_major_planet_barycentric(planet, PlanetPoint::Center, jd)
+    }
+
+    fn try_pluto_barycentric(
+        &self,
+        jd: JulianDate,
+    ) -> Result<Position<Barycentric, EclipticMeanJ2000, AstronomicalUnit>, PlanetEphemerisError>
+    {
+        let target_id = 999;
+        if !self.inner.kernel.has_target(target_id) {
+            return Err(PlanetEphemerisError::UnsupportedBody { target_id });
+        }
+        self.try_kernel_target(target_id, jd)
+    }
+
     #[inline]
     fn try_sun_barycentric(
         &self,

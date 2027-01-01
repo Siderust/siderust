@@ -41,7 +41,7 @@ use crate::coordinates::centers::{Geocentric, Geodetic, Topocentric};
 use crate::coordinates::frames::{EquatorialMeanJ2000, MutableFrame, ECEF};
 use crate::coordinates::transform::centers::TransformCenter;
 use crate::coordinates::transform::context::{AstroContext, TransformContext};
-use crate::ephemeris::Ephemeris;
+use crate::ephemeris::DynEphemeris;
 use crate::qtty::{AstronomicalUnits, LengthUnit, Meter, Quantity};
 use crate::time::JulianDate;
 
@@ -143,7 +143,6 @@ where
     F: MutableFrame,
     U: LengthUnit,
     Ctx: TransformContext,
-    Ctx::Eph: Ephemeris,
     Quantity<U>: From<Quantity<Meter>> + From<AstronomicalUnits>,
     Position<Geocentric, EquatorialMeanJ2000, U>:
         crate::coordinates::transform::TransformFrame<Position<Geocentric, F, U>>,
@@ -168,7 +167,7 @@ where
     Position<Geocentric, EquatorialMeanJ2000, U>:
         crate::coordinates::transform::TransformFrame<Position<Geocentric, F, U>>,
 {
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         params: Geodetic<ECEF>,
         jd: JulianDate,
@@ -192,7 +191,7 @@ where
     /// Inverse parallax: recovers the geocentric position from topocentric.
     ///
     /// The observer site is read from the stored center params.
-    fn to_center_as<Eph: Ephemeris, Eop: EopProvider, Nut: NutationModel>(
+    fn to_center_as<Eph: DynEphemeris, Eop: EopProvider, Nut: NutationModel>(
         &self,
         _params: (),
         jd: JulianDate,

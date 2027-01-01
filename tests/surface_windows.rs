@@ -250,11 +250,7 @@ fn missing_orientation_is_fatal() {
     struct Missing;
     impl EopProvider for Missing {
         fn try_eop_at(&self, t: tempoch::JulianDate<UTC>) -> Result<EopValues, EopError> {
-            let jd_utc = t.try_raw_with(&tempoch::TimeContext::new())?.value();
-            Err(EopError::NoData {
-                jd_utc,
-                mjd_utc: jd_utc - 2400000.5,
-            })
+            Err(EopError::NoData { epoch: t })
         }
         fn eop_at(&self, _: tempoch::JulianDate<UTC>) -> EopValues {
             panic!("unexpected fallback")
